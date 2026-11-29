@@ -494,6 +494,7 @@ export default function ProjectFileBrowser({
 
   function actions(entry?: Entry) {
     const restricted = !entry || entry.item.unsupported;
+    const showLocationAction = !browserProjectHost || (entry && !entry.item.folder);
     return (
       <MenuList>
         {newFileMenu(destination(entry), false)}
@@ -532,13 +533,15 @@ export default function ProjectFileBrowser({
         >
           Paste
         </MenuItem>
-        <MenuDivider />
-        {(!browserProjectHost || (entry && !entry.item.folder)) && <MenuItem
-          disabled={!!entry?.item.unsupported}
-          onClick={() => reveal(entry)}
-        >
-          {browserProjectHost ? 'Download' : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
-        </MenuItem>}
+        {(showLocationAction || !entry) && <MenuDivider />}
+        {showLocationAction && (
+          <MenuItem
+            disabled={!!entry?.item.unsupported}
+            onClick={() => reveal(entry)}
+          >
+            {browserProjectHost ? 'Download' : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
+          </MenuItem>
+        )}
         {entry && !entry.item.folder && isDrawingFile(entry.item.name) && insertHierarchy && (
           <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>
             Insert as Hierarchical Symbol

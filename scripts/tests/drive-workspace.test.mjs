@@ -8,6 +8,7 @@ import {
 } from '../../shared/drawingFiles.js';
 import {
   isProjectFile,
+  isWorkspaceProjectId,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
   validWorkspaceName,
@@ -21,6 +22,7 @@ const { DriveWorkspace } = loadComponent('src/io/google/driveWorkspace.ts', {
   },
   '../../../shared/projectFiles': {
     isProjectFile,
+    isWorkspaceProjectId,
     MAX_PROJECT_FILE_BYTES,
     MAX_PROJECT_SETTINGS_BYTES,
     validWorkspaceName,
@@ -212,4 +214,69 @@ test('Drive project paths resolve linked drawings and writes check the file vers
   const result = await storage.request({ ...write, version });
   assert.notEqual(result.version, version);
   assert.equal(drive.get(child.id).data.toString(), 'updated');
+});
+
+test('Drive lists recent top-level projects and requires the name and identity to trash a folder', async (t) => {
+  const drive = mockDrive();
+  const alpha = drive.add('Alpha', [drive.root.id], folderMime);
+  drive.add('Nested', [alpha.id], folderMime);
+  drive.add('Beta', [drive.root.id], folderMime);
+  t.mock.method(globalThis, 'fetch', drive.respond);
+  const storage = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const adapter = new DriveWorkspace(
+    () => 'token',
+    () => 'user',
+    async () => ({}),
+  );
+  await assert.rejects(
+    adapter.request({ operation: 'open-project-folder', id: '/' }),
+    /directly inside/,
+  );
+  await assert.rejects(
+    adapter.request({ operation: 'open-project-folder', id: '/Alpha/Nested' }),
+    /directly inside/,
+  );
+  await adapter.request({ operation: 'open-project-folder', id: '/Alpha' });
+  await adapter.request({ operation: 'open-project-folder', id: '/Beta' });
+  const recent = () => adapter.request({ operation: 'recent-project-folders' });
+  assert.deepEqual(
+    (await recent()).map(({ name }) => name),
+    ['Beta', 'Alpha'],
+  );
+  const remove = {
+    operation: 'delete-project-folder',
+    id: '/Alpha',
+    name: 'Alpha',
+    identity: alpha.id,
+  };
+  await assert.rejects(
+    adapter.request({ ...remove, name: 'alpha' }),
+    /exactly/,
+  );
+  await assert.rejects(
+    adapter.request({ ...remove, identity: 'another folder' }),
+    /changed/,
+  );
+  await assert.rejects(
+    adapter.request({ operation: 'trash', id: '/Alpha', directory: true }),
+    /Open Project/,
+  );
+  await adapter.request(remove);
+  assert.equal(drive.get(alpha.id).trashed, true);
+  assert.deepEqual(
+    (await recent()).map(({ name }) => name),
+    ['Beta'],
+  );
 });

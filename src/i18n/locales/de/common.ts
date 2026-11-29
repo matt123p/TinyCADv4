@@ -66,6 +66,11 @@ const common = {
   topbar: { unsavedWarning: 'Entwurf nicht gespeichert – möchten Sie die Seite wirklich verlassen?' },
   designApp: { showSidePanel: 'Seitenleiste anzeigen' },
   toolbar: {
+    recentProjects: 'Letzte Projekte',
+    recentDrawings: 'Letzte Zeichnungen',
+    export: 'Exportieren',
+    generate: 'Erstellen',
+    saveWithoutResults: 'Ohne Ergebnisse speichern…',
     reportIssue: "Ein Problem auf GitHub melden",
     showCharts: "Diagramme anzeigen",
     simulation: "Simulation",

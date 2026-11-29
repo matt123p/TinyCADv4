@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -39,10 +39,13 @@ import {
   SUPPORTED_LANGUAGES,
 } from '../../i18n/languages';
 import { exampleResources, ExampleImage, openExample } from '../../io/examples';
-import { fileNew, fileOpen } from '../../io/files';
+import { fileNew, fileOpen, openRecentDrawing } from '../../io/files';
+import { openProjectFolder, supportsProjects } from '../../io/projects';
+import { useRecentProjects } from '../../io/useRecentProjects';
+import type { ProjectLocation } from '../../io/projectStorage';
 import { openExternalUrl } from '../../util/navigation';
 import { ExampleDescription } from '../examples/ExampleDescription';
-import { actionCancelDialog } from '../../state/dispatcher/AppDispatcher';
+import { actionCancelDialog, actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import type { CurrentFile } from '../../state/stores/altStoreReducer';
 import type { docDrawing } from '../../state/undo/undo';
 import {
@@ -168,6 +171,13 @@ const useStyles = makeStyles({
     listStyleType: 'none',
     maxHeight: '138px',
     overflowY: 'auto',
+  },
+  recentSplitList: { maxHeight: '88px' },
+  recentCategory: {
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    margin: '8px 0 2px',
   },
   recentButton: {
     width: '100%',
@@ -491,20 +501,28 @@ function HelpLink({
 function WelcomeHero({
   onNew,
   onOpen,
+  onOpenProject,
   recentFiles,
+  recentProjects,
   onRecent,
+  onRecentProject,
   firstDrawingUrl,
   startupCheckbox,
 }: {
   onNew: () => void;
   onOpen: () => void;
+  onOpenProject: () => void;
   recentFiles: CurrentFile[];
+  recentProjects: ProjectLocation[];
+  onRecentProject: (id: string) => void;
   onRecent: (file: CurrentFile) => void;
   firstDrawingUrl: string;
   startupCheckbox: React.ReactNode;
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
+  const splitRecent = recentFiles.length > 0 && recentProjects.length > 0;
+  const recentList = mergeClasses(styles.recentList, splitRecent && styles.recentSplitList);
 
   return (
     <section className={styles.hero}>
@@ -512,14 +530,12 @@ function WelcomeHero({
         <h2 className={styles.welcomeHeading}>{t('examples.welcomeTitle')}</h2>
         <p className={styles.welcomeText}>{t('examples.welcomeText')}</p>
         <div className={styles.heroActions}>
-          {process.env.TARGET_SYSTEM !== 'google' && (
-            <Button
-              className={styles.heroButton}
-              appearance="primary"
-              icon={<FolderOpenRegular />}
-              onClick={onOpen}
-            >
-              {t('examples.openFile')}
+          <Button className={styles.heroButton} appearance="primary" icon={<FolderOpenRegular />} onClick={onOpen}>
+            {t('examples.openFile')}
+          </Button>
+          {supportsProjects && (
+            <Button className={styles.heroButton} icon={<FolderOpenRegular />} onClick={onOpenProject}>
+              Open project…
             </Button>
           )}
           <Button
@@ -537,33 +553,55 @@ function WelcomeHero({
         </p>
         {startupCheckbox}
       </div>
-      {recentFiles.length > 0 ? (
+      {recentFiles.length > 0 || recentProjects.length > 0 ? (
         <section
           className={styles.recentPanel}
           aria-label={t('toolbar.openRecent')}
         >
           <h3 className={styles.recentTitle}>{t('toolbar.openRecent')}</h3>
-          <ul className={styles.recentList}>
-            {recentFiles.map((file, index) => (
-              <li
-                key={
-                  typeof file.id === 'string'
-                    ? file.id
-                    : `${index}/${file.name}`
-                }
-              >
-                <Button
-                  appearance="subtle"
-                  className={styles.recentButton}
-                  icon={<DocumentRegular />}
-                  title={typeof file.id === 'string' ? file.id : file.name}
-                  onClick={() => onRecent(file)}
-                >
-                  <span className={styles.recentName}>{file.name}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
+          {recentProjects.length > 0 && (
+            <>
+              <h4 className={styles.recentCategory}>{t('toolbar.recentProjects')}</h4>
+              <ul className={recentList} aria-label={t('toolbar.recentProjects')}>
+                {recentProjects.map(({ id, name }) => (
+                  <li key={id}>
+                    <Button
+                      appearance="subtle"
+                      className={styles.recentButton}
+                      icon={<FolderOpenRegular />}
+                      title={id}
+                      aria-label={`Open project ${name}`}
+                      onClick={() => onRecentProject(id)}
+                    >
+                      <span className={styles.recentName}>{name}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {recentFiles.length > 0 && (
+            <>
+              {splitRecent && (
+                <h4 className={styles.recentCategory}>{t('toolbar.recentDrawings')}</h4>
+              )}
+              <ul className={recentList} aria-label={t('toolbar.recentDrawings')}>
+                {recentFiles.map((file, index) => (
+                  <li key={typeof file.id === 'string' ? file.id : `${index}/${file.name}`}>
+                    <Button
+                      appearance="subtle"
+                      className={styles.recentButton}
+                      icon={<DocumentRegular />}
+                      title={typeof file.id === 'string' ? file.id : file.name}
+                      onClick={() => onRecent(file)}
+                    >
+                      <span className={styles.recentName}>{file.name}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       ) : (
         <WelcomeCircuit className={styles.heroArtwork} />
@@ -618,6 +656,8 @@ export default function WelcomeDialog(props: WelcomeDialogProps) {
   ).label;
   const languageValueId = useId();
   const dispatch = useDispatch();
+  const store = useStore<docDrawing>();
+  const recentProjects = useRecentProjects();
   const recentFiles = useSelector(
     (state: docDrawing) => state.altStore.recentFiles,
   );
@@ -652,10 +692,19 @@ export default function WelcomeDialog(props: WelcomeDialogProps) {
     dispatch(actionCancelDialog());
   };
   const runFileAction = (
-    action: ReturnType<typeof fileNew> | ReturnType<typeof fileOpen>,
+    action: ReturnType<typeof fileNew> | ReturnType<typeof fileOpen> | ReturnType<typeof openRecentDrawing>,
   ) => {
     close();
     dispatch(action as any);
+  };
+  const runProjectAction = (id?: string) => {
+    if (!id) close();
+    void openProjectFolder(store.getState, id).then((opened) => {
+      if (opened && id) close();
+    }).catch((reason) => {
+      if (id) setError(String(reason.message || reason));
+      else dispatch(actionSelectDialog('io_failure', { message: String(reason) }));
+    });
   };
   const groups = catalog?.groups ?? [];
   const group = catalog?.groups.find((group) => group.id === selection.groupId);
@@ -838,8 +887,11 @@ export default function WelcomeDialog(props: WelcomeDialogProps) {
                   <WelcomeHero
                     onNew={() => runFileAction(fileNew())}
                     onOpen={() => runFileAction(fileOpen())}
+                    onOpenProject={() => runProjectAction()}
                     recentFiles={recentFiles}
-                    onRecent={(file) => runFileAction(fileOpen(file))}
+                    recentProjects={recentProjects}
+                    onRecentProject={runProjectAction}
+                    onRecent={(file) => runFileAction(openRecentDrawing(file))}
                     firstDrawingUrl={manualLinks(language).firstDrawing}
                     startupCheckbox={
                       <Checkbox

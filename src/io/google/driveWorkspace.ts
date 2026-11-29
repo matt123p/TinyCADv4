@@ -8,6 +8,7 @@ import {
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
   validWorkspaceName,
+  isWorkspaceProjectId,
 } from '../../../shared/projectFiles';
 import { DocItemTypes } from '../../model/dsnItem';
 import { decodeDrawing } from '../dsnCodec';
@@ -264,12 +265,55 @@ export class DriveWorkspace {
     return 'tinycad.drive-project.' + this.account();
   }
 
-  private async openFolder(id: string) {
+  private recentIds(): string[] {
+    try {
+      const saved = localStorage.getItem(this.recentKey());
+      const ids = saved?.startsWith('[') ? JSON.parse(saved) : [saved];
+      return Array.isArray(ids)
+        ? ids.filter(isWorkspaceProjectId).slice(0, 10)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private updateRecents(ids: string[]) {
+    try {
+      localStorage.setItem(this.recentKey(), JSON.stringify(ids.slice(0, 10)));
+    } catch {
+      // Opening a project still works without browser storage.
+    }
+  }
+
+  private async projectFolder(id: string) {
+    if (!isWorkspaceProjectId(id))
+      throw new Error('Choose a folder directly inside the workspace.');
     const entry = await this.item(id);
     if (entry.mimeType !== folderMime)
       throw new Error('Choose a Drive folder.');
-    localStorage.setItem(this.recentKey(), id);
-    return { id, name: id === '/' ? 'My Drive' : entry.name };
+    return entry;
+  }
+
+  private async openFolder(id: string) {
+    const entry = await this.projectFolder(id);
+    this.updateRecents([
+      id,
+      ...this.recentIds().filter((recent) => recent !== id),
+    ]);
+    return { id, name: entry.name };
+  }
+
+  private async recentProjects() {
+    const recent = await Promise.all(
+      this.recentIds().map(async (id) => {
+        try {
+          return { id, name: (await this.projectFolder(id)).name };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return recent.filter(Boolean);
   }
 
   private link(project: string, owner: string | undefined, filename: string) {
@@ -507,6 +551,7 @@ export class DriveWorkspace {
         'rename',
         'trash',
         'save-project-library-config',
+        'delete-project-folder',
       ].includes(request.operation)
     )
       return this.handle(request);
@@ -516,6 +561,8 @@ export class DriveWorkspace {
   }
 
   private async handle(request: SelectedRequest): Promise<any> {
+    if ('project' in request && !isWorkspaceProjectId(request.project))
+      throw new Error('Projects are folders directly inside the workspace.');
     switch (request.operation) {
       case 'root':
         return { id: '/', name: 'My Drive' };
@@ -534,9 +581,21 @@ export class DriveWorkspace {
       case 'open-project-folder':
       case 'open-recent-project-folder':
         return this.openFolder(request.id);
+      case 'recent-project-folders':
+        return this.recentProjects();
       case 'recent-project-folder': {
-        const id = localStorage.getItem(this.recentKey());
-        return id ? this.openFolder(id).catch((): null => null) : null;
+        const [first] = await this.recentProjects();
+        return first ? this.openFolder(first.id) : null;
+      }
+      case 'delete-project-folder': {
+        const project = await this.projectFolder(request.id);
+        if (request.name !== project.name)
+          throw new Error('Type the project name exactly as shown.');
+        if (request.identity !== project.id)
+          throw new Error('The project folder changed. Select it again.');
+        await this.edit(project.id, { trashed: true });
+        this.updateRecents(this.recentIds().filter((id) => id !== request.id));
+        return;
       }
       case 'choose-hierarchical-drawing':
         return { id: request.selection, name: nameOf(request.selection) };
@@ -637,7 +696,15 @@ export class DriveWorkspace {
       case 'trash': {
         if (request.id === '/')
           throw new Error('Choose an item inside My Drive.');
-        await this.edit((await this.item(request.id)).id, { trashed: true });
+        const item = await this.item(request.id);
+        if (
+          item.mimeType === folderMime &&
+          (await this.driveId('/')) === item.parents?.[0]
+        )
+          throw new Error(
+            'Delete workspace project folders from the Open Project dialog.',
+          );
+        await this.edit(item.id, { trashed: true });
         return true;
       }
       case 'copy': {

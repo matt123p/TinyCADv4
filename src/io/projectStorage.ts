@@ -84,7 +84,9 @@ export type ProjectStorageRequest =
   | { operation: 'choose-project-folder' }
   | { operation: 'open-project-folder'; id: string }
   | { operation: 'install-project-example'; groupId: string; exampleId: string }
-  | { operation: 'recent-project-folder' }
+  | { operation: 'recent-project-folder' | 'recent-project-folders' }
+  | { operation: 'forget-recent-drawing'; id: string }
+  | { operation: 'delete-project-folder'; id: string; name: string; identity: string }
   | { operation: 'open-recent-project-folder'; id: string }
   | { operation: 'open-launch' }
   | { operation: 'activate-launch'; ticket: string }
@@ -165,6 +167,9 @@ export interface ProjectStorageResult {
   'open-project-folder': ProjectLocation;
   'install-project-example': ProjectOpenLocation | null;
   'recent-project-folder': ProjectLocation | null;
+  'recent-project-folders': ProjectLocation[];
+  'delete-project-folder': void;
+  'forget-recent-drawing': void;
   'open-recent-project-folder': ProjectLocation;
   choose: ProjectLocation | null;
   list: ProjectItem[];

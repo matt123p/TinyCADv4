@@ -33,6 +33,7 @@ export function createProjectFiles({
   documents,
   takeProjectOpen,
   onRecentProjectsChanged,
+  onForgetRecentDrawing,
   openLibrary,
   exampleSources,
   includeEntry = () => true,
@@ -269,6 +270,23 @@ export function createProjectFiles({
       openedRoots.add(cloned.id);
       rememberProjectFolder(cloned.id);
       return cloned;
+    }
+    if (request.operation === 'forget-recent-drawing') {
+      if (typeof request.id === 'string' && path.isAbsolute(request.id) && isDrawingFile(request.id))
+        onForgetRecentDrawing?.(window, request.id);
+      return;
+    }
+    if (request.operation === 'recent-project-folders') {
+      const projects = await Promise.all(recentProjectFolders(store).map(async (id) => {
+        try {
+          if (await fs.realpath(id) === id && (await fs.stat(id)).isDirectory())
+            return { id, name: path.basename(id) || id };
+        } catch {
+          // Skip project folders which have been moved or removed.
+        }
+        return null;
+      }));
+      return projects.filter(Boolean);
     }
     if (request.operation === 'recent-project-folder') {
       for (const folder of recentProjectFolders(store)) {
@@ -783,7 +801,13 @@ export function createProjectFiles({
     return selected;
   }
 
-  return { handle, selectDocument };
+  function forgetProjectFolder(folder) {
+    openedRoots.delete(folder);
+    store.set(recentFoldersKey, recentProjectFolders(store).filter((entry) => entry !== folder));
+    onRecentProjectsChanged?.();
+  }
+
+  return { handle, selectDocument, forgetProjectFolder };
 }
 
 export function registerProjectFiles({ ipcMain, getWindow, ...options }) {

@@ -59,6 +59,11 @@ const common = {
   topbar: { unsavedWarning: '设计尚未保存，确定要离开吗？' },
   designApp: { showSidePanel: '显示侧边栏' },
   toolbar: {
+    recentProjects: '最近的项目',
+    recentDrawings: '最近的图纸',
+    export: '导出',
+    generate: '生成',
+    saveWithoutResults: '保存而不包含结果…',
     reportIssue: "在 GitHub 上报告问题",
     showCharts: "显示图表",
     simulation: "仿真",

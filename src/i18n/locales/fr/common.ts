@@ -59,6 +59,11 @@ const common = {
   topbar: { unsavedWarning: 'Le schéma n’est pas enregistré. Voulez-vous vraiment quitter ?' },
   designApp: { showSidePanel: 'Afficher le panneau latéral' },
   toolbar: {
+    recentProjects: 'Projets récents',
+    recentDrawings: 'Dessins récents',
+    export: 'Exporter',
+    generate: 'Générer',
+    saveWithoutResults: 'Enregistrer sans résultats…',
     reportIssue: "Signaler un problème sur GitHub",
     showCharts: "Afficher les graphiques",
     simulation: "Simulation",

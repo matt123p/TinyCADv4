@@ -59,6 +59,11 @@ const common = {
   topbar: { unsavedWarning: '設計は保存されていません。このまま離れますか？' },
   designApp: { showSidePanel: 'サイドパネルを表示' },
   toolbar: {
+    recentProjects: '最近のプロジェクト',
+    recentDrawings: '最近の図面',
+    export: 'エクスポート',
+    generate: '生成',
+    saveWithoutResults: '結果を含めずに保存…',
     reportIssue: "GitHub で問題を報告",
     showCharts: "グラフを表示",
     simulation: "シミュレーション",

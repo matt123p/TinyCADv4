@@ -1,3 +1,4 @@
+import { rememberBrowserDrawing } from '../recentBrowserDrawings';
 import { DriveWorkspace } from './driveWorkspace';
 import { openWorkspaceFile, saveWorkspaceFile } from '../workspace/workspaceFiles';
 import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
@@ -171,6 +172,7 @@ export class GoogleUserManager implements UserManager {
           } else {
             const [, bytes] = await this.loadFileArrayBuffer(id);
             dispatch(actionSetDocument(await decodeDrawing(bytes), meta.title, id, null));
+            dispatch(rememberBrowserDrawing({ id, name: meta.title }) as any);
             dispatch(ActionCreators.clearHistory());
           }
           return;

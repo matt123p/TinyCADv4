@@ -16,7 +16,6 @@ import {
 } from '@fluentui/react-components';
 import { saveAs } from 'file-saver';
 import {
-  reservedWorkspaceName,
   validWorkspaceName,
   MAX_PROJECT_FILE_BYTES,
 } from '../../../shared/projectFiles';
@@ -288,39 +287,34 @@ function WorkspacePicker({
   );
 }
 
-export async function pickWorkspace(options: PickerOptions) {
-  const initial = await projectRequest({ operation: 'root' });
+export function showWorkspaceDialog<T>(
+  render: (finish: (value?: T) => void) => React.ReactNode,
+) {
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
-  return new Promise<Choice | undefined>((resolve) => {
+  return new Promise<T | undefined>((resolve) => {
+    const finish = (value?: T) => {
+      root.unmount();
+      container.remove();
+      resolve(value);
+    };
     root.render(
-      <FluentProvider theme={webLightTheme}>
-        <WorkspacePicker
-          options={options}
-          initial={initial}
-          finish={(value) => {
-            root.unmount();
-            container.remove();
-            resolve(value);
-          }}
-        />
-      </FluentProvider>,
+      <FluentProvider theme={webLightTheme}>{render(finish)}</FluentProvider>,
     );
   });
+}
+
+export async function pickWorkspace(options: PickerOptions) {
+  const initial = await projectRequest({ operation: 'root' });
+  return showWorkspaceDialog<Choice>((finish) => (
+    <WorkspacePicker options={options} initial={initial} finish={finish} />
+  ));
 }
 
 export async function browserProjectSelection(request: ProjectStorageRequest) {
   switch (request.operation) {
     case 'choose':
-    case 'choose-project-folder':
-    case 'install-project-example':
-      return pickWorkspace({
-        title:
-          request.operation === 'install-project-example'
-            ? 'Choose where to install the example'
-            : 'Choose project folder',
-        mode: 'folder',
-      });
+      return pickWorkspace({ title: 'Choose folder', mode: 'folder' });
     case 'choose-project-libraries':
       if (!request.id)
         return pickWorkspace({
@@ -364,42 +358,15 @@ export async function downloadWorkspaceFile(
   saveAs(new Blob([new Uint8Array(data).buffer]), name);
 }
 
-export async function uploadWorkspaceFiles(
-  files: File[],
-  parent: string,
-  omitTopFolder = false,
-) {
+export async function uploadWorkspaceFiles(files: File[], folder: string) {
   if (files.some((file) => file.size > MAX_PROJECT_FILE_BYTES))
     throw new Error('An upload exceeds the workspace file size limit.');
-  const directories = new Map<string, string>();
   try {
     for (const file of files) {
-      let folder = parent;
-      const parts = (file.webkitRelativePath || file.name).split('/');
-      if (omitTopFolder) {
-        parts.shift();
-        if (parts.some(reservedWorkspaceName)) continue;
-      }
-      const name = parts.pop();
-      for (const part of parts) {
-        const key = folder + '/' + part;
-        let next = directories.get(key);
-        if (!next) {
-          const existing = (
-            await projectRequest({ operation: 'list', folder, tree: true })
-          ).find((item) => item.name === part && item.folder);
-          next = (
-            existing ??
-            (await projectRequest({ operation: 'mkdir', folder, name: part }))
-          ).id;
-          directories.set(key, next);
-        }
-        folder = next;
-      }
       await projectRequest({
         operation: 'write',
         folder,
-        name,
+        name: file.name,
         data: new Uint8Array(await file.arrayBuffer()),
       });
     }

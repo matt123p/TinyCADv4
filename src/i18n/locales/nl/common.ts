@@ -81,6 +81,11 @@ const common = {
     showSidePanel: 'Zijpaneel tonen',
   },
   toolbar: {
+    recentProjects: 'Recente projecten',
+    recentDrawings: 'Recente tekeningen',
+    export: 'Exporteren',
+    generate: 'Genereren',
+    saveWithoutResults: 'Opslaan zonder resultaten…',
     reportIssue: "Meld een probleem op GitHub",
     showCharts: "Grafieken weergeven",
     simulation: "Simulatie",

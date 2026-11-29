@@ -231,7 +231,7 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), 'tinycad-dzn-dialog-'),
   );
-  let openOptions, saveOptions, completed;
+  let openOptions, saveOptions, completed, loaded, recentFiles;
   globalThis.drawingDialogMock = {
     showOpenDialog: async (options) => {
       openOptions = options;
@@ -262,7 +262,7 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
               contents:
                 args.path === 'electron'
                   ? 'export const dialog=globalThis.drawingDialogMock;'
-                  : 'export default class Store {get(){return [];} set(){}}',
+                  : 'export default class Store {files = []; get(){return this.files;} set(key, value){this.files = value;}}',
             }));
           },
         },
@@ -277,6 +277,8 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
       webContents: {
         send: (channel, data) => {
           if (channel === 'file-saved') completed(data);
+          if (channel === 'file-loaded') loaded(data);
+          if (channel === 'recent-files') recentFiles = data;
         },
       },
     };
@@ -301,6 +303,20 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
       new Uint8Array(await fs.readFile(path.join(directory, 'lesson.dzn'))),
       zip,
     );
+
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    const standalone = new Promise((resolve) => { loaded = resolve; });
+    io.loadFile(window, original, false, () => {});
+    await standalone;
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dsn', 'lesson.dzn']);
+    const project = new Promise((resolve) => { loaded = resolve; });
+    io.loadFile(window, original, false, () => {}, null, true);
+    await project;
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    const projectSave = new Promise((resolve) => { completed = resolve; });
+    io.saveFile(window, { id: original, name: 'lesson.dsn', content: xml }, true);
+    assert.equal((await projectSave).success, true);
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
   } finally {
     delete globalThis.drawingDialogMock;
     await fs.rm(directory, { recursive: true, force: true });

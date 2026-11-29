@@ -32,3 +32,7 @@ export function reservedWorkspaceName(name) {
 export function validWorkspaceName(name) {
   return validProjectName(name) && !reservedWorkspaceName(name);
 }
+
+export function isWorkspaceProjectId(id) {
+  return typeof id === 'string' && id.startsWith('/') && validWorkspaceName(id.slice(1));
+}

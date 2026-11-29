@@ -1,3 +1,4 @@
+import { rememberBrowserDrawing } from '../recentBrowserDrawings';
 import { workspaceParent } from './workspacePaths';
 import { openCurrentAppUrl } from '../../util/navigation';
 import { loadWorkspaceStartupMode } from '../projectMode';
@@ -95,6 +96,7 @@ export async function openWorkspaceFile(
     return;
   dispatch(await readProjectDrawing(selected));
   dispatch(ActionCreators.clearHistory());
+  dispatch(rememberBrowserDrawing({ ...selected, folderId: selected.folder }, !!project) as any);
 }
 
 export async function saveWorkspaceFile(
@@ -143,6 +145,14 @@ export class ServerUserManager implements UserManager {
     try {
       await projectRequest({ operation: 'root' });
       await loadWorkspaceStartupMode();
+      dispatch(
+        userLoginOK({
+          id: 'workspace',
+          email: null,
+          name: null,
+          imageUrl: null,
+        }),
+      );
       const params = new URLSearchParams(window.location.search);
       const id = params.get('file') ?? params.get('library');
       if (id)
@@ -161,14 +171,6 @@ export class ServerUserManager implements UserManager {
         };
         dispatch(actionEditLibrary(library, library.name, null, null));
       }
-      dispatch(
-        userLoginOK({
-          id: 'workspace',
-          email: null,
-          name: null,
-          imageUrl: null,
-        }),
-      );
     } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       dispatch(

@@ -18,7 +18,7 @@ import {
 } from '@fluentui/react-icons';
 import { isDrawingFile } from '../../../shared/drawingFiles';
 import { isProjectFile } from '../../../shared/projectFiles';
-import { fileSave, saveSchematicFile } from '../../io/files';
+import { fileSave, saveSchematicFile, rememberDrawingUse } from '../../io/files';
 import { bindDrawingExports } from '../../io/designExports';
 import type { GitSnapshot } from '../../io/projectGit';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
@@ -358,6 +358,7 @@ export default function ProjectWorkspace({
         documents.select();
         dispatch(drawing);
         dispatch(ActionCreators.clearHistory());
+        rememberDrawingUse(dispatch, file, projectRoot.current?.id);
       }
     } else if (!(await documents.open(file, canOpen)) || !canOpen()) {
       return;
@@ -673,6 +674,7 @@ export default function ProjectWorkspace({
                 tab.history.present.drawingVersion,
               ),
             );
+            rememberDrawingUse(dispatch, meta, root?.id);
             const savedKey = schematicFileTabKey({ ...tab.file, id: meta.id, name: meta.name });
             if (savedKey && savedKey !== key) replaceTabKey(key, savedKey);
             if (!tab.file.id && typeof meta.id === 'string') {

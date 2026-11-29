@@ -5,11 +5,13 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { repositoryExampleSources } from '../shared/exampleSources.js';
 import { createProjectFiles } from '../electron/projectFiles.js';
 import {
   MAX_PROJECT_FILE_BYTES,
   validWorkspaceName,
+  isWorkspaceProjectId,
 } from '../shared/projectFiles.js';
 
 const apiName = 'workspace-api';
@@ -44,6 +46,7 @@ const changedOperations = new Set([
   'move',
   'save-project-library-config',
   'install-project-example',
+  'delete-project-folder',
 ]);
 const operations = {
   root: [],
@@ -61,6 +64,8 @@ const operations = {
   'choose-project-folder': [],
   'open-project-folder': ['id'],
   'recent-project-folder': [],
+  'recent-project-folders': [],
+  'delete-project-folder': ['id'],
   'open-recent-project-folder': ['id'],
   'read-hierarchical-drawing': ['project', 'owner'],
   'choose-hierarchical-drawing': ['project'],
@@ -102,10 +107,14 @@ function json(response, value) {
   response.end(JSON.stringify(value ?? null));
 }
 
-export async function createWorkspaceServer({ workspace, assets }) {
+export async function createWorkspaceServer({
+  workspace,
+  assets,
+  exampleSources,
+}) {
   await fs.mkdir(workspace, { recursive: true });
   const root = await fs.realpath(workspace);
-  const publicRoot = await fs.realpath(assets);
+  const publicRoot = assets === undefined ? undefined : await fs.realpath(assets);
   const overlap = (parent, child) => {
     const relative = path.relative(parent, child);
     return (
@@ -114,7 +123,7 @@ export async function createWorkspaceServer({ workspace, assets }) {
       !path.isAbsolute(relative)
     );
   };
-  if (overlap(root, publicRoot) || overlap(publicRoot, root))
+  if (publicRoot && (overlap(root, publicRoot) || overlap(publicRoot, root)))
     throw new Error(
       'The workspace and application assets must use separate directories.',
     );
@@ -156,12 +165,7 @@ export async function createWorkspaceServer({ workspace, assets }) {
             ? settings.recentProjectFolders
             : []
         )
-          .filter(
-            (id) =>
-              typeof id === 'string' &&
-              id.startsWith('/') &&
-              (id === '/' || id.slice(1).split('/').every(validWorkspaceName)),
-          )
+          .filter(isWorkspaceProjectId)
           .map((id) => path.join(root, id.slice(1)));
       }
       if (key === 'projectFolder' || key === 'recentProjectFolder')
@@ -277,12 +281,32 @@ export async function createWorkspaceServer({ workspace, assets }) {
       : [],
   });
 
-  const { handle } = createProjectFiles({
+  async function trashItem(target) {
+    const trash = path.join(preferences, 'trash');
+    await fs.mkdir(trash, { mode: 0o700 }).catch((error) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    if (!(await fs.lstat(trash)).isDirectory())
+      throw new Error('Invalid workspace trash.');
+    const slot = await fs.mkdtemp(path.join(trash, 'item-'));
+    try {
+      await fs.rename(target, path.join(slot, path.basename(target)));
+    } catch (error) {
+      await fs.rmdir(slot);
+      throw error;
+    }
+  }
+
+  const { handle, forgetProjectFolder } = createProjectFiles({
     documents: root,
     store,
     regularEntriesOnly: true,
     includeEntry: validWorkspaceName,
-    exampleSources: [{ directory: path.join(publicRoot, 'bundled-examples') }],
+    exampleSources:
+      exampleSources ??
+      (publicRoot && [
+        { directory: path.join(publicRoot, 'bundled-examples') },
+      ]),
     dialog: {
       showOpenDialog: async ({ selection }) => ({
         canceled: false,
@@ -294,21 +318,7 @@ export async function createWorkspaceServer({ workspace, assets }) {
       }),
     },
     shell: {
-      async trashItem(target) {
-        const trash = path.join(preferences, 'trash');
-        await fs.mkdir(trash, { mode: 0o700 }).catch((error) => {
-          if (error.code !== 'EEXIST') throw error;
-        });
-        if (!(await fs.lstat(trash)).isDirectory())
-          throw new Error('Invalid workspace trash.');
-        const slot = await fs.mkdtemp(path.join(trash, 'item-'));
-        try {
-          await fs.rename(target, path.join(slot, path.basename(target)));
-        } catch (error) {
-          await fs.rmdir(slot);
-          throw error;
-        }
-      },
+      trashItem,
     },
   });
 
@@ -333,6 +343,26 @@ export async function createWorkspaceServer({ workspace, assets }) {
       throw new RequestError(400, 'Unsupported workspace operation.');
     if (request.name !== undefined && !validWorkspaceName(request.name))
       throw new RequestError(400, 'Invalid file or folder name.');
+    if (
+      [
+        'open-project-folder',
+        'open-recent-project-folder',
+        'delete-project-folder',
+      ].includes(operation) &&
+      !isWorkspaceProjectId(request.id)
+    )
+      throw new RequestError(
+        400,
+        'Choose a folder directly inside the workspace.',
+      );
+    if (
+      operations[operation].includes('project') &&
+      !isWorkspaceProjectId(request.project)
+    )
+      throw new RequestError(
+        400,
+        'Projects are folders directly inside the workspace.',
+      );
     for (const field of operations[operation]) {
       if (request[field] !== undefined)
         request[field] = await location(
@@ -370,6 +400,22 @@ export async function createWorkspaceServer({ workspace, assets }) {
     if (operation === 'save-project-library-config')
       request.config = libraryConfig(request.config, true);
     if (operation === 'write') request.data = bytes;
+    if (operation === 'delete-project-folder') {
+      if (request.name !== path.basename(request.id))
+        throw new RequestError(400, 'Type the project name exactly as shown.');
+      const identity = await handle(
+        {},
+        { operation: 'folder-identity', id: request.id },
+      );
+      if (identity !== request.identity)
+        throw new RequestError(
+          409,
+          'The project folder changed. Select it again.',
+        );
+      await trashItem(request.id);
+      forgetProjectFolder(request.id);
+      return;
+    }
     // Native dialog choices are replaced by validated paths chosen in the browser.
     let selection;
     if (
@@ -384,6 +430,19 @@ export async function createWorkspaceServer({ workspace, assets }) {
     ) {
       if (request.selection === undefined)
         throw new RequestError(400, 'Choose a workspace location.');
+      if (
+        operation === 'choose-project-folder' &&
+        !isWorkspaceProjectId(request.selection)
+      )
+        throw new RequestError(
+          400,
+          'Choose a folder directly inside the workspace.',
+        );
+      if (operation === 'install-project-example' && request.selection !== '/')
+        throw new RequestError(
+          400,
+          'Install project examples directly in the workspace.',
+        );
       selection = await location(
         request.selection,
         operation === 'choose-hierarchical-save',
@@ -412,6 +471,15 @@ export async function createWorkspaceServer({ workspace, assets }) {
       );
     }
     if (
+      operation === 'trash' &&
+      isWorkspaceProjectId(clientId(request.id)) &&
+      (await fs.lstat(request.id)).isDirectory()
+    )
+      throw new RequestError(
+        400,
+        'Delete workspace project folders from the Open Project dialog.',
+      );
+    if (
       operation === 'rename' &&
       request.version !== undefined &&
       (await handle({}, { operation: 'fingerprint', id: request.id })) !==
@@ -432,7 +500,9 @@ export async function createWorkspaceServer({ workspace, assets }) {
     if (result?.id) return clientLocation(result);
     if (
       Array.isArray(result) &&
-      ['list', 'choose-project-libraries'].includes(operation)
+      ['list', 'recent-project-folders', 'choose-project-libraries'].includes(
+        operation,
+      )
     )
       return result.map(clientLocation);
     return result;
@@ -514,6 +584,11 @@ export async function createWorkspaceServer({ workspace, assets }) {
       );
       if (pathname === '/' + apiName) return await api(request, response);
       if (pathname === '/healthz') return json(response, { status: 'ok' });
+      if (!publicRoot)
+        throw new RequestError(
+          404,
+          'Use the Parcel URL for the development editor.',
+        );
       if (!['GET', 'HEAD'].includes(request.method))
         throw new RequestError(405, 'Method not allowed.');
       const target = path.resolve(
@@ -560,12 +635,35 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const workspace = process.env.TINYCAD_WORKSPACE ?? '/workspace';
-  const assets = process.env.TINYCAD_ASSETS ?? 'build/workspace-web';
-  const host = process.env.TINYCAD_HOST ?? '127.0.0.1';
-  const port = Number(process.env.PORT ?? 8080);
-  const server = await createWorkspaceServer({ workspace, assets });
+  const development = process.argv.includes('--dev');
+  const repository = fileURLToPath(new URL('../', import.meta.url));
+  const workspace =
+    process.env.TINYCAD_WORKSPACE ??
+    (development ? path.join(repository, '.workspace') : '/workspace');
+  const assets = development
+    ? undefined
+    : process.env.TINYCAD_ASSETS ?? 'build/workspace-web';
+  const host = development
+    ? '127.0.0.1'
+    : process.env.TINYCAD_HOST ?? '127.0.0.1';
+  const port = Number(
+    (development ? process.env.TINYCAD_WORKSPACE_PORT : process.env.PORT) ??
+      8080,
+  );
+  const exampleSources = development
+    ? repositoryExampleSources(repository)
+    : undefined;
+  const server = await createWorkspaceServer({
+    workspace,
+    assets,
+    exampleSources,
+  });
   server.listen(port, host);
   await once(server, 'listening');
-  console.log('TinyCAD workspace listening on', server.address());
+  console.log(
+    `TinyCAD workspace ${
+      development ? 'development API' : 'server'
+    } listening on`,
+    server.address(),
+  );
 }

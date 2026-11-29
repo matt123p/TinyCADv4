@@ -1,3 +1,4 @@
+import { RecentDrawingMenu } from './recentDrawingMenu';
 import { WorkspaceDocumentMenus, WorkspaceFileItems, WorkspaceSettingsItems } from './workspaceMenus';
 import { browserProjectHost } from '../../io/projects';
 import React, { Dispatch } from 'react';
@@ -775,15 +776,32 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                     {t('toolbar.open')}
                   </MenuItem>
               )}
-              {!props.editLibrary && <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress} onClick={() => props.dispatch(fileSaveWithoutResults)}>
-                Save without results...
-              </MenuItem>}
-              <MenuItem icon={<ImageRegular />} onClick={() => props.dispatch(exportSvg)}>
-                {t('toolbar.exportSvg')}
+              <RecentDrawingMenu />
+              <MenuDivider />
+              <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
+                onClick={() => props.dispatch(props.editLibrary ? librarySaveAs : fileSaveAs)}>
+                {t('toolbar.saveAs')}…
               </MenuItem>
-              <MenuItem icon={<SaveCopyRegular />} onClick={() => props.dispatch(exportPdf)}>
-                {t('toolbar.exportPdf')}
-              </MenuItem>
+              {!props.editLibrary && (
+                <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
+                  onClick={() => props.dispatch(fileSaveWithoutResults)}>
+                  {t('toolbar.saveWithoutResults')}
+                </MenuItem>
+              )}
+              <MenuDivider />
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<ImageRegular />}>{t('toolbar.export')}</MenuItem>
+                </MenuTrigger>
+                <MenuPopover><MenuList>
+                  <MenuItem onClick={() => props.dispatch(exportSvg)}>
+                    {t('toolbar.exportSvg')}
+                  </MenuItem>
+                  <MenuItem onClick={() => props.dispatch(exportPdf)}>
+                    {t('toolbar.exportPdf')}
+                  </MenuItem>
+                </MenuList></MenuPopover>
+              </Menu>
               <Menu>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem icon={<ArrowDownloadRegular />}>{t('toolbar.import')}</MenuItem>
@@ -804,15 +822,22 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
               <MenuItem icon={<DataAreaRegular />} onClick={() => props.dispatch(handleMenuCommand('tools-bom'))}>
                 {t('toolbar.billOfMaterials')}
               </MenuItem>
-              <MenuItem icon={<ShareRegular />} onClick={() => props.dispatch(actionSelectDialog('netlist', null))}>
-                {t('toolbar.generateNetlist')}
-              </MenuItem>
-              <MenuItem icon={<ShareRegular />} onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
-                {t('toolbar.generateSpiceNetlist')}
-              </MenuItem>
-              <MenuItem icon={<ShareRegular />} onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
-                {t('toolbar.createVhdlFile')}
-              </MenuItem>
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<ShareRegular />}>{t('toolbar.generate')}</MenuItem>
+                </MenuTrigger>
+                <MenuPopover><MenuList>
+                  <MenuItem onClick={() => props.dispatch(actionSelectDialog('netlist', null))}>
+                    {t('toolbar.generateNetlist')}
+                  </MenuItem>
+                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
+                    {t('toolbar.generateSpiceNetlist')}
+                  </MenuItem>
+                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
+                    {t('toolbar.createVhdlFile')}
+                  </MenuItem>
+                </MenuList></MenuPopover>
+              </Menu>
               <MenuDivider />
               {/* New Custom Library */}
                <MenuItem icon={<LibraryRegular />} onClick={() => {
@@ -822,6 +847,14 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                }}>
                {t('toolbar.newCustomLibrary')}
               </MenuItem>
+              {!props.editLibrary && (
+                <>
+                  <MenuDivider />
+                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('file-print'))}>
+                    {t('toolbar.print')}…
+                  </MenuItem>
+                </>
+              )}
             </MenuList>
           </MenuPopover>
         </Menu>
@@ -1174,7 +1207,12 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem icon={<ColorRegular />} onClick={() => props.dispatch(actionSelectDialog('colours', null))}>
                     {t('toolbar.colours')}
                   </MenuItem>
-                  {browserProjectHost && <WorkspaceSettingsItems />}
+                  {browserProjectHost && (
+                    <>
+                      <MenuDivider />
+                      <WorkspaceSettingsItems />
+                    </>
+                  )}
                 </MenuList>
               </MenuPopover>
             </Menu>

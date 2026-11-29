@@ -1,12 +1,13 @@
+import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { ServerUserManager } from './workspace/workspaceFiles';
-import { browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { assertProjectCanOpen, browserProjectHost, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
-import { newProjectDesign, startupMode } from './projectMode';
+import { closeProjectMode, newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
-import { drawingFileName, isCompressedDrawing } from '../../shared/drawingFiles.js';
+import { drawingFileName, isCompressedDrawing, isDrawingFile } from '../../shared/drawingFiles.js';
 import { encodeDrawing } from './dsnCodec';
 import React from 'react';
 
@@ -98,6 +99,7 @@ export function initialise() {
     }
 
     return Promise.resolve(userManager.initialize(dispatch)).then(() => {
+      if (browserProjectHost) publishRecentBrowserDrawings(dispatch, getState);
       if (startupWelcomeHandled) return;
       startupWelcomeHandled = true;
 
@@ -187,6 +189,27 @@ export function fileOpen(file?: CurrentFile) {
     // No save needed, perform action directly
     dispatch(performPendingAction(pendingAction) as any);
   }
+}
+
+export function openRecentDrawing(file: CurrentFile) {
+  return (dispatch: Dispatch, getState: () => docDrawing) => {
+    try {
+      if (getState().schematicTabs?.projectRoot) {
+        assertProjectCanOpen(getState());
+        window.dispatchEvent(new Event(closeProjectMode));
+        if (getState().schematicTabs?.projectRoot) return;
+      }
+      dispatch(fileOpen(file) as any);
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
+}
+
+export function rememberDrawingUse(dispatch: Dispatch, file: CurrentFile, project?: string) {
+  if (browserProjectHost) dispatch(rememberBrowserDrawing(file, !!project) as any);
+  else if (process.env.TARGET_SYSTEM === 'electron' && project && typeof file.id === 'string')
+    void projectRequest({ operation: 'forget-recent-drawing', id: file.id }).catch(() => {});
 }
 
 export function fileSave(dispatch: Dispatch, getState: { (): docDrawing }) {
@@ -281,8 +304,9 @@ async function internalfileSave(
   dispatch(actionSetSaveInProgress(true, null));
   try {
     const meta = await saveSchematicFile(file, present.drawing, saveAs, state.schematicTabs?.projectRoot);
-    dispatch(actionSetFileData(meta.name, meta.id, meta.version ? meta.folderId ?? file.folderId : file.folderId,
-      present.drawingVersion, meta.version));
+    const folderId = meta.version ? meta.folderId ?? file.folderId : file.folderId;
+    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
+    rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
       await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch((error) =>
         dispatch(actionSelectDialog('io_failure', { message: `The drawing was saved, but its export locations could not be remembered. ${String(error)}` })),
@@ -368,11 +392,20 @@ export function renameFile(title: string) {
           directory: false, version: file.projectVersion,
         });
         const current = getState().altStore;
-        if (current.file === file)
+        if (current.file === file) {
           dispatch(actionSetFileData(result.name, result.id, folder, current.savedVersion, result.version ?? file.projectVersion));
+          if (isDrawingFile(result.name)) {
+            dispatch(rememberBrowserDrawing(file, true) as any);
+            rememberDrawingUse(dispatch, { name: result.name, id: result.id, folderId: folder }, getState().schematicTabs?.projectRoot);
+          }
+        }
         window.dispatchEvent(new Event(projectFilesChanged));
       } else if (await userManager.renameFile(title, file.id)) {
-        if (getState().altStore.file === file) dispatch(actionRename(title));
+        if (getState().altStore.file === file) {
+          dispatch(actionRename(title));
+          if (isDrawingFile(title))
+            rememberDrawingUse(dispatch, { ...file, name: title }, getState().schematicTabs?.projectRoot);
+        }
       }
     } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
@@ -831,12 +864,7 @@ export function loadLibraries(
 
 export function print(dispatch: Dispatch<any>, getState: { (): docDrawing }) {
   import('./print').then((module) => {
-    if (supportsProjects) {
-      module.pdfPrint(dispatch, getState);
-      return;
-    }
-
-    module.pdfExport(dispatch, getState);
+    module.pdfPrint(dispatch, getState);
   });
 }
 
@@ -1219,7 +1247,7 @@ export function handleMenuCommandWithData(command: string, data: any) {
             return;
           }
           lastWindowLaunchTime = now;
-          dispatch(fileOpen({ name: data.name, id: data.id } as CurrentFile) as any);
+          dispatch(openRecentDrawing({ name: data.name, id: data.id }) as any);
         }
         break;
     }

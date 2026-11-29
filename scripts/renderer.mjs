@@ -13,21 +13,26 @@ const targets = {
   ga: { system: 'google', entry: 'index-ga' },
   fs: { system: 'filesystem', entry: 'index-fs' },
   electron: { system: 'electron', entry: 'index-electron' },
-  workspace: { system: 'workspace', entry: 'index-fs', directory: 'build/workspace-web' },
+  workspace: {
+    system: 'workspace',
+    entry: 'index-fs',
+    directory: 'build/workspace-web',
+    devDirectory: 'build/workspace-dev',
+  },
 };
 
 const [mode, target, ...extraArgs] = process.argv.slice(2);
 if (
   !['start', 'build'].includes(mode) ||
   !Object.hasOwn(targets, target) ||
-  (mode === 'start' && target === 'workspace') ||
   (mode === 'build' && extraArgs.length)
 ) {
   throw new Error('Usage: node scripts/renderer.mjs <start|build> <ga|fs|electron|workspace>');
 }
 
-const { system, entry, directory = 'dist' } = targets[target];
+const { system, entry, directory: output, devDirectory } = targets[target];
 const building = mode === 'build';
+const directory = (building ? output : devDirectory) ?? 'dist';
 const desktop = target === 'electron';
 const cache = path.join('.parcel-cache', (building ? 'build-' : 'dev-') + system);
 

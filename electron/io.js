@@ -8,12 +8,12 @@ import Store from 'electron-store';
 
 const store = new Store();
 
-export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject) {
+export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode = false) {
     if (typeof file === 'string') {
-        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject);
+        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode);
     }
     else if (file?.id) {
-        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject);
+        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject, projectMode);
     }
     else {
         dialog.showOpenDialog({
@@ -26,13 +26,13 @@ export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openPro
         }).then(result => {
             if (!result.canceled && result.filePaths.length > 0) {
                 const currentFilePath = result.filePaths[0];
-                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject);
+                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject, projectMode);
             }
         });
     }
 }
 
-function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject) {
+function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject, projectMode) {
     if (isProjectFile(filePath) && openProject) {
         openProject(filePath);
         return;
@@ -53,13 +53,14 @@ function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, ope
     }
 
     // Otherwise load normally
-    readFileInternal(mainWindow, filePath);
+    readFileInternal(mainWindow, filePath, projectMode);
 }
 
-function readFileInternal(mainWindow, currentFilePath) {
+function readFileInternal(mainWindow, currentFilePath, projectMode) {
     fs.readFile(currentFilePath, (err, data) => {
         if (!err) {
-            addRecentFile(mainWindow, currentFilePath);
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
             mainWindow.webContents.send('file-loaded', { name: path.basename(currentFilePath), id: currentFilePath, content: data });
         }
         else {
@@ -69,12 +70,12 @@ function readFileInternal(mainWindow, currentFilePath) {
     });
 }
 
-export function saveFile(mainWindow, data) {
+export function saveFile(mainWindow, data, projectMode = false) {
     const compressed = isCompressedDrawing(data.content);
     const name = drawingFileName(data.name, compressed);
     const folder = data.id ? path.dirname(data.id) : typeof data.folderId === 'string' ? (isDrawingFile(data.folderId) ? path.dirname(data.folderId) : data.folderId) : '';
     if (data.id && path.basename(data.id) === name) {
-        saveFileInternal(mainWindow, data.id, data.content);
+        saveFileInternal(mainWindow, data.id, data.content, projectMode);
     }
     else {
         dialog.showSaveDialog({
@@ -82,7 +83,7 @@ export function saveFile(mainWindow, data) {
             defaultPath: path.join(folder, name),
         }).then(result => {
             if (!result.canceled && result.filePath) {
-                saveFileInternal(mainWindow, result.filePath, data.content);
+                saveFileInternal(mainWindow, result.filePath, data.content, projectMode);
             }
             else {
                 mainWindow.webContents.send('file-saved', { success: false });
@@ -91,7 +92,7 @@ export function saveFile(mainWindow, data) {
     }
 }
 
-function saveFileInternal(mainWindow, currentFilePath, content) {
+function saveFileInternal(mainWindow, currentFilePath, content, projectMode) {
     const normalizedPath = drawingFileName(currentFilePath, isCompressedDrawing(content));
     if (normalizedPath !== currentFilePath && fs.existsSync(normalizedPath)) {
         mainWindow.webContents.send('file-saved', { success: false });
@@ -108,7 +109,8 @@ function saveFileInternal(mainWindow, currentFilePath, content) {
             mainWindow.webContents.send('file-saved', { success: false });
             error(mainWindow, err);
         } else {
-            addRecentFile(mainWindow, currentFilePath);
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
             mainWindow.webContents.send('file-saved', { success: true, name: path.basename(currentFilePath), id: currentFilePath });
         }
     });
@@ -128,8 +130,9 @@ function addRecentFile(mainWindow, filePath) {
     sendRecentFiles(mainWindow);
 }
 
-function removeRecentFile(mainWindow, filePath) {
+export function removeRecentFile(mainWindow, filePath) {
     let recentFiles = store.get('recentFiles') || [];
+    if (!recentFiles.includes(filePath)) return;
     recentFiles = recentFiles.filter(file => file !== filePath);
     store.set('recentFiles', recentFiles);
     sendRecentFiles(mainWindow);

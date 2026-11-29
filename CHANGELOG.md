@@ -4,8 +4,8 @@
 
 ### Added
 
-- Run TinyCAD in a browser with a self-hosted workspace. Use the File menu to create or import projects, upload files, and download saved drawings. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
-- Use Project Mode in the Google Drive edition, including project tabs, linked schematics, custom libraries, and **Save All**.
+- Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and upload files from the File menu. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
+- Use Project Mode in the Google Drive edition, including project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
 - Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
 - Select a wire to edit its connected net's type in the **Wire Properties** panel or open the **Netlist Types** editor to customise wire appearance.
 - Use **Save As** to choose where to save bills of materials, netlists and VHDL files on desktop and Google Drive. Desktop projects store each schematic's export destinations in the `.tcproject` file. The browser filesystem edition offers downloads.
@@ -17,7 +17,7 @@
 
 ### Changed
 
-- Share the renderer build script across all four targets and keep Electron packaging settings in `electron-builder.json`. The npm script list groups each target’s start and build commands at the top.
+- Share the renderer build script across all four targets and keep Electron packaging settings in `electron-builder.json`. The npm script list groups each target’s start and build commands at the top. Use `start:workspace` and `workspace` for live development with files in `.workspace/`. Use `run:workspace` to serve the production build.
 - Save symbol attribute fonts through DSN font tables and preserve the reserved pin font on sheets that use it.
 - Switch between Files, Git and Libraries in the shared desktop project sidebar. File tabs start alongside the sidebar, with **Save All** at the far right and the close button inside the selected tab.
 - Use a consistent toolbar across editors, including the BOM viewer. Edit syntax-highlighted files directly, switch Markdown and CSV views using bottom tabs, and zoom centred images from a bottom control.

@@ -59,6 +59,11 @@ const common = {
   topbar: { unsavedWarning: 'El diseño no está guardado. ¿Seguro que deseas salir?' },
   designApp: { showSidePanel: 'Mostrar panel lateral' },
   toolbar: {
+    recentProjects: 'Proyectos recientes',
+    recentDrawings: 'Dibujos recientes',
+    export: 'Exportar',
+    generate: 'Generar',
+    saveWithoutResults: 'Guardar sin resultados…',
     reportIssue: "Informar de un problema en GitHub",
     showCharts: "Mostrar gráficos",
     simulation: "Simulación",

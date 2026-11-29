@@ -40,11 +40,15 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
   if (request.operation === 'read-project-library') {
     return userManager.loadLibrary(request.id, request.name ?? request.id.split('/').pop(), '');
   }
-  const selectionRequired = ['choose', 'choose-project-folder', 'choose-hierarchical-drawing', 'choose-hierarchical-save', 'install-project-example'].includes(request.operation)
+  if (request.operation === 'choose-project-folder') {
+    const { pickWorkspaceProject } = await import('./workspace/projectPicker');
+    return pickWorkspaceProject();
+  }
+  const selectionRequired = ['choose', 'choose-hierarchical-drawing', 'choose-hierarchical-save', 'install-project-example'].includes(request.operation)
     || (request.operation === 'choose-project-libraries' && !request.id);
   let input = request as ProjectStorageRequest & { selection?: string; expectedVersion?: string };
   if (selectionRequired) {
-    const choice = await browserProjectSelection(request);
+    const choice = request.operation === 'install-project-example' ? { id: '/', version: undefined as undefined } : await browserProjectSelection(request);
     if (!choice) return request.operation === 'choose-project-libraries' ? [] : null;
     if (request.operation === 'choose') return choice;
     if (drive && request.operation === 'install-project-example') {
@@ -63,7 +67,9 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
         const opened = await projectRequest({ operation: 'open-project-folder', id: folder.id });
         return { ...opened, initialDrawing: { id: folder.id + '/' + files[0].name, name: files[0].name } };
       } catch (error) {
-        await projectRequest({ operation: 'trash', id: folder.id, directory: true }).catch(() => {});
+        await projectRequest({ operation: 'folder-identity', id: folder.id }).then((identity) =>
+          projectRequest({ operation: 'delete-project-folder', id: folder.id, name: folder.name, identity }),
+        ).catch(() => {});
         throw error;
       }
     }
@@ -196,15 +202,16 @@ export function activateProjectFolder(root: ProjectOpenLocation) {
 
 export async function openProjectFolder(getState: () => docDrawing, recentId?: string) {
   assertProjectCanOpen(getState());
-  const root = await projectRequest(
-    recentId
-      ? { operation: 'open-recent-project-folder', id: recentId }
-      : { operation: 'choose-project-folder' },
-  );
+  const root = recentId
+    ? await projectRequest({ operation: 'open-recent-project-folder', id: recentId })
+    : browserProjectHost
+      ? await (await import('./workspace/projectPicker')).pickWorkspaceProject(getState().schematicTabs?.projectRoot)
+      : await projectRequest({ operation: 'choose-project-folder' });
   if (root) {
     assertProjectCanOpen(getState());
     activateProjectFolder(root);
   }
+  return !!root;
 }
 
 export async function openLaunchedProject(getState: () => docDrawing) {

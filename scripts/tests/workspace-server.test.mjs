@@ -5,9 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createWorkspaceServer } from '../../server/workspace.mjs';
+import {
+  loadExampleSources,
+  repositoryExampleSources,
+} from '../../shared/exampleSources.js';
+import { fileURLToPath } from 'node:url';
 
-async function start(t, workspace, assets) {
-  const server = await createWorkspaceServer({ workspace, assets });
+async function start(t, workspace, assets, exampleSources) {
+  const server = await createWorkspaceServer({
+    workspace,
+    assets,
+    exampleSources,
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -249,4 +258,116 @@ test('workspace API confines requests and leaves symlinks out of listings and co
     200,
   );
   assert.deepEqual(await fs.readdir(path.join(workspace, 'Copy')), []);
+});
+
+test('project folders must be direct workspace children and are trashed only after confirmation', async (t) => {
+  const temp = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'tinycad-project-picker-'),
+  );
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const workspace = path.join(temp, 'storage');
+  const assets = path.join(temp, 'web');
+  await fs.mkdir(assets);
+  await fs.mkdir(path.join(workspace, 'Alpha', 'Nested'), { recursive: true });
+  await fs.writeFile(
+    path.join(workspace, 'Alpha', 'Nested', 'notes.txt'),
+    'notes',
+  );
+  const url = await start(t, workspace, assets);
+  const call = (input) => request(url, input);
+
+  for (const id of ['/', '/Alpha/Nested']) {
+    assert.equal(
+      (await call({ operation: 'open-project-folder', id })).status,
+      400,
+    );
+    assert.equal(
+      (await call({ operation: 'choose-project-folder', selection: id }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await call({
+          operation: 'delete-project-folder',
+          id,
+          name: 'Alpha',
+          identity: 'wrong',
+        })
+      ).status,
+      400,
+    );
+  }
+  assert.equal(
+    (await call({ operation: 'open-project-folder', id: '/Alpha' })).status,
+    200,
+  );
+  assert.deepEqual(
+    (await call({ operation: 'recent-project-folders' })).value,
+    [{ id: '/Alpha', name: 'Alpha' }],
+  );
+  const { value: identity } = await call({
+    operation: 'folder-identity',
+    id: '/Alpha',
+  });
+  const remove = {
+    operation: 'delete-project-folder',
+    id: '/Alpha',
+    name: 'Alpha',
+    identity,
+  };
+  assert.equal((await call({ ...remove, name: 'alpha' })).status, 400);
+  assert.equal((await call({ ...remove, identity: 'wrong' })).status, 409);
+  assert.equal(
+    (await call({ operation: 'trash', id: '/Alpha', directory: true })).status,
+    400,
+  );
+  assert.equal((await call(remove)).status, 200);
+  assert.deepEqual(
+    (await call({ operation: 'recent-project-folders' })).value,
+    [],
+  );
+  const trash = path.join(workspace, '.tinycad-workspace', 'trash');
+  const [slot] = await fs.readdir(trash);
+  assert.equal(
+    await fs.readFile(
+      path.join(trash, slot, 'Alpha', 'Nested', 'notes.txt'),
+      'utf8',
+    ),
+    'notes',
+  );
+});
+
+test('development API starts without a renderer build and installs project examples from source', async (t) => {
+  const workspace = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'tinycad-development-api-'),
+  );
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const exampleSources = repositoryExampleSources(
+    fileURLToPath(new URL('../../', import.meta.url)),
+  );
+  const url = await start(t, workspace, undefined, exampleSources);
+  assert.equal((await fetch(url + '/healthz')).status, 200);
+  assert.equal((await fetch(url)).status, 404);
+
+  const { catalog } = await loadExampleSources(exampleSources);
+  const group = catalog.groups.find(({ examples }) =>
+    examples.some(({ project }) => project),
+  );
+  const example = group.examples.find(({ project }) => project);
+  const installed = await request(url, {
+    operation: 'install-project-example',
+    selection: '/',
+    groupId: group.id,
+    exampleId: example.id,
+  });
+  assert.equal(installed.status, 200);
+  assert.ok(
+    installed.value.initialDrawing.id.startsWith(installed.value.id + '/'),
+  );
+  assert.ok(
+    await fs.stat(
+      path.join(workspace, installed.value.initialDrawing.id.slice(1)),
+    ),
+  );
 });

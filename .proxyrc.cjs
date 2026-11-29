@@ -5,6 +5,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 module.exports = (app) => {
+  if (process.env.TARGET_SYSTEM === 'workspace') {
+    const port = Number(process.env.TINYCAD_WORKSPACE_PORT ?? 8080);
+    app.use(createProxyMiddleware('/workspace-api', {
+      target: `http://127.0.0.1:${port}`,
+      onError(_error, _request, response) {
+        response.writeHead(503, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({
+          message: 'Start the workspace development server with npm run workspace.',
+        }));
+      },
+    }));
+  }
+
   const routes = JSON.parse(
     fs.readFileSync(path.join(__dirname, '.proxyrc'), 'utf8'),
   );

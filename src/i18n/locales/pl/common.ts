@@ -81,6 +81,11 @@ const common = {
     showSidePanel: 'Pokaż panel boczny',
   },
   toolbar: {
+    recentProjects: 'Ostatnie projekty',
+    recentDrawings: 'Ostatnie rysunki',
+    export: 'Eksportuj',
+    generate: 'Generuj',
+    saveWithoutResults: 'Zapisz bez wyników…',
     reportIssue: "Zgłoś problem na GitHubie",
     showCharts: "Pokaż wykresy",
     simulation: "Symulacja",
