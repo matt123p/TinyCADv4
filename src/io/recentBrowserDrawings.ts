@@ -1,12 +1,13 @@
 import type { Dispatch } from 'redux';
 import { actionMenuSetRecentFileList } from '../state/dispatcher/AppDispatcher';
 import type { CurrentFile } from '../state/stores/altStoreReducer';
+import { additionalProviders, providerOf, storageAccountId, type AdditionalProvider } from './cloud/storageProvider';
 import { driveAccountId } from './google/driveConnection';
 
-function key() {
+function key(provider?: AdditionalProvider) {
   if (process.env.TARGET_SYSTEM === 'workspace') return 'tinycad.recentDrawings.["workspace","workspace"]';
-  const account = driveAccountId();
-  return account && 'tinycad.recentDrawings.' + JSON.stringify(['google', account]);
+  const account = provider ? storageAccountId(provider) : driveAccountId();
+  return account && 'tinycad.recentDrawings.' + JSON.stringify([provider ?? 'google', account]);
 }
 
 let localDrawings: CurrentFile[] = [];
@@ -30,14 +31,18 @@ export function publishRecentBrowserDrawings(
   handles?: FileSystemFileHandle[],
 ) {
   if (handles) localDrawings = handles.map((id) => ({ id, name: id.name }));
-  const storageKey = key();
-  dispatch(actionMenuSetRecentFileList([...localDrawings, ...(storageKey ? read(storageKey) : [])]));
+  const recent = [undefined, ...additionalProviders].flatMap((provider) => {
+    if (process.env.TARGET_SYSTEM === 'workspace' && provider) return [];
+    const storageKey = key(provider);
+    return storageKey ? read(storageKey) : [];
+  });
+  dispatch(actionMenuSetRecentFileList([...localDrawings, ...recent]));
 }
 
 export function rememberBrowserDrawing(file: CurrentFile, remove = false) {
   return (dispatch: Dispatch) => {
     if (typeof file.id !== 'string') return;
-    const storageKey = key();
+    const storageKey = key(providerOf(file.id));
     if (!storageKey) return;
     const files = read(storageKey).filter(({ id }) => id !== file.id);
     if (!remove)
@@ -48,6 +53,6 @@ export function rememberBrowserDrawing(file: CurrentFile, remove = false) {
     } catch {
       /* Keep the current list available when storage is disabled. */
     }
-    dispatch(actionMenuSetRecentFileList([...localDrawings, ...recent]));
+    publishRecentBrowserDrawings(dispatch);
   };
 }

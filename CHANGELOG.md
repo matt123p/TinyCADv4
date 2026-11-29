@@ -18,7 +18,7 @@
 
 ### Changed
 
-- Open local files and Google Drive files in one browser editor. Choose **Local File** or **Google Drive** from **File → Open**. Google sign-in loads when you first use Drive. The self-hosted Workspace build remains separate.
+- Choose Local File, Google Drive, OneDrive, or Dropbox from **File → Open**. **Open Project** offers all three cloud locations. Google Drive, OneDrive, and Dropbox connect on first use through the TinyCAD.net OAuth service. The self-hosted Workspace build remains separate. [Cloud storage setup](docs/cloud-storage.md)
 - Share the renderer build script across the web, Workspace, and Electron targets and keep Electron packaging settings in `electron-builder.json`. Use `start:web` and `build:web` for the merged browser editor. The npm script list groups each target’s start and build commands at the top. Use `start:workspace` and `workspace` for live development with files in `.workspace/`. Use `run:workspace` to serve the production build.
 - Save symbol attribute fonts through DSN font tables and preserve the reserved pin font on sheets that use it.
 - Switch between Files, Git and Libraries in the shared desktop project sidebar. File tabs start alongside the sidebar, with **Save All** at the far right and the close button inside the selected tab.

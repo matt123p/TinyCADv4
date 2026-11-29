@@ -153,7 +153,7 @@ The workspace development server stores files in the ignored `.workspace/` direc
 - **Generate missing icon assets**: `npm run generate:icons`
 - **Signed test AppX**: `npm run dist:test-appx`
 
-In the browser editor, use **File → Open** to choose **Local File** or **Google Drive**. **Open Project** opens a Google Drive project. The editor asks you to connect to Drive on first use. Configure `GOOGLE_CLIENT_ID_DEV` or `GOOGLE_CLIENT_ID_PROD` and register the corresponding browser origin as an authorized JavaScript origin in Google Cloud to enable Drive access.
+In the browser editor, **File → Open** offers Local File, Google Drive, OneDrive, and Dropbox. **Open Project** offers those three cloud locations. The editor asks you to connect to Google Drive, OneDrive, and Dropbox on first use. [Cloud storage setup and local testing](docs/cloud-storage.md)
 
 In browsers without direct file access, drop a drawing or library into the Local File dialog. Save downloads the edited file.
 
@@ -255,8 +255,7 @@ Create a local environment file by copying `.env.local.example` to `.env.local` 
 
 Common local variables:
 
-- `GOOGLE_CLIENT_ID_DEV`
-- `GOOGLE_CLIENT_ID_PROD`
+- `TINYCAD_CLOUD_API_DEV` (optional local OAuth API override)
 - `GOOGLE_ANALYTICS_ID`
 - `APPX_PUBLISHER` (used for Electron Windows AppX/MSIX packaging)
 - `CSC_LINK` / `CSC_KEY_PASSWORD` (used to sign Windows packages, including AppX/MSIX, for local sideload installation)

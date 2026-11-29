@@ -174,9 +174,9 @@ test('Drive project paths resolve linked drawings and writes check the file vers
   );
   t.mock.method(globalThis, 'fetch', drive.respond);
   const storage = new DriveWorkspace(
-    () => 'test-token',
     () => 'tester',
     async () => ({ libraries: [], libraryFolders: [] }),
+    (url, options) => fetch(url, options),
   );
   assert.equal(await storage.pathFor(owner.id), '/Unit/Nested/Main.dsn');
   const listed = await storage.request({
@@ -245,9 +245,9 @@ test('Drive lists recent top-level projects and requires the name and identity t
     else delete globalThis.localStorage;
   });
   const adapter = new DriveWorkspace(
-    () => 'token',
     () => 'user',
     async () => ({}),
+    (url, options) => fetch(url, options),
   );
   await assert.rejects(
     adapter.request({ operation: 'open-project-folder', id: '/' }),

@@ -27,6 +27,8 @@ import {
 import type { ProjectLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
+import { providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { providerName } from '../cloud/cloudSession';
 import { showWorkspaceDialog } from './browserWorkspace';
 
 const useStyles = makeStyles({
@@ -101,9 +103,11 @@ const useStyles = makeStyles({
 
 function ProjectPicker({
   activeProject,
+  provider,
   finish,
 }: {
   activeProject?: string;
+  provider?: BrowserStorageProvider;
   finish(project?: ProjectLocation): void;
 }) {
   const styles = useStyles();
@@ -123,7 +127,7 @@ function ProjectPicker({
   useEffect(() => {
     let current = true;
     setLoading(true);
-    void projectRequest({ operation: 'list', folder: '/', tree: true })
+    void projectRequest({ operation: 'list', folder: '/', tree: true }, provider)
       .then((items) => {
         if (current)
           setFolders(
@@ -132,7 +136,7 @@ function ProjectPicker({
                 (item) =>
                   item.folder &&
                   !item.unsupported &&
-                  isWorkspaceProjectId(item.id),
+                  isWorkspaceProjectId(providerPath(item.id)),
               )
               .sort((a, b) => a.name.localeCompare(b.name)),
           );
@@ -146,7 +150,7 @@ function ProjectPicker({
     return () => {
       current = false;
     };
-  }, [revision]);
+  }, [provider, revision]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -179,7 +183,7 @@ function ProjectPicker({
         operation: 'mkdir',
         folder: '/',
         name: trimmed,
-      });
+      }, provider);
       window.dispatchEvent(new Event(projectFilesChanged));
       refresh((n) => n + 1);
       await open(folder.id);
@@ -235,7 +239,9 @@ function ProjectPicker({
           <DialogContent className={styles.content}>
             <p className={styles.intro}>
               {process.env.TARGET_SYSTEM === 'web'
-                ? t('browserStorage.driveProjectsIntro')
+                ? provider === 'google' || !provider
+                  ? t('browserStorage.driveProjectsIntro')
+                  : t('cloudStorage.projectLocation', { provider: providerName(provider) })
                 : t('browserStorage.workspaceProjectsIntro')}
             </p>
             <div className={styles.toolbar}>
@@ -411,8 +417,8 @@ function ProjectPicker({
   );
 }
 
-export function pickWorkspaceProject(activeProject?: string) {
+export function pickWorkspaceProject(activeProject?: string, provider?: BrowserStorageProvider) {
   return showWorkspaceDialog<ProjectLocation>((finish) => (
-    <ProjectPicker activeProject={activeProject} finish={finish} />
+    <ProjectPicker activeProject={activeProject} provider={provider} finish={finish} />
   ));
 }

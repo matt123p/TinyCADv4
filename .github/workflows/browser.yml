@@ -43,8 +43,6 @@ jobs:
           path: public/engines/ngspice
       - run: npm run build:web
         env:
-          GOOGLE_CLIENT_ID_DEV: ${{ secrets.GOOGLE_CLIENT_ID_DEV }}
-          GOOGLE_CLIENT_ID_PROD: ${{ secrets.GOOGLE_CLIENT_ID_PROD }}
           GOOGLE_ANALYTICS_ID: ${{ secrets.GOOGLE_ANALYTICS_ID }}
       - name: Keep existing browser and Drive launch URLs working
         run: |

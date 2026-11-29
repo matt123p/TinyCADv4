@@ -1,3 +1,4 @@
+import { providerOf, storageAccountId } from './cloud/storageProvider';
 import { saveWorkspaceFile } from './workspace/workspaceFiles';
 import { saveAs } from 'file-saver';
 import {
@@ -30,11 +31,12 @@ export function designExportSource(
   state: docDrawing,
 ): Omit<DesktopDesignExport, 'format'> {
   const { file } = state.altStore;
+  const provider = providerOf(state.schematicTabs?.projectRoot ?? file.id ?? file.folderId);
   return {
     project: state.schematicTabs?.projectRoot,
     drawingId: typeof file.id === 'string' ? file.id : undefined,
     folderId: typeof file.folderId === 'string' ? file.folderId : undefined,
-    account: state.altStore.user?.id,
+    account: provider ? storageAccountId(provider) : state.altStore.user?.id,
     draftId: state.docStore.present.drawing.documentId || file.name,
     name: file.name,
   };
@@ -113,7 +115,8 @@ export async function saveDesignExport(
     return saved;
   }
   const { mime } = designExportFormats[source.format];
-  if (process.env.TARGET_SYSTEM === 'workspace') {
+  const cloud = process.env.TARGET_SYSTEM === 'web' && providerOf(source.project ?? source.drawingId ?? source.folderId);
+  if (process.env.TARGET_SYSTEM === 'workspace' || cloud) {
     const remembered = driveExportLocation(source);
     const direct = !chooseLocation && remembered;
     try {
@@ -122,7 +125,7 @@ export async function saveDesignExport(
         id: direct ? remembered.id : null,
         folderId: remembered?.folderId ?? source.folderId ?? source.project,
         projectVersion: direct ? remembered.version : undefined,
-      }, mime);
+      }, mime, cloud || undefined);
       rememberDriveExport(source, result);
       return true;
     } catch (error) {

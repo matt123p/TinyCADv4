@@ -25,9 +25,11 @@ import type {
   ProjectStorageRequest,
 } from '../projectStorage';
 import { projectRequest } from '../projects';
+import { providerOf, type BrowserStorageProvider } from '../cloud/storageProvider';
 
 type PickerOptions = {
   title: string;
+  provider?: BrowserStorageProvider;
   start?: string;
   boundary?: string;
   mode: 'folder' | 'open' | 'save';
@@ -306,19 +308,20 @@ export function showWorkspaceDialog<T>(
 }
 
 export async function pickWorkspace(options: PickerOptions) {
-  const initial = await projectRequest({ operation: 'root' });
+  const initial = await projectRequest({ operation: 'root' }, options.provider ?? providerOf(options.start));
   return showWorkspaceDialog<Choice>((finish) => (
     <WorkspacePicker options={options} initial={initial} finish={finish} />
   ));
 }
 
-export async function browserProjectSelection(request: ProjectStorageRequest) {
+export async function browserProjectSelection(request: ProjectStorageRequest, provider?: BrowserStorageProvider) {
   switch (request.operation) {
     case 'choose':
-      return pickWorkspace({ title: i18n.t('browserStorage.chooseFolder'), mode: 'folder' });
+      return pickWorkspace({ provider, title: i18n.t('browserStorage.chooseFolder'), mode: 'folder' });
     case 'choose-project-libraries':
       if (!request.id)
         return pickWorkspace({
+          provider,
           title: i18n.t('library.addExistingLibrary'),
           accept: (name) => /\.tclib$/i.test(name),
           mode: 'open',
@@ -326,6 +329,7 @@ export async function browserProjectSelection(request: ProjectStorageRequest) {
       break;
     case 'choose-hierarchical-drawing':
       return pickWorkspace({
+          provider,
         title: i18n.t('browserStorage.chooseLinkedDrawing'),
         start: request.project,
         boundary: request.project,
@@ -335,6 +339,7 @@ export async function browserProjectSelection(request: ProjectStorageRequest) {
     case 'choose-hierarchical-save': {
       const name = drawingFileName(request.name, request.compressed);
       return pickWorkspace({
+          provider,
         title: i18n.t('browserStorage.saveLinkedDrawing'),
         start: request.owner?.startsWith(
           request.project.replace(/\/$/, '') + '/',

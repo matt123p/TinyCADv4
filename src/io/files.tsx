@@ -1,6 +1,6 @@
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
-import { openWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
+import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
 import { assertProjectCanOpen, browserProjectHost, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
@@ -8,7 +8,7 @@ import { closeProjectMode, newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
-import { drawingFileName, isCompressedDrawing, isDrawingFile } from '../../shared/drawingFiles.js';
+import { drawingFileName, drawingMimeType, isCompressedDrawing, isDrawingFile } from '../../shared/drawingFiles.js';
 import { encodeDrawing } from './dsnCodec';
 import React from 'react';
 
@@ -51,6 +51,7 @@ import { updateDrawing } from '../manipulators/updateDrawing';
 import { updateFactory } from '../manipulators/updateFactory';
 import { connectGoogleDrive, connectedDrive, driveConnected } from './google/driveConnection';
 import { chooseBrowserFileLocation, type BrowserFileLocation } from './browserFileLocation';
+import { connectStorage, providerOf, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
 import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
@@ -100,8 +101,9 @@ export function initialise() {
     }
 
     if (process.env.TARGET_SYSTEM === 'web') {
+      window.addEventListener('tinycad:storage-connection-changed', () => publishRecentBrowserDrawings(dispatch));
       window.addEventListener(driveConnected, () => {
-        dispatch(userLoginOK(connectedDrive().account));
+        dispatch(userLoginOK(connectedDrive()?.account ?? { id: null, name: null, email: null, imageUrl: null }));
         publishRecentBrowserDrawings(dispatch);
         loadLibraries(dispatch, getState);
       });
@@ -112,8 +114,16 @@ export function initialise() {
       const launch = new URLSearchParams(window.location.search);
       if (process.env.TARGET_SYSTEM === 'web' && (launch.has('state') || launch.has('library'))) {
         try {
-          const drive = await connectGoogleDrive();
-          if (drive) await drive.loadFileOrNew(dispatch);
+          const library = launch.get('library');
+          const provider = providerOf(library);
+          if (provider) {
+            if (await connectStorage(provider)) await openWorkspaceFile(dispatch, {
+              id: library, name: library.split('/').pop(),
+            }, false, undefined, provider);
+          } else {
+            const drive = await connectGoogleDrive();
+            if (drive) await drive.loadFileOrNew(dispatch);
+          }
         } catch (error) {
           dispatch(actionSelectDialog('io_failure', { message: String(error) }));
         }
@@ -206,20 +216,29 @@ async function openBrowserFile(
   location?: BrowserFileLocation,
 ) {
   const project = getState().schematicTabs?.projectRoot;
+  const projectProvider = project ? providerOf(project) ?? 'drive' : undefined;
+  const fileProvider = providerOf(file?.id);
   location ??= file
-    ? (typeof file.id === 'string' ? 'drive' : 'local')
-    : project ? 'drive' : await chooseBrowserFileLocation('open');
-  if (location === 'drive') {
-    if (await connectGoogleDrive()) await openWorkspaceFile(dispatch, file, !!project, project);
-  } else if (location === 'local') {
-    if (project) assertProjectCanOpen(getState());
-    await (userManager as FileSystemUserManager).fileOpen(dispatch, file, undefined, () => {
-      if (!getState().schematicTabs?.projectRoot) return true;
-      assertProjectCanOpen(getState());
-      window.dispatchEvent(new Event(closeProjectMode));
-      return !getState().schematicTabs?.projectRoot;
-    });
+    ? (typeof file.id === 'string' ? fileProvider ?? 'drive' : 'local')
+    : projectProvider ?? await chooseBrowserFileLocation('open');
+  if (!location) return;
+  const closeProject = () => {
+    if (!getState().schematicTabs?.projectRoot) return true;
+    assertProjectCanOpen(getState());
+    window.dispatchEvent(new Event(closeProjectMode));
+    return !getState().schematicTabs?.projectRoot;
+  };
+  if (project && projectProvider !== location) assertProjectCanOpen(getState());
+  if (location === 'local') {
+    await (userManager as FileSystemUserManager).fileOpen(dispatch, file, undefined, closeProject);
+    return;
   }
+  const provider = location === 'drive' ? 'google' : location;
+  const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
+  if (!connection) return;
+  const sameProject = project && projectProvider === location;
+  await openWorkspaceFile(dispatch, file, !!sameProject,
+    sameProject ? project : undefined, provider, sameProject ? undefined : closeProject);
 }
 
 export function fileOpen(file?: CurrentFile, location?: BrowserFileLocation) {
@@ -263,23 +282,44 @@ export function usesLocalDownloads(state: docDrawing) {
   return isLocalDesignExport(state) && !supportsLocalFileAccess();
 }
 
+function remoteFileManager(provider: AdditionalProvider) {
+  return {
+    provider,
+    saveFile(data: string | Uint8Array, file: CurrentFile) {
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      return saveWorkspaceFile(bytes, file, drawingMimeType(bytes), provider);
+    },
+    async saveLibrary(library: tclib, file: CurrentFile) {
+      const { saveTcLibrary } = await import('./tclib');
+      return saveWorkspaceFile(new Uint8Array(await saveTcLibrary(library)), file, undefined, provider);
+    },
+  };
+}
+
 async function saveFileManager(file: CurrentFile, chooseLocation: boolean, project?: string) {
   if (process.env.TARGET_SYSTEM !== 'web') return userManager;
-  const driveFile = !!project || typeof (file.id ?? file.folderId) === 'string';
+  const source = file.id ?? file.folderId ?? project;
+  const cloud = providerOf(source);
   const location = chooseLocation && !project && supportsLocalFileAccess()
     ? await chooseBrowserFileLocation('save')
-    : driveFile ? 'drive' : 'local';
+    : cloud ?? (typeof source === 'string' ? 'drive' : 'local');
   if (location === 'local') return userManager;
   if (location === 'drive') {
     const drive = await connectGoogleDrive();
     if (drive) return drive;
+  } else if (location && await connectStorage(location)) {
+    return remoteFileManager(location);
   }
   throw undefined;
 }
 
-function saveTarget(file: CurrentFile, manager: UserManager | NonNullable<ReturnType<typeof connectedDrive>>, copy: boolean) {
-  if (process.env.TARGET_SYSTEM === 'web' && manager === userManager && typeof (file.id ?? file.folderId) === 'string')
-    return { ...file, id: null, folderId: null, projectVersion: undefined };
+function saveTarget(file: CurrentFile, manager: Awaited<ReturnType<typeof saveFileManager>>, copy: boolean) {
+  if (process.env.TARGET_SYSTEM === 'web') {
+    const source = file.id ?? file.folderId;
+    if (typeof source === 'string' && (manager === userManager
+      || providerOf(source) !== ('provider' in manager ? manager.provider : undefined)))
+      return { ...file, id: null, folderId: null, projectVersion: undefined };
+  }
   return copy ? { ...file, id: null, projectVersion: undefined } : file;
 }
 
@@ -460,7 +500,7 @@ export function renameFile(title: string) {
     const { file, saveInProgress } = getState().altStore;
     if (saveInProgress) return;
     try {
-      if (browserProjectHost && typeof file.id === 'string' && file.id.startsWith('/')) {
+      if (browserProjectHost && typeof file.id === 'string' && (file.id.startsWith('/') || providerOf(file.id))) {
         const folder = workspaceParent(file.id);
         const extension = file.name.match(/\.[^.]+$/)?.[0];
         const name = extension && !title.toLowerCase().endsWith(extension.toLowerCase())
@@ -500,6 +540,8 @@ async function exportDrawingData(
   contents: () => string | Promise<string>,
 ): Promise<boolean> {
   if (process.env.TARGET_SYSTEM !== 'web' || !(source.project || source.drawingId || source.folderId))
+    return saveDesignExport(source, chooseLocation, contents);
+  if (providerOf(source.project ?? source.drawingId ?? source.folderId))
     return saveDesignExport(source, chooseLocation, contents);
   const manager = await connectGoogleDrive();
   if (!manager) return false;

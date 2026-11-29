@@ -21,6 +21,9 @@ import type { docDrawing } from '../../state/undo/undo';
 import { fileNew, fileOpen } from '../../io/files';
 import { setWorkspaceStartupMode } from '../../io/projectMode';
 import { openProjectFolder } from '../../io/projects';
+import { fileProviderName, fileProviders } from '../../io/browserFileLocation';
+import { connectGoogleDrive, disconnectGoogleDrive } from '../../io/google/driveConnection';
+import { disconnectStorage } from '../../io/cloud/storageProvider';
 
 export function WorkspaceFileItems({
   showNewDesign = false,
@@ -52,7 +55,11 @@ export function WorkspaceFileItems({
           <MenuPopover>
             <MenuList>
               <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>{t('browserStorage.localFile')}</MenuItem>
-              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'drive') as any)}>{t('browserStorage.googleDrive')}</MenuItem>
+              {fileProviders.map((provider) => (
+                <MenuItem key={provider} onClick={() => dispatch(fileOpen(undefined, provider) as any)}>
+                  {fileProviderName(provider)}
+                </MenuItem>
+              ))}
             </MenuList>
           </MenuPopover>
         </Menu>
@@ -85,6 +92,24 @@ export function WorkspaceFileItems({
           </MenuList>
         </MenuPopover>
       </Menu>
+      {process.env.TARGET_SYSTEM === 'web' && (
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <MenuItem>{t('cloudStorage.connections')}</MenuItem>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={() => run(() => connectGoogleDrive(true))}>{t('cloudStorage.installDrive')}</MenuItem>
+              {(['drive', 'onedrive', 'dropbox'] as const).map((provider) => (
+                <MenuItem key={provider} onClick={() => run(() => provider === 'drive'
+                  ? disconnectGoogleDrive() : disconnectStorage(provider))}>
+                  {t('cloudStorage.disconnect', { provider: fileProviderName(provider) })}
+                </MenuItem>
+              ))}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      )}
       {project && showNewDesign && (
         <MenuItem onClick={() => dispatch(fileNew() as any)}>
           {t('toolbar.newDesign')}

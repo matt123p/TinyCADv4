@@ -18,88 +18,15 @@ import {
   CurrentUser,
   UserConfig,
 } from '../../state/stores/altStoreReducer';
-import { logWebUser } from '../files';
-import { loadGoogleIdentity } from './googleIdentity';
-
-// OAuth client ID for the browser deployment.
-const getGoogleClientId = () => {
-  const envId =
-    process.env.NODE_ENV === 'development'
-      ? process.env.GOOGLE_CLIENT_ID_DEV
-      : process.env.GOOGLE_CLIENT_ID_PROD;
-
-  if (!envId) {
-    throw new Error(
-      i18n.t('browserStorage.driveConfiguration'),
-    );
-  }
-
-  return envId;
-};
+import { googleFileFetch } from '../cloud/cloudSession';
 
 export class GoogleUserManager {
-  private user?: CurrentUser;
-  private token?: { value: string; expires: number };
-  private identity?: Awaited<ReturnType<typeof loadGoogleIdentity>>;
-  private clientId?: string;
-  readonly workspace = new DriveWorkspace(() => this.getToken(), () => this.accountId, () => this.loadConfig());
+  readonly workspace = new DriveWorkspace(() => this.accountId, () => this.loadConfig(), googleFileFetch);
 
-  private readonly driveScopes = [
-    'https://www.googleapis.com/auth/drive.file',
-    'https://www.googleapis.com/auth/drive.install',
-    'https://www.googleapis.com/auth/drive.appdata',
-  ];
-
-  get account() {
-    return this.user;
-  }
+  constructor(readonly account: CurrentUser) {}
 
   get accountId() {
-    return this.user?.id;
-  }
-
-  get authorized() {
-    return !!this.token && Date.now() < this.token.expires;
-  }
-
-  async prepareSignIn() {
-    this.clientId = getGoogleClientId();
-    this.identity = await loadGoogleIdentity();
-  }
-
-  async signIn() {
-    const token = await new Promise<{ value: string; expires: number }>((resolve, reject) => {
-      const client = this.identity.initTokenClient({
-        client_id: this.clientId,
-        scope: [...this.driveScopes, 'openid', 'email', 'profile'].join(' '),
-        callback: (response) => {
-          const granted = new Set(response.scope?.split(' '));
-          if (!response.access_token || this.driveScopes.some((scope) => !granted.has(scope))) {
-            const message = response.error && response.error !== 'access_denied'
-              ? i18n.t('browserStorage.signInUnavailable')
-              : i18n.t('browserStorage.allowDrive');
-            reject(new Error(message, { cause: response.error_description }));
-            return;
-          }
-          resolve({ value: response.access_token, expires: Date.now() + (response.expires_in - 30) * 1000 });
-        },
-        error_callback: ({ type }) => reject(new Error(
-          type === 'popup_closed' ? i18n.t('browserStorage.signInCanceled') : i18n.t('browserStorage.signInUnavailable'),
-        )),
-      });
-      client.requestAccessToken({ prompt: this.user ? '' : 'select_account', login_hint: this.user?.email });
-    });
-    const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: `Bearer ${token.value}` },
-    });
-    if (!response.ok) throw new Error(i18n.t('browserStorage.accountUnavailable'));
-    const { sub, name, picture, email } = await response.json();
-    if (!sub) throw new Error(i18n.t('browserStorage.accountUnavailable'));
-    if (this.user && this.user.id !== sub) throw new Error(i18n.t('browserStorage.sameAccount'));
-    const firstSignIn = !this.user;
-    this.user = { id: sub, name, imageUrl: picture, email };
-    this.token = token;
-    if (firstSignIn) logWebUser({ provider: 'google', email, displayName: name });
+    return this.account.id;
   }
 
   // Handle files launched from Google Drive or another TinyCAD tab.
@@ -148,17 +75,9 @@ export class GoogleUserManager {
     dispatch(actionSetFileData('tCad1.dsn', null, null, 0));
   }
 
-  private getToken() {
-    if (!this.authorized) throw new Error(i18n.t('browserStorage.reconnectDrive'));
-    return this.token.value;
-  }
-
   async loadFileMetadata(fileId: string) {
     fileId = await this.workspace.driveId(fileId);
-    return fetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
-      headers: new Headers({
-        Authorization: `Bearer ${this.getToken()}`,
-      }),
+    return googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
     }).then((response) => response.json());
   }
 
@@ -168,10 +87,7 @@ export class GoogleUserManager {
     }
     return (
       // now load the file's actual contents
-      fetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
-        headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
-        }),
+      googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
       }).then((response) => response.text())
     );
   }
@@ -181,17 +97,11 @@ export class GoogleUserManager {
     return Promise.all(
       // Load the metadata
       [
-        fetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
-          headers: new Headers({
-            Authorization: `Bearer ${this.getToken()}`,
-          }),
+        googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
         }).then((response) => response.json()),
 
         // now load the file's actual contents
-        fetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
-          headers: new Headers({
-            Authorization: `Bearer ${this.getToken()}`,
-          }),
+        googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
         }).then((response) => response.arrayBuffer()),
       ],
     );
@@ -206,11 +116,9 @@ export class GoogleUserManager {
 
   async exportFolders(drawingId?: string) {
     drawingId = await this.workspace.driveId(drawingId);
-    const headers = { Authorization: `Bearer ${this.getToken()}` };
     const folders: { id: string; name: string }[] = [];
-    const preferred = drawingId ? fetch(
+    const preferred = drawingId ? googleFileFetch(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(drawingId)}?fields=parents`,
-      { headers },
     ).then(async (response) => response.ok ? (await response.json()).parents?.[0] : undefined)
       .catch((): undefined => undefined) : Promise.resolve(undefined);
     let page: string | undefined;
@@ -222,7 +130,7 @@ export class GoogleUserManager {
         orderBy: 'name',
       });
       if (page) params.set('pageToken', page);
-      const response = await fetch('https://www.googleapis.com/drive/v3/files?' + params, { headers });
+      const response = await googleFileFetch('https://www.googleapis.com/drive/v3/files?' + params);
       if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
       const result: {
         files?: { id: string; name: string; capabilities?: { canAddChildren?: boolean } }[];
@@ -249,84 +157,35 @@ export class GoogleUserManager {
     file: CurrentFile,
     mimeType: string,
   ): Promise<any> {
-    const headers = new Headers({
-      Authorization: `Bearer ${this.getToken()}`,
-      'Content-Type': 'application/json; charset=UTF-8',
-      'X-Upload-Content-Type': mimeType,
-    });
-    const metadata = { name: file.name, mimeType, ...(!file.id && file.folderId ? {parents:[file.folderId]} : {}) };
-    const suffix = file.id ? `/${file.id}` : '';
-    // Include name, MIME type and content in the same resumable upload,
-    // including when a drawing changes between .dsn and .dzn.
-    return fetch(`https://www.googleapis.com/upload/drive/v3/files${suffix}?uploadType=resumable&fields=id,name,mimeType`, {
-      method: file.id ? 'PATCH' : 'POST', headers, body: JSON.stringify(metadata),
-    }).then(async response => {
+    const boundary = 'tinycad-' + crypto.randomUUID();
+    const metadata = {
+      name: file.name,
+      mimeType,
+      ...(!file.id && file.folderId ? { parents: [file.folderId] } : {}),
+    };
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+      `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      typeof xml === 'string' ? xml : new Uint8Array(xml).buffer,
+      `\r\n--${boundary}--\r\n`,
+    ]);
+    const suffix = file.id ? '/' + encodeURIComponent(String(file.id)) : '';
+    return googleFileFetch(
+      `https://www.googleapis.com/upload/drive/v3/files${suffix}?uploadType=multipart&fields=id,name,mimeType`,
+      {
+        method: file.id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body,
+      },
+    ).then(async (response) => {
       if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
-      const location = response.headers.get('Location');
-      if (!location || !/^https:\/\/(?:www\.)?googleapis\.com\//.test(location)) throw new Error(i18n.t('browserStorage.driveInvalidResponse'));
-      const uploaded = await fetch(location, {method:'PUT',headers:{Authorization:`Bearer ${this.getToken()}`,'Content-Type':mimeType},body:typeof xml === 'string' ? xml : new Blob([new Uint8Array(xml).buffer])});
-      if (!uploaded.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: uploaded.status }));
-      const result = await uploaded.json();
-      return {...result,name:result.name || file.name,mimeType:result.mimeType || mimeType};
+      const result = await response.json();
+      return { ...result, name: result.name || file.name, mimeType: result.mimeType || mimeType };
     });
   }
 
   saveFileArrayBuffer(data: ArrayBuffer, file: CurrentFile): Promise<any> {
-    // Does this file already exist?
-    if (!file?.id) {
-      // Create a new file
-      const title = file.name.split('.')[0];
-      const headers = new Headers();
-      headers.append('Authorization', `Bearer ${this.getToken()}`);
-      headers.append('Content-Type', 'application/json');
-
-      const meta = {
-        title: title,
-        name: file.name,
-        mimeType: 'application/octet-stream',
-        parents: file?.folderId ? [file?.folderId] : undefined,
-      };
-
-      return fetch(`https://www.googleapis.com/drive/v3/files`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(meta),
-      })
-        .then((r) => r.json())
-        .then((response) => {
-          if (response.id) {
-            return this.saveFileArrayBuffer(data, {
-              name: file.name,
-              id: response.id,
-              folderId: file.folderId,
-            });
-          } else {
-            return null;
-          }
-        });
-    }
-
-    const headers = new Headers();
-    headers.append('Authorization', `Bearer ${this.getToken()}`);
-    headers.append('Content-Type', 'application/octet-stream');
-    headers.append('Content-Length', data.byteLength.toString());
-
-    return fetch(
-      `https://www.googleapis.com/upload/drive/v3/files/${file.id}?uploadType=media`,
-      {
-        method: 'PATCH',
-        headers,
-        body: data,
-      },
-    )
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.error) {
-          throw new Error(i18n.t('browserStorage.driveUploadFailed'), { cause: data.error.message });
-        }
-
-        return data;
-      });
+    return this.saveFileInternal(new Uint8Array(data), file, 'application/octet-stream');
   }
 
   async renameFile(title: string, fileId: string): Promise<boolean> {
@@ -336,10 +195,9 @@ export class GoogleUserManager {
         name: title,
       };
 
-      return fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+      return googleFileFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
         method: 'PATCH',
         headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
           'Content-Type': 'application/json',
         }),
         body: JSON.stringify(update),
@@ -396,13 +254,10 @@ export class GoogleUserManager {
     query.append('fields', 'files(id, kind, name, modifiedTime)');
     query.append('spaces', 'appDataFolder');
 
-    return fetch(
+    return googleFileFetch(
       `https://www.googleapis.com/drive/v3/files?${query.toString()}`,
       {
         method: 'GET',
-        headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
-        }),
       },
     )
       .then((response) => (response.status === 200 ? response.json() : null))

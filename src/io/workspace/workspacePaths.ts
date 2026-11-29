@@ -1,5 +1,7 @@
-export const workspaceParent = (id: string) =>
-  id.slice(0, id.lastIndexOf('/')) || '/';
+export const workspaceParent = (id: string) => {
+  const parent = id.slice(0, id.lastIndexOf('/')) || '/';
+  return /^(?:onedrive|dropbox):$/.test(parent) ? parent + '/' : parent;
+};
 
 export function relativeWorkspacePath(base: string, target: string) {
   const from = base.split('/').filter(Boolean);

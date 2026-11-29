@@ -1,0 +1,145 @@
+import React, { useState } from 'react';
+import {
+  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+} from '@fluentui/react-components';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
+import type { CurrentUser } from '../../state/stores/altStoreReducer';
+import { showWorkspaceDialog } from '../workspace/browserWorkspace';
+
+export type RemoteProvider = 'google' | 'onedrive' | 'dropbox';
+export const remoteProviders: RemoteProvider[] = ['google', 'onedrive', 'dropbox'];
+
+export function providerName(provider: RemoteProvider) {
+  switch (provider) {
+    case 'google': return i18n.t('browserStorage.googleDrive');
+    case 'onedrive': return 'Microsoft OneDrive';
+    case 'dropbox': return 'Dropbox';
+  }
+}
+
+type CloudSession = { account: CurrentUser; installation: boolean };
+const backend = process.env.NODE_ENV === 'development'
+  ? process.env.TINYCAD_CLOUD_API_DEV || 'https://localhost:5001'
+  : 'https://www.tinycad.net';
+const api = new URL('/api/cloud-storage/', backend);
+const requests = new Map<RemoteProvider, Promise<CloudSession | undefined>>();
+
+function connectionError(provider: RemoteProvider) {
+  return new Error(i18n.t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
+}
+
+function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}) {
+  const url = new URL(provider + '/' + path, api);
+  if (url.origin !== api.origin || !url.pathname.startsWith(api.pathname))
+    throw connectionError(provider);
+  const headers = new Headers(options.headers);
+  headers.set('X-TinyCAD-Cloud', '1');
+  return fetch(url, { ...options, headers, credentials: 'include', redirect: 'error' });
+}
+
+export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit) {
+  return cloudFetch(provider, 'files/' + path, options);
+}
+
+export function googleFileFetch(url: string, options?: RequestInit) {
+  const target = new URL(url);
+  if (target.origin !== 'https://www.googleapis.com')
+    throw new Error(i18n.t('browserStorage.driveInvalidResponse'));
+  return cloudFileFetch('google', target.pathname.slice(1) + target.search, options);
+}
+
+export async function cloudSession(provider: RemoteProvider): Promise<CloudSession | undefined> {
+  const response = await cloudFetch(provider, 'session', { method: 'POST' });
+  if (response.status === 401) return;
+  if (!response.ok) throw connectionError(provider);
+  return response.json();
+}
+
+export async function disconnectCloud(provider: RemoteProvider) {
+  const response = await cloudFetch(provider, 'disconnect', { method: 'POST' });
+  if (!response.ok) throw connectionError(provider);
+}
+
+async function signIn(provider: RemoteProvider, popup: Window, install: boolean, signal: AbortSignal) {
+  const start = await cloudFetch(provider, 'start' + (install ? '?install=true' : ''), {
+    method: 'POST', signal,
+  });
+  if (!start.ok) throw connectionError(provider);
+  const { url } = await start.json();
+  popup.location.replace(url);
+  // The provider can sever window.opener. A credentialed session check also
+  // verifies that the browser accepted the backend's cookie.
+  for (let attempts = 0; attempts < 150 && !signal.aborted; attempts++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (signal.aborted) return;
+    const session = await cloudSession(provider);
+    if (session && (!install || session.installation)) return session;
+  }
+  if (!signal.aborted) throw connectionError(provider);
+}
+
+function ConnectDialog({ provider, install, finish }: {
+  provider: RemoteProvider;
+  install: boolean;
+  finish(session?: CloudSession): void;
+}) {
+  const { t } = useTranslation();
+  const [pending, setPending] = useState<AbortController>();
+  const [error, setError] = useState('');
+  const cancel = () => {
+    pending?.abort();
+    finish();
+  };
+  return (
+    <Dialog open onOpenChange={(_, { open }) => { if (!open) cancel(); }}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>{t('cloudStorage.connect', { provider: providerName(provider) })}</DialogTitle>
+          <DialogContent>
+            {error && <p role="alert">{error}</p>}
+            {pending && <p role="status">{t('cloudStorage.waitForSignIn')}</p>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={cancel}>{t('common.cancel')}</Button>
+            <Button appearance="primary" disabled={!!pending} onClick={() => {
+              const popup = window.open('', '_blank', 'popup,width=530,height=700');
+              if (!popup) {
+                setError(connectionError(provider).message);
+                return;
+              }
+              // The popup does not need access to the editor after navigation.
+              popup.opener = null;
+              const controller = new AbortController();
+              setPending(controller);
+              setError('');
+              void signIn(provider, popup, install, controller.signal).then((session) => {
+                if (session && !controller.signal.aborted) finish(session);
+              }).catch(() => {
+                if (!controller.signal.aborted) {
+                  setError(connectionError(provider).message);
+                  setPending(undefined);
+                }
+              }).finally(() => popup.close());
+            }}>
+              {t('cloudStorage.signIn')}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+export function connectCloud(provider: RemoteProvider, install = false) {
+  const pending = requests.get(provider);
+  if (pending) return pending;
+  const request = cloudSession(provider).then((session) => {
+    if (session && (!install || session.installation)) return session;
+    return showWorkspaceDialog<CloudSession>((finish) => (
+      <ConnectDialog provider={provider} install={install} finish={finish} />
+    ));
+  }).finally(() => requests.delete(provider));
+  requests.set(provider, request);
+  return request;
+}

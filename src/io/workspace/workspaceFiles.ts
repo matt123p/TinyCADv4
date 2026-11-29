@@ -23,6 +23,7 @@ import { isDrawingFile } from '../../../shared/drawingFiles';
 import type { tclib } from '../../model/tclib';
 import { pickWorkspace } from './browserWorkspace';
 import { serverStorage } from './serverStorage';
+import { providerOf, type BrowserStorageProvider } from '../cloud/storageProvider';
 
 const libraryName = (name: string) => /\.tclib$/i.test(name);
 
@@ -31,6 +32,8 @@ export async function openWorkspaceFile(
   recent?: CurrentFile,
   newLibraryTab = false,
   project?: string,
+  provider?: BrowserStorageProvider,
+  beforeOpen = () => true,
 ) {
   const selected =
     typeof recent?.id === 'string'
@@ -41,12 +44,13 @@ export async function openWorkspaceFile(
         }
       : await pickWorkspace({
           mode: 'open',
+          provider,
           title: i18n.t('browserStorage.openFile'),
           start: project,
           boundary: project,
           accept: (name) => isDrawingFile(name) || libraryName(name),
         });
-  if (!selected) return;
+  if (!selected || !beforeOpen()) return;
   if (libraryName(selected.name)) {
     if (newLibraryTab) {
       openCurrentAppUrl(new URLSearchParams({ library: selected.id }));
@@ -104,6 +108,7 @@ export async function saveWorkspaceFile(
   data: Uint8Array,
   file: CurrentFile,
   mediaType?: string,
+  provider?: BrowserStorageProvider,
 ) {
   let id = typeof file.id === 'string' ? file.id : undefined;
   let folder = typeof file.folderId === 'string' ? file.folderId : undefined;
@@ -113,6 +118,7 @@ export async function saveWorkspaceFile(
     const extension = name.toLowerCase().match(/\.[^.]+$/)?.[0];
     const destination = await pickWorkspace({
       mode: 'save',
+      provider: provider ?? providerOf(folder),
       title: i18n.t('browserStorage.saveFile'),
       start: folder,
       name,
@@ -127,7 +133,7 @@ export async function saveWorkspaceFile(
   }
   folder ??= id
     ? workspaceParent(id)
-    : (await projectRequest({ operation: 'root' })).id;
+    : (await projectRequest({ operation: 'root' }, provider)).id;
   const result = await projectRequest({
     operation: 'write',
     id,
@@ -139,6 +145,19 @@ export async function saveWorkspaceFile(
   });
   window.dispatchEvent(new Event(projectFilesChanged));
   return { ...result, folderId: folder };
+}
+
+export async function readWorkspaceLibrary(id: FileIdType, name: string, modified: string) {
+  const result = await projectRequest({ operation: 'read', id: String(id) });
+  if (!result.data.length)
+    return { fileId: id, name, modified, names: [], symbols: [] };
+  const { loadTcLibrary } = await import('../tclib');
+  return loadTcLibrary(
+    id,
+    name,
+    modified,
+    new Uint8Array(result.data).buffer,
+  );
 }
 
 export class ServerUserManager implements UserManager {
@@ -208,17 +227,8 @@ export class ServerUserManager implements UserManager {
     );
   }
 
-  async loadLibrary(id: FileIdType, name: string, modified: string) {
-    const result = await projectRequest({ operation: 'read', id: String(id) });
-    if (!result.data.length)
-      return { fileId: id, name, modified, names: [], symbols: [] };
-    const { loadTcLibrary } = await import('../tclib');
-    return loadTcLibrary(
-      id,
-      name,
-      modified,
-      new Uint8Array(result.data).buffer,
-    );
+  loadLibrary(id: FileIdType, name: string, modified: string) {
+    return readWorkspaceLibrary(id, name, modified);
   }
 
   async loadFileMetadata(id: FileIdType) {

@@ -27,7 +27,7 @@ import {
 
 const api = 'https://www.googleapis.com/drive/v3/files';
 const upload = 'https://www.googleapis.com/upload/drive/v3/files';
-const folderMime = 'application/vnd.google-apps.folder';
+export const folderMime = 'application/vnd.google-apps.folder';
 const fields = 'id,name,mimeType,version,md5Checksum,size,parents,trashed';
 const join = (folder: string, name: string) =>
   folder.replace(/\/$/, '') + '/' + name;
@@ -35,7 +35,7 @@ const nameOf = (id: string) => id.split('/').pop();
 const quote = (value: string) =>
   "'" + value.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
 
-type DriveEntry = {
+export type DriveEntry = {
   id: string;
   name: string;
   mimeType: string;
@@ -54,15 +54,14 @@ export class DriveWorkspace {
   private writes = Promise.resolve();
 
   constructor(
-    private token: () => string,
     private account: () => string,
     private config: () => Promise<UserConfig>,
+    private transport: (url: string, options: RequestInit) => Promise<Response>,
+    private storageName = 'My Drive',
   ) {}
 
   private async fetch(url: string, options: RequestInit = {}) {
-    const headers = new Headers(options.headers);
-    headers.set('Authorization', 'Bearer ' + this.token());
-    const response = await fetch(url, { ...options, headers });
+    const response = await this.transport(url, options);
     if (!response.ok) {
       if (response.status === 412)
         throw new Error(i18n.t('browserStorage.fileChanged'));
@@ -71,7 +70,7 @@ export class DriveWorkspace {
     return response;
   }
 
-  private async metadata(id: string) {
+  protected async metadata(id: string) {
     const response = await this.fetch(
       api + '/' + encodeURIComponent(id) + '?fields=' + fields,
     );
@@ -80,7 +79,7 @@ export class DriveWorkspace {
     return { entry, etag: response.headers.get('ETag') };
   }
 
-  private async children(id: string, name?: string) {
+  protected async children(id: string, name?: string) {
     const query = new URLSearchParams({
       q:
         `${quote(id)} in parents and trashed = false` +
@@ -165,16 +164,18 @@ export class DriveWorkspace {
       Number(entry.size) > limit
     )
       throw new Error(i18n.t('browserStorage.unsupportedFile'));
-    const response = await this.fetch(
-      api + '/' + encodeURIComponent(entry.id) + '?alt=media',
-    );
-    const data = new Uint8Array(await response.arrayBuffer());
+    const data = await this.download(entry.id);
     if (data.length > limit)
       throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
     const current = (await this.metadata(entry.id)).entry;
     if (current.version !== entry.version)
       throw new Error(i18n.t('browserStorage.fileChanged'));
     return { data, version: this.version(entry) };
+  }
+
+  protected async download(id: string) {
+    const response = await this.fetch(api + '/' + encodeURIComponent(id) + '?alt=media');
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   private version(entry: DriveEntry) {
@@ -229,9 +230,16 @@ export class DriveWorkspace {
       (isDrawingFile(name)
         ? drawingMimeType(data)
         : 'application/octet-stream');
+    const saved = await this.uploadFile({ id: current?.id, name: current?.name ?? name, parent, data, mimeType, etag: before?.etag });
+    return { id: id ?? join(folder, saved.name), name: saved.name, version: this.version(saved) };
+  }
+
+  protected async uploadFile({ id, name, parent, data, mimeType, etag }: {
+    id?: string; name: string; parent?: string; data: Uint8Array; mimeType: string; etag?: string;
+  }): Promise<DriveEntry> {
     const boundary = 'tinycad-' + crypto.randomUUID();
     const metadata = {
-      name: current?.name ?? name,
+      name,
       mimeType,
       ...(parent ? { parents: [parent] } : {}),
     };
@@ -246,20 +254,39 @@ export class DriveWorkspace {
     const headers: Record<string, string> = {
       'Content-Type': 'multipart/related; boundary=' + boundary,
     };
-    if (before?.etag) headers['If-Match'] = before.etag;
+    if (etag) headers['If-Match'] = etag;
     const response = await this.fetch(
       upload +
-        (current ? '/' + encodeURIComponent(current.id) : '') +
+        (id ? '/' + encodeURIComponent(id) : '') +
         '?uploadType=multipart&fields=' +
         fields,
-      { method: current ? 'PATCH' : 'POST', body, headers },
+      { method: id ? 'PATCH' : 'POST', body, headers },
     );
-    const saved: DriveEntry = await response.json();
-    return {
-      id: id ?? join(folder, saved.name),
-      name: saved.name,
-      version: this.version(saved),
-    };
+    return response.json();
+  }
+
+  protected makeFolder(parent: string, name: string) {
+    return this.edit(undefined, { name, mimeType: folderMime, parents: [parent] });
+  }
+
+  protected moveEntry(item: DriveEntry, parent: string, name: string) {
+    const previous = item.parents?.[0];
+    const query = previous && previous !== parent
+      ? '&addParents=' + encodeURIComponent(parent) + '&removeParents=' + encodeURIComponent(previous)
+      : '';
+    return this.edit(item.id, { name }, query);
+  }
+
+  protected async trashEntry(id: string) {
+    await this.edit(id, { trashed: true });
+  }
+
+  protected async duplicateFile(item: DriveEntry, parent: string, name: string) {
+    await this.fetch(api + '/' + encodeURIComponent(item.id) + '/copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, parents: [parent] }),
+    });
   }
 
   private recentKey() {
@@ -566,7 +593,7 @@ export class DriveWorkspace {
       throw new Error(i18n.t('browserStorage.chooseTopLevelProject'));
     switch (request.operation) {
       case 'root':
-        return { id: '/', name: 'My Drive' };
+        return { id: '/', name: this.storageName };
       case 'list':
         return this.listing(request.folder, request.tree);
       case 'read':
@@ -594,7 +621,7 @@ export class DriveWorkspace {
           throw new Error(i18n.t('browserStorage.confirmExactName'));
         if (request.identity !== project.id)
           throw new Error(i18n.t('browserStorage.folderChanged'));
-        await this.edit(project.id, { trashed: true });
+        await this.trashEntry(project.id);
         this.updateRecents(this.recentIds().filter((id) => id !== request.id));
         return;
       }
@@ -644,11 +671,7 @@ export class DriveWorkspace {
       }
       case 'mkdir': {
         const parent = await this.destination(request.folder, request.name);
-        await this.edit(undefined, {
-          name: request.name,
-          mimeType: folderMime,
-          parents: [parent],
-        });
+        await this.makeFolder(parent, request.name);
         return { id: join(request.folder, request.name), name: request.name };
       }
       case 'create-entry': {
@@ -677,17 +700,7 @@ export class DriveWorkspace {
           request.name,
           item.id,
         );
-        const previous = item.parents?.[0];
-        const renamed = await this.edit(
-          item.id,
-          { name: request.name },
-          previous && previous !== parent
-            ? '&addParents=' +
-                encodeURIComponent(parent) +
-                '&removeParents=' +
-                encodeURIComponent(previous)
-            : '',
-        );
+        const renamed = await this.moveEntry(item, parent, request.name);
         return {
           id: join(request.folder, request.name),
           name: request.name,
@@ -705,7 +718,7 @@ export class DriveWorkspace {
           throw new Error(
             i18n.t('browserStorage.trashProjectFromPicker'),
           );
-        await this.edit(item.id, { trashed: true });
+        await this.trashEntry(item.id);
         return true;
       }
       case 'copy': {
@@ -721,18 +734,10 @@ export class DriveWorkspace {
           name: request.name,
         };
         if (!request.directory) {
-          await this.fetch(api + '/' + encodeURIComponent(item.id) + '/copy', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: request.name, parents: [parent] }),
-          });
+          await this.duplicateFile(item, parent, request.name);
           return target;
         }
-        const created = await this.edit(undefined, {
-          name: request.name,
-          mimeType: folderMime,
-          parents: [parent],
-        });
+        const created = await this.makeFolder(parent, request.name);
         try {
           for (const child of await this.listing(request.id, true)) {
             if (!child.unsupported)
@@ -745,7 +750,7 @@ export class DriveWorkspace {
               });
           }
         } catch (error) {
-          await this.edit(created.id, { trashed: true }).catch(() => {});
+          await this.trashEntry(created.id).catch(() => {});
           throw error;
         }
         return target;

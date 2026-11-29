@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { projectRequest, supportsProjects } from './projects';
+import { additionalProviders, type BrowserStorageProvider } from './cloud/storageProvider';
 import { driveConnected } from './google/driveConnection';
 import {
   projectFilesChanged,
@@ -14,8 +15,11 @@ export function useRecentProjects() {
     let request = 0;
     const load = () => {
       const current = ++request;
-      void projectRequest({ operation: 'recent-project-folders' })
-        .then((projects) => {
+      const providers: BrowserStorageProvider[] = process.env.TARGET_SYSTEM === 'web' ? ['google', ...additionalProviders] : [undefined];
+      void Promise.all(providers.map((provider) =>
+        projectRequest({ operation: 'recent-project-folders' }, provider).catch(() => [] as ProjectLocation[]),
+      )).then((groups) => {
+          const projects = groups.flat();
           if (current === request) setProjects(projects);
         })
         .catch(() => {});
@@ -23,11 +27,13 @@ export function useRecentProjects() {
     load();
     window.addEventListener(projectFolderOpened, load);
     window.addEventListener(driveConnected, load);
+    window.addEventListener('tinycad:storage-connection-changed', load);
     window.addEventListener(projectFilesChanged, load);
     return () => {
       request++;
       window.removeEventListener(projectFolderOpened, load);
       window.removeEventListener(driveConnected, load);
+      window.removeEventListener('tinycad:storage-connection-changed', load);
       window.removeEventListener(projectFilesChanged, load);
     };
   }, []);

@@ -1,5 +1,8 @@
 import { relativeWorkspacePath, workspaceParent } from './workspace/workspacePaths';
 import { userManager } from './files';
+import { connectedStorage, connectStorage, providerOf, providerPath, requestProvider, storagePath, storagePaths, type BrowserStorageProvider } from './cloud/storageProvider';
+import { chooseProjectProvider } from './browserFileLocation';
+import { readWorkspaceLibrary } from './workspace/workspaceFiles';
 import { serverStorage } from './workspace/serverStorage';
 import { browserProjectSelection, downloadWorkspaceFile } from './workspace/browserWorkspace';
 import { connectGoogleDrive, connectedDrive } from './google/driveConnection';
@@ -25,17 +28,20 @@ import type { MenuEditor } from '../state/actions/menuActions';
 export const browserProjectHost = process.env.TARGET_SYSTEM === 'workspace' || process.env.TARGET_SYSTEM === 'web';
 export const supportsProjects = process.env.TARGET_SYSTEM === 'electron' || browserProjectHost;
 
-async function browserProjectRequest(request: ProjectStorageRequest): Promise<unknown> {
+async function browserProjectRequest(request: ProjectStorageRequest, explicitProvider?: BrowserStorageProvider): Promise<unknown> {
   if (request.operation === 'watch-folders') return;
   const web = process.env.TARGET_SYSTEM === 'web';
   const background = request.operation === 'recent-project-folder' || request.operation === 'recent-project-folders';
-  const google = web ? connectedDrive() ?? (background ? undefined : await connectGoogleDrive()) : undefined;
-  if (web && !google) {
+  const provider = web ? explicitProvider ?? requestProvider(request) ?? 'google' : undefined;
+  const google = provider === 'google' ? connectedDrive() ?? (background ? undefined : await connectGoogleDrive()) : undefined;
+  const extra = provider && provider !== 'google' ? provider : undefined;
+  const other = extra ? connectedStorage(extra) ?? (background ? undefined : await connectStorage(extra)) : undefined;
+  const drive = google?.workspace ?? other;
+  if (web && !drive) {
     if (background) return request.operation === 'recent-project-folders' ? [] : null;
     if (['choose', 'choose-project-folder', 'install-project-example'].includes(request.operation)) return null;
-    throw new Error(i18n.t('browserStorage.reconnectDrive'));
+    throw new Error(i18n.t('cloudStorage.sessionExpired'));
   }
-  const drive = google?.workspace;
   if (request.operation === 'edit-library') {
     const parameters = new URLSearchParams({ library: request.id });
     openCurrentAppUrl(parameters);
@@ -46,17 +52,19 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
     return;
   }
   if (request.operation === 'read-project-library') {
-    return (google ?? userManager).loadLibrary(request.id, request.name ?? request.id.split('/').pop(), '');
+    const name = request.name ?? request.id.split('/').pop();
+    return extra ? readWorkspaceLibrary(request.id, name, '')
+      : (google ?? userManager).loadLibrary(request.id, name, '');
   }
   if (request.operation === 'choose-project-folder') {
     const { pickWorkspaceProject } = await import('./workspace/projectPicker');
-    return pickWorkspaceProject();
+    return pickWorkspaceProject(undefined, provider);
   }
   const selectionRequired = ['choose', 'choose-hierarchical-drawing', 'choose-hierarchical-save', 'install-project-example'].includes(request.operation)
     || (request.operation === 'choose-project-libraries' && !request.id);
   let input = request as ProjectStorageRequest & { selection?: string; expectedVersion?: string };
   if (selectionRequired) {
-    const choice = request.operation === 'install-project-example' ? { id: '/', version: undefined as undefined } : await browserProjectSelection(request);
+    const choice = request.operation === 'install-project-example' ? { id: extra ? extra + ':/' : '/', version: undefined as undefined } : await browserProjectSelection(request, provider);
     if (!choice) return request.operation === 'choose-project-libraries' ? [] : null;
     if (request.operation === 'choose') return choice;
     if (drive && request.operation === 'install-project-example') {
@@ -92,11 +100,18 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
         ? relativeWorkspacePath(owner ? workspaceParent(owner) : request.project, filename) : filename,
     })) };
   }
-  return drive ? drive.request(input) : serverStorage(input);
+  if (!extra) return drive ? drive.request(input) : serverStorage(input);
+  const native = storagePaths(input, (id) => {
+    if (providerOf(id) && providerOf(id) !== extra) throw new Error(i18n.t('browserStorage.fileUnavailable'));
+    return providerPath(id, extra);
+  });
+  const result = await drive.request(native);
+  return storagePaths(result, (id) => storagePath(extra, id));
+
 }
 
-export function projectRequest<T extends ProjectStorageRequest>(request: T): Promise<ProjectStorageResult[T['operation']]> {
-  const response = browserProjectHost ? browserProjectRequest(request) : window.electronAPI.projectFiles(request);
+export function projectRequest<T extends ProjectStorageRequest>(request: T, provider?: BrowserStorageProvider): Promise<ProjectStorageResult[T['operation']]> {
+  const response = browserProjectHost ? browserProjectRequest(request, provider) : window.electronAPI.projectFiles(request);
   return response as Promise<ProjectStorageResult[T['operation']]>;
 }
 
@@ -210,14 +225,18 @@ export function activateProjectFolder(root: ProjectOpenLocation) {
 
 export async function openProjectFolder(getState: () => docDrawing, recentId?: string) {
   assertProjectCanOpen(getState());
+  let provider: BrowserStorageProvider | undefined;
   if (process.env.TARGET_SYSTEM === 'web') {
-    if (!await connectGoogleDrive()) return false;
+    provider = recentId ? providerOf(recentId) ?? 'google' : await chooseProjectProvider();
+    if (!provider) return false;
+    const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
+    if (!connection) return false;
     assertProjectCanOpen(getState());
   }
   const root = recentId
-    ? await projectRequest({ operation: 'open-recent-project-folder', id: recentId })
+    ? await projectRequest({ operation: 'open-recent-project-folder', id: recentId }, provider)
     : browserProjectHost
-      ? await (await import('./workspace/projectPicker')).pickWorkspaceProject(getState().schematicTabs?.projectRoot)
+      ? await (await import('./workspace/projectPicker')).pickWorkspaceProject(getState().schematicTabs?.projectRoot, provider)
       : await projectRequest({ operation: 'choose-project-folder' });
   if (root) {
     assertProjectCanOpen(getState());
