@@ -248,6 +248,14 @@ const common = {
     name: 'Name',
   },
   dialogues: {
+    localFileDrop: {
+      title: 'Open Local File',
+      dropTarget: 'Drop a TinyCAD file',
+      instructions: 'Drag a TinyCAD drawing or library here',
+      chooseFile: 'Choose File',
+      invalidFile: 'Choose one TinyCAD file ending in .dsn, .dzn, or .tclib.',
+      description: 'This browser opens local files as copies. Save downloads your edited file. For a better experience, use Chrome, Edge, or a Chromium-based browser.',
+    },
     deleteSheet: {
       title: 'Delete Sheet',
       message: 'Do you wish to delete sheet "{{name}}"?',

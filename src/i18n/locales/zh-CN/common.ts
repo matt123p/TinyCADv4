@@ -111,6 +111,14 @@ const common = {
   },
   bom: { title: '物料清单', reference: '位号', quantity: '数量', name: '名称' },
   dialogues: {
+    localFileDrop: {
+      title: '打开本地文件',
+      dropTarget: '拖放 TinyCAD 文件',
+      instructions: '将 TinyCAD 图纸或库拖到此处',
+      chooseFile: '选择文件',
+      invalidFile: '请选择一个扩展名为 .dsn、.dzn 或 .tclib 的 TinyCAD 文件。',
+      description: '此浏览器会打开本地文件的副本。保存时会下载编辑后的文件。为获得更好的体验，请使用 Chrome、Edge 或基于 Chromium 的浏览器。',
+    },
     deleteSheet: { title: '删除图纸', message: '是否删除图纸“{{name}}”？' },
     deleteSymbol: { title: '删除符号', message: '是否从库中删除符号“{{name}}”？' },
     replaceSymbol: { title: '替换符号', message: '选择一个库符号，并决定是仅替换这个符号，还是替换当前图纸上所有匹配的符号。', searchLabel: '搜索库', searchPlaceholder: '按符号或库名称搜索', scopeLabel: '替换范围', thisSymbolOnly: '仅此符号', allSymbolsOnSheet: '当前图纸上的所有符号', keepFieldValues: '保留现有字段值', noLibraries: '当前没有已加载的库。', noMatches: '没有符号与此次搜索匹配。', replace: '替换', selectedSymbol: '已选符号' },

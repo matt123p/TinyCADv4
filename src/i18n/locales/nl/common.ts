@@ -248,6 +248,14 @@ const common = {
     name: 'Naam',
   },
   dialogues: {
+    localFileDrop: {
+      title: 'Lokaal bestand openen',
+      dropTarget: 'Een TinyCAD-bestand neerzetten',
+      instructions: 'Sleep een TinyCAD-tekening of -bibliotheek hierheen',
+      chooseFile: 'Bestand kiezen',
+      invalidFile: 'Kies één TinyCAD-bestand met de extensie .dsn, .dzn of .tclib.',
+      description: 'Deze browser opent kopieën van lokale bestanden. Bij het opslaan wordt het bewerkte bestand gedownload. Gebruik Chrome, Edge of een browser op basis van Chromium voor een betere ervaring.',
+    },
     deleteSheet: {
       title: 'Blad verwijderen',
       message: 'Wilt u blad "{{name}}" verwijderen?',

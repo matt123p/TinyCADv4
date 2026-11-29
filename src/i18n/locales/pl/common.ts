@@ -248,6 +248,14 @@ const common = {
     name: 'Nazwa',
   },
   dialogues: {
+    localFileDrop: {
+      title: 'Otwórz plik lokalny',
+      dropTarget: 'Upuść plik TinyCAD',
+      instructions: 'Przeciągnij tutaj rysunek lub bibliotekę TinyCAD',
+      chooseFile: 'Wybierz plik',
+      invalidFile: 'Wybierz jeden plik TinyCAD z rozszerzeniem .dsn, .dzn lub .tclib.',
+      description: 'Ta przeglądarka otwiera kopie plików lokalnych. Zapisanie zmian powoduje pobranie zmodyfikowanego pliku. Dla większej wygody użyj Chrome, Edge lub innej przeglądarki opartej na Chromium.',
+    },
     deleteSheet: {
       title: 'Usuń arkusz',
       message: 'Czy chcesz usunąć arkusz "{{name}}"?',

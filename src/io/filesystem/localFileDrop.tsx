@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Button,
   Dialog,
@@ -36,13 +37,14 @@ const useStyles = makeStyles({
 
 function LocalFileDrop({ finish }: { finish(file?: File): void }) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState('');
+  const [invalidFile, setInvalidFile] = useState(false);
 
   function open(files: FileList) {
     if (files.length !== 1 || !(isDrawingFile(files[0].name) || /\.tclib$/i.test(files[0].name))) {
-      setError('Choose one TinyCAD file ending in .dsn, .dzn, or .tclib.');
+      setInvalidFile(true);
       return;
     }
     finish(files[0]);
@@ -55,12 +57,12 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
         onDrop={(event) => event.preventDefault()}
       >
         <DialogBody>
-          <DialogTitle>Open Local File</DialogTitle>
+          <DialogTitle>{t('dialogues.localFileDrop.title')}</DialogTitle>
           <DialogContent>
             <div
               className={mergeClasses(styles.target, dragging && styles.dragging)}
               role="group"
-              aria-label="Drop a TinyCAD file"
+              aria-label={t('dialogues.localFileDrop.dropTarget')}
               onDragOver={(event) => {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = 'copy';
@@ -77,8 +79,8 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
               }}
             >
               <ArrowUploadRegular className={styles.icon} aria-hidden />
-              <strong>Drag a TinyCAD drawing or library here</strong>
-              <Button onClick={() => input.current?.click()}>Choose File</Button>
+              <strong>{t('dialogues.localFileDrop.instructions')}</strong>
+              <Button onClick={() => input.current?.click()}>{t('dialogues.localFileDrop.chooseFile')}</Button>
               <input
                 ref={input}
                 type="file"
@@ -90,15 +92,14 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
                   event.currentTarget.value = '';
                 }}
               />
-              {error && <span role="alert">{error}</span>}
+              {invalidFile && <span role="alert">{t('dialogues.localFileDrop.invalidFile')}</span>}
             </div>
             <p className={styles.description}>
-              This browser opens local files as copies. Save downloads your edited file.
-              For a better experience, use Chrome, Edge, or a Chromium-based browser.
+              {t('dialogues.localFileDrop.description')}
             </p>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => finish()}>Cancel</Button>
+            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

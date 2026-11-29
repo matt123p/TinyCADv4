@@ -284,3 +284,31 @@ test('local files use drag and drop and download saving when direct file access 
   else expect(content.toString()).toContain('<TinyCADSheets>');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });
+
+test('the local file drop dialog uses the selected language', async ({ page }) => {
+  await page.getByRole('button', { name: 'Language menu' }).click();
+  await page.getByRole('menuitemradio', { name: 'Français' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+
+  await page.evaluate(() => {
+    window.showOpenFilePicker = undefined;
+    window.showSaveFilePicker = undefined;
+  });
+  await page.getByRole('button', { name: 'Fichier', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Ouvrir', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Local File', exact: true }).click();
+
+  const open = page.getByRole('dialog', { name: 'Ouvrir un fichier local' });
+  const target = open.getByRole('group', { name: 'Déposer un fichier TinyCAD' });
+  await expect(target.getByText('Glissez un schéma ou une bibliothèque TinyCAD ici')).toBeVisible();
+  await expect(open.getByText(/utilisez Chrome, Edge ou un navigateur basé sur Chromium/)).toBeVisible();
+  await target.getByRole('button', { name: 'Choisir un fichier' }).focus();
+  await open.locator('input[type=file]').setInputFiles({
+    name: 'wrong.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('invalid file'),
+  });
+  await expect(open.getByRole('alert')).toContainText('Choisissez un seul fichier TinyCAD');
+  await open.getByRole('button', { name: 'Annuler' }).click();
+  await expect(open).toHaveCount(0);
+});

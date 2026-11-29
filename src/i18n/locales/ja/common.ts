@@ -112,6 +112,14 @@ const common = {
   },
   bom: { title: '部品表', reference: '参照', quantity: '数量', name: '名称' },
   dialogues: {
+    localFileDrop: {
+      title: 'ローカルファイルを開く',
+      dropTarget: 'TinyCAD ファイルをドロップ',
+      instructions: 'TinyCAD の図面またはライブラリをここにドラッグしてください',
+      chooseFile: 'ファイルを選択',
+      invalidFile: '拡張子が .dsn、.dzn、.tclib のいずれかの TinyCAD ファイルを 1 つ選択してください。',
+      description: 'このブラウザーでは、ローカルファイルをコピーとして開きます。保存すると、編集したファイルがダウンロードされます。より快適に使うには、Chrome、Edge、または Chromium ベースのブラウザーをご利用ください。',
+    },
     deleteSheet: { title: 'シート削除', message: 'シート「{{name}}」を削除しますか？' },
     deleteSymbol: { title: 'シンボル削除', message: 'ライブラリからシンボル「{{name}}」を削除しますか？' },
     replaceSymbol: { title: 'シンボルを置換', message: 'ライブラリシンボルを選択し、現在のシート上でこのシンボルだけを置換するか、一致するすべてのシンボルを置換するかを選択してください。', searchLabel: 'ライブラリを検索', searchPlaceholder: 'シンボル名またはライブラリ名で検索', scopeLabel: '置換範囲', thisSymbolOnly: 'このシンボルのみ', allSymbolsOnSheet: 'シート上のすべてのシンボル', keepFieldValues: '既存のフィールド値を引き継ぐ', noLibraries: '現在読み込まれているライブラリはありません。', noMatches: 'この検索に一致するシンボルはありません。', replace: '置換', selectedSymbol: '選択したシンボル' },

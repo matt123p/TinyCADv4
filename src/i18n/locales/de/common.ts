@@ -120,6 +120,14 @@ const common = {
   },
   bom: { title: 'Stückliste', reference: 'Referenz', quantity: 'Menge', name: 'Name' },
   dialogues: {
+    localFileDrop: {
+      title: 'Lokale Datei öffnen',
+      dropTarget: 'Eine TinyCAD-Datei ablegen',
+      instructions: 'Eine TinyCAD-Zeichnung oder -Bibliothek hierher ziehen',
+      chooseFile: 'Datei auswählen',
+      invalidFile: 'Wählen Sie eine einzelne TinyCAD-Datei mit der Endung .dsn, .dzn oder .tclib aus.',
+      description: 'Dieser Browser öffnet lokale Dateien als Kopien. Beim Speichern wird die bearbeitete Datei heruntergeladen. Verwenden Sie für eine bessere Bedienung Chrome, Edge oder einen Chromium-basierten Browser.',
+    },
     deleteSheet: { title: 'Blatt löschen', message: 'Möchten Sie das Blatt "{{name}}" löschen?' },
     deleteSymbol: { title: 'Symbol löschen', message: 'Möchten Sie das Symbol "{{name}}" aus der Bibliothek löschen?' },
     replaceSymbol: { title: 'Symbol ersetzen', message: 'Wählen Sie ein Bibliothekssymbol aus und entscheiden Sie, ob nur dieses Symbol oder alle passenden Symbole auf dem aktuellen Blatt ersetzt werden sollen.', searchLabel: 'Bibliotheken durchsuchen', searchPlaceholder: 'Nach Symbol oder Bibliotheksname suchen', scopeLabel: 'Ersetzungsbereich', thisSymbolOnly: 'Nur dieses Symbol', allSymbolsOnSheet: 'Alle Symbole auf dem Blatt', keepFieldValues: 'Vorhandene Feldwerte beibehalten', noLibraries: 'Derzeit sind keine Bibliotheken geladen.', noMatches: 'Keine Symbole entsprechen dieser Suche.', replace: 'Ersetzen', selectedSymbol: 'Ausgewähltes Symbol' },
