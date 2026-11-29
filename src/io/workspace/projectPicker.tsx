@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -9,8 +9,6 @@ import {
   DialogTitle,
   Field,
   Input,
-  Radio,
-  RadioGroup,
   Spinner,
   makeStyles,
   tokens,
@@ -19,6 +17,7 @@ import {
   AddRegular,
   DeleteRegular,
   FolderOpenRegular,
+  FolderRegular,
 } from '@fluentui/react-icons';
 import {
   isWorkspaceProjectId,
@@ -30,51 +29,72 @@ import { projectRequest } from '../projects';
 import { showWorkspaceDialog } from './browserWorkspace';
 
 const useStyles = makeStyles({
-  surface: { width: 'min(540px, calc(100vw - 32px))', maxWidth: '100%' },
-  content: { display: 'grid', gap: '16px' },
+  surface: {
+    width: 'min(560px, calc(100vw - 32px))',
+    height: 'min(490px, calc(100dvh - 32px))',
+    maxWidth: '100%',
+    overflow: 'hidden',
+  },
+  body: {
+    height: '100%',
+    minHeight: 0,
+    gridTemplateRows: 'auto minmax(0, 1fr) auto',
+  },
+  content: {
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    overflow: 'hidden',
+  },
   intro: { margin: 0, color: tokens.colorNeutralForeground2 },
   toolbar: {
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: '8px',
-    marginBottom: '8px',
+    minHeight: '32px',
   },
   heading: { margin: 0, fontSize: tokens.fontSizeBase400 },
-  list: {
+  panel: {
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusMedium,
-    maxHeight: '240px',
+    flex: '1 1 0',
+    minHeight: 0,
     overflowY: 'auto',
-    padding: '4px 8px',
     overflowWrap: 'anywhere',
   },
-  message: { margin: '8px' },
-  form: {
-    display: 'grid',
-    gap: '10px',
-    padding: '12px',
-    backgroundColor: tokens.colorNeutralBackground2,
-    borderRadius: tokens.borderRadiusMedium,
+  list: { padding: '4px 0' },
+  item: {
+    display: 'flex',
+    alignItems: 'center',
+    paddingRight: '4px',
+    '& > .project-file-row': {
+      flex: 1,
+      minWidth: 0,
+      backgroundColor: 'transparent',
+    },
+    '&:hover': { backgroundColor: tokens.colorNeutralBackground1Hover },
+    '&[data-selected]': { backgroundColor: tokens.colorBrandBackground2 },
+    '&:hover > .fui-Button, &:focus-within > .fui-Button': { opacity: 1 },
   },
-  warning: {
-    margin: 0,
-    color: tokens.colorPaletteRedForeground1,
-    overflowWrap: 'anywhere',
+  bin: {
+    flexShrink: 0,
+    opacity: 0,
+    '@media (hover: none)': { opacity: 1 },
   },
-  actions: { display: 'flex', flexWrap: 'wrap', gap: '8px' },
+  message: { margin: '12px' },
+  form: { display: 'grid', gap: '12px', padding: '12px' },
+  warning: { margin: 0, color: tokens.colorPaletteRedForeground1 },
   footer: {
     display: 'flex',
     flexDirection: 'row',
     justifySelf: 'stretch',
-    flexWrap: 'wrap',
+    gridRowStart: 3,
+    gridRowEnd: 4,
     justifyContent: 'flex-end',
     gap: '8px',
     '& > button': { whiteSpace: 'nowrap' },
-    '@media (max-width: 480px)': {
-      '& > button': { flexBasis: '100%' },
-    },
   },
 });
 
@@ -86,6 +106,7 @@ function ProjectPicker({
   finish(project?: ProjectLocation): void;
 }) {
   const styles = useStyles();
+  const formId = useId();
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
   const [mode, setMode] = useState<'create' | 'delete'>();
@@ -163,13 +184,14 @@ function ProjectPicker({
     });
   }
 
-  function confirmDelete() {
-    if (!project || project.id === activeProject || busy) return;
+  function confirmDelete(project: ProjectLocation) {
+    if (project.id === activeProject || busy) return;
     void run(async () => {
       const value = await projectRequest({
         operation: 'folder-identity',
         id: project.id,
       });
+      setSelected(project.id);
       chooseMode('delete');
       setIdentity(value);
     });
@@ -206,158 +228,180 @@ function ProjectPicker({
       }}
     >
       <DialogSurface className={styles.surface}>
-        <DialogBody>
+        <DialogBody className={styles.body}>
           <DialogTitle>Open Project</DialogTitle>
           <DialogContent className={styles.content}>
             <p className={styles.intro}>
               Each project is a folder directly inside your workspace. Select a
               folder to open it, or create a new one to start a project.
             </p>
-            <div>
-              <div className={styles.toolbar}>
-                <h3 className={styles.heading}>Project folders</h3>
+            <div className={styles.toolbar}>
+              <h3 className={styles.heading}>
+                {mode === 'create'
+                  ? 'New project'
+                  : mode === 'delete'
+                  ? 'Delete project'
+                  : 'Project folders'}
+              </h3>
+              {!mode && (
                 <Button
                   icon={<AddRegular />}
-                  disabled={busy || loading || !!mode}
+                  disabled={busy || loading}
                   onClick={() => chooseMode('create')}
                 >
                   New project
                 </Button>
-              </div>
-              <div className={styles.list}>
-                {loading ? (
-                  <Spinner size="small" label="Loading projects…" />
-                ) : folders.length ? (
-                  <RadioGroup
-                    aria-label="Project folders"
-                    value={selected ?? ''}
-                    disabled={busy || !!mode}
-                    onChange={(_, data) => {
-                      setSelected(data.value);
-                      setError('');
-                    }}
-                  >
-                    {folders.map(({ id, name }) => (
-                      <Radio
-                        key={id}
-                        value={id}
-                        label={id === activeProject ? name + ' (open)' : name}
-                      />
-                    ))}
-                  </RadioGroup>
-                ) : (
-                  <p className={styles.message}>
-                    No projects yet. Choose New project to create a folder.
-                  </p>
-                )}
-              </div>
+              )}
             </div>
-            {mode === 'create' && (
-              <form
-                className={styles.form}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  create();
-                }}
-              >
-                <Field label="New project name">
-                  <Input
-                    autoFocus
-                    value={name}
-                    disabled={busy}
-                    onChange={(_, data) => setName(data.value)}
-                  />
-                </Field>
-                <div className={styles.actions}>
-                  <Button
-                    type="submit"
-                    appearance="primary"
-                    disabled={busy || !validWorkspaceName(name.trim())}
-                  >
-                    Create and open
-                  </Button>
-                  <Button disabled={busy} onClick={() => chooseMode()}>
-                    Back
-                  </Button>
-                </div>
-              </form>
-            )}
-            {mode === 'delete' && project && (
-              <form
-                className={styles.form}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  remove();
-                }}
-              >
-                <p className={styles.warning}>
-                  <strong>{project.name}</strong> and all files inside it will
-                  be moved to Trash.
-                </p>
-                <Field label="Type the project name to confirm">
-                  <Input
-                    autoFocus
-                    value={name}
-                    disabled={busy}
-                    onChange={(_, data) => setName(data.value)}
-                  />
-                </Field>
-                <div className={styles.actions}>
-                  <Button
-                    type="submit"
-                    icon={<DeleteRegular />}
-                    disabled={busy || name !== project.name}
-                  >
-                    Move project to Trash
-                  </Button>
-                  <Button disabled={busy} onClick={() => chooseMode()}>
-                    Back
-                  </Button>
-                </div>
-              </form>
-            )}
-            {project && project.id === activeProject && !mode && (
-              <p className={styles.intro}>
-                Close this project before deleting its folder.
-              </p>
-            )}
-            {error && (
-              <p role="alert" className={styles.warning}>
-                {error}
-              </p>
-            )}
-          </DialogContent>
-          <DialogActions fluid className={styles.footer}>
-            <Button disabled={busy} onClick={() => finish()}>
-              Cancel
-            </Button>
-            {!mode && (
-              <>
-                <Button
-                  icon={<DeleteRegular />}
-                  disabled={
-                    busy || loading || !project || project.id === activeProject
-                  }
-                  title={
-                    project && project.id === activeProject
-                      ? 'Close this project before deleting it.'
-                      : undefined
-                  }
-                  onClick={confirmDelete}
-                >
-                  Delete project
-                </Button>
-                <Button
-                  icon={<FolderOpenRegular />}
-                  appearance="primary"
-                  disabled={busy || loading || !project}
-                  onClick={() => {
-                    void run(() => open(project.id));
+            <div className={styles.panel}>
+              {mode ? (
+                <form
+                  id={formId}
+                  className={styles.form}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (mode === 'create') create();
+                    else remove();
                   }}
                 >
-                  Open project
-                </Button>
-              </>
+                  {mode === 'delete' && project && (
+                    <p className={styles.warning}>
+                      <strong>{project.name}</strong> and all files inside it
+                      will be moved to Trash.
+                    </p>
+                  )}
+                  <Field
+                    label={
+                      mode === 'create'
+                        ? 'New project name'
+                        : 'Type the project name to confirm'
+                    }
+                  >
+                    <Input
+                      autoFocus
+                      value={name}
+                      disabled={busy}
+                      onChange={(_, data) => setName(data.value)}
+                    />
+                  </Field>
+                  {error && (
+                    <p role="alert" className={styles.warning}>
+                      {error}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <>
+                  {loading ? (
+                    <Spinner
+                      className={styles.message}
+                      size="small"
+                      label="Loading projects…"
+                    />
+                  ) : folders.length ? (
+                    <ul
+                      className={`project-files ${styles.list}`}
+                      aria-label="Project folders"
+                    >
+                      {folders.map((folder) => {
+                        const { id, name } = folder;
+                        const current = id === activeProject;
+                        return (
+                          <li
+                            key={id}
+                            className={styles.item}
+                            data-selected={id === selected || undefined}
+                          >
+                            <button
+                              type="button"
+                              className="project-file-row"
+                              aria-current={id === selected || undefined}
+                              title={name}
+                              disabled={busy}
+                              onClick={() => {
+                                setSelected(id);
+                                setError('');
+                              }}
+                              onDoubleClick={() => {
+                                if (!busy) void run(() => open(id));
+                              }}
+                            >
+                              {current ? (
+                                <FolderOpenRegular aria-hidden />
+                              ) : (
+                                <FolderRegular aria-hidden />
+                              )}
+                              <span>
+                                {name}
+                                {current ? ' (open)' : ''}
+                              </span>
+                            </button>
+                            <Button
+                              className={styles.bin}
+                              appearance="subtle"
+                              size="small"
+                              icon={<DeleteRegular />}
+                              aria-label={`Delete project ${name}`}
+                              title={
+                                current
+                                  ? 'Close this project before deleting it.'
+                                  : `Delete project ${name}`
+                              }
+                              disabled={busy || current}
+                              onClick={() => confirmDelete(folder)}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    !error && (
+                      <p className={styles.message}>
+                        No projects yet. Choose New project to create a folder.
+                      </p>
+                    )
+                  )}
+                  {error && (
+                    <p role="alert" className={styles.message}>
+                      {error}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </DialogContent>
+          <DialogActions fluid className={styles.footer}>
+            <Button
+              disabled={busy}
+              onClick={() => (mode ? chooseMode() : finish())}
+            >
+              {mode ? 'Back' : 'Cancel'}
+            </Button>
+            {mode ? (
+              <Button
+                type="submit"
+                form={formId}
+                appearance="primary"
+                disabled={
+                  busy ||
+                  (mode === 'create'
+                    ? !validWorkspaceName(name.trim())
+                    : !project || name !== project.name)
+                }
+              >
+                {mode === 'create' ? 'Create and open' : 'Move to Trash'}
+              </Button>
+            ) : (
+              <Button
+                icon={<FolderOpenRegular />}
+                appearance="primary"
+                disabled={busy || loading || !project}
+                onClick={() => {
+                  void run(() => open(project.id));
+                }}
+              >
+                Open project
+              </Button>
             )}
           </DialogActions>
         </DialogBody>

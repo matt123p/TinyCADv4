@@ -199,7 +199,6 @@ export default function ProjectFileBrowser({
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const filePicker = useRef<HTMLInputElement>();
   const treeRef = useRef<HTMLDivElement>();
   const invalidate = () => setRefresh((current) => current + 1);
 
@@ -533,7 +532,7 @@ export default function ProjectFileBrowser({
         >
           Paste
         </MenuItem>
-        {(showLocationAction || !entry) && <MenuDivider />}
+        {showLocationAction && <MenuDivider />}
         {showLocationAction && (
           <MenuItem
             disabled={!!entry?.item.unsupported}
@@ -564,11 +563,6 @@ export default function ProjectFileBrowser({
             </MenuItem>
           </>
         )}
-        {!entry && (
-          <MenuItem disabled={busy} onClick={() => filePicker.current.click()}>
-            Import Files…
-          </MenuItem>
-        )}
       </MenuList>
     );
   }
@@ -581,25 +575,87 @@ export default function ProjectFileBrowser({
     );
   }
 
-  function moveTo(event: React.DragEvent, folder: string) {
-    event.stopPropagation();
-    if (!dragged || isWithin(folder, dragged.item.id)) return;
+  function dropFolder(target: EventTarget) {
+    const row =
+      target instanceof Element
+        ? target.closest<HTMLElement>('[data-project-drop-folder]')
+        : undefined;
+    return row ? row.dataset.projectDropFolder : root.id;
+  }
+
+  function canDrop(folder: string | undefined, external: boolean) {
+    return (
+      !!folder &&
+      !lock.current &&
+      (external || (!!dragged && !isWithin(folder, dragged.item.id)))
+    );
+  }
+
+  function dragOver(event: React.DragEvent) {
+    const external = event.dataTransfer.types.includes('Files');
+    if (!external && !dragged) return;
     event.preventDefault();
+    event.stopPropagation();
+    const folder = dropFolder(event.target);
+    const allowed = canDrop(folder, external);
+    event.dataTransfer.dropEffect = !allowed ? 'none' : external ? 'copy' : 'move';
+    setDropTarget(allowed ? folder : undefined);
+  }
+
+  async function copyDroppedFiles(files: File[], folder: string) {
+    const failures: string[] = [];
+    let copied = 0;
+    for (const file of files) {
+      try {
+        if (!validProjectName(file.name))
+          throw new Error('Invalid project file name.');
+        if (file.size > MAX_PROJECT_FILE_BYTES)
+          throw new Error('Exceeds the project file size limit.');
+        await projectRequest({
+          operation: 'write',
+          folder,
+          name: file.name,
+          data: new Uint8Array(await file.arrayBuffer()),
+        });
+        copied++;
+      } catch (error) {
+        failures.push(
+          `${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (failures.length) report(new Error(failures.join(' · ')));
+    if (!copied) return false as const;
+    ensureExpanded(folder);
+  }
+
+  function drop(event: React.DragEvent) {
+    const { types, files, items } = event.dataTransfer;
+    const external = files.length > 0 || types.includes('Files');
+    if (!external && !dragged) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTarget(undefined);
+    const folder = dropFolder(event.target);
+    if (!canDrop(folder, external)) return;
+
+    if (external) {
+      if (Array.from(items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+        report(new Error('Open the folder in your file manager and drop its files here.'));
+        return;
+      }
+      const droppedFiles = Array.from(files);
+      if (droppedFiles.length)
+        void change(() => copyDroppedFiles(droppedFiles, folder));
+      return;
+    }
+
     const source = dragged;
     setDragged(undefined);
-    setDropTarget(undefined);
     void change(async () => {
       const next = await relocate(source, folder, source.item.name);
       focusRow(next.item.id);
     });
-  }
-
-  function dragOver(event: React.DragEvent, folder: string) {
-    event.stopPropagation();
-    if (!dragged || isWithin(folder, dragged.item.id)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    setDropTarget(folder);
   }
 
   function tree(folder: string, ancestors: string[]) {
@@ -641,9 +697,13 @@ export default function ProjectFileBrowser({
                   <MenuTrigger disableButtonEnhancement>
                     <button
                       type="button"
+                      className="project-file-row"
                       title={item.name}
                       aria-label={item.name}
                       data-project-entry={item.id}
+                      data-project-drop-folder={
+                        item.unsupported ? '' : destination(entry)
+                      }
                       data-cut={
                         (clipboard?.move && clipboard.item.id === item.id) ||
                         undefined
@@ -665,16 +725,6 @@ export default function ProjectFileBrowser({
                         setDragged(undefined);
                         setDropTarget(undefined);
                       }}
-                      onDragOver={
-                        item.folder
-                          ? (event) => dragOver(event, item.id)
-                          : undefined
-                      }
-                      onDrop={
-                        item.folder
-                          ? (event) => moveTo(event, item.id)
-                          : undefined
-                      }
                       onFocus={() => setSelected(entry)}
                       onClick={() => {
                         setSelected(entry);
@@ -725,7 +775,16 @@ export default function ProjectFileBrowser({
   }
 
   return (
-    <section className="project-browser" aria-label="Project Files">
+    <section
+      className="project-browser"
+      aria-label="Project Files"
+      onDragOver={dragOver}
+      onDrop={drop}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          setDropTarget(undefined);
+      }}
+    >
       <div className="project-explorer-header side-panel-header">
         <button
           type="button"
@@ -767,51 +826,10 @@ export default function ProjectFileBrowser({
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
       </div>
-      <input
-        ref={filePicker}
-        type="file"
-        multiple
-        hidden
-        disabled={busy}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files);
-          event.currentTarget.value = '';
-          if (!files.length) return;
-          void change(async () => {
-            try {
-              for (const file of files) {
-                if (file.size > MAX_PROJECT_FILE_BYTES)
-                  throw new Error(
-                    `${file.name} exceeds the project file size limit.`,
-                  );
-                await projectRequest({
-                  operation: 'write',
-                  folder: destination(selected),
-                  name: file.name,
-                  data: new Uint8Array(await file.arrayBuffer()),
-                });
-              }
-            } finally {
-              invalidate();
-            }
-          });
-        }}
-      />
       <div
         ref={treeRef}
         className="project-tree-body"
         data-drop-target={dropTarget === root.id || undefined}
-        onDragOver={(event) => dragOver(event, root.id)}
-        onDrop={(event) => moveTo(event, root.id)}
-        onDragLeave={(event) => {
-          if (
-            !(
-              event.relatedTarget instanceof Node &&
-              event.currentTarget.contains(event.relatedTarget)
-            )
-          )
-            setDropTarget(undefined);
-        }}
         onKeyDown={(event) => {
           if (
             event.defaultPrevented ||
@@ -860,7 +878,11 @@ export default function ProjectFileBrowser({
         {tree(root.id, [root.id])}
         <Menu openOnContext>
           <MenuTrigger disableButtonEnhancement>
-            <div className="project-tree-background" />
+            <div className="project-tree-background">
+              {folders[root.id]?.length === 0 && (
+                <p className="project-tree-drop-hint">Drop files here to add them to the project.</p>
+              )}
+            </div>
           </MenuTrigger>
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>

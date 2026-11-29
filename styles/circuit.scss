@@ -501,7 +501,7 @@
   list-style: none;
 }
 
-.project-files button {
+.project-file-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -516,13 +516,13 @@
   text-align: start;
 }
 
-.project-files button:hover { background: var(--colorNeutralBackground1Hover); }
-.project-files button[aria-current] {
+.project-file-row:hover { background: var(--colorNeutralBackground1Hover); }
+.project-file-row[aria-current] {
   background: var(--colorBrandBackground2);
   color: var(--colorBrandForeground2);
 }
 
-.project-files button span {
+.project-file-row span {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -878,16 +878,22 @@
 
 .project-tree-background { flex: 1 0 24px; }
 
+.project-tree-drop-hint {
+  margin: 12px;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
+}
+
 .project-tree-body > .project-files { padding-inline-start: 0; }
 
 .project-tree-spacer { flex: 0 0 12px; }
 
-.project-files button > svg { flex-shrink: 0; }
+.project-file-row > svg { flex-shrink: 0; }
 
-.project-files button[data-cut] { opacity: 0.54; }
+.project-file-row[data-cut] { opacity: 0.54; }
 
 .project-tree-body[data-drop-target],
-.project-files button[data-drop-target] {
+.project-file-row[data-drop-target] {
   outline: 1px solid var(--colorBrandStroke1);
   outline-offset: -1px;
   background: var(--colorBrandBackground2);

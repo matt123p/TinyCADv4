@@ -15,17 +15,13 @@ import {
   webLightTheme,
 } from '@fluentui/react-components';
 import { saveAs } from 'file-saver';
-import {
-  validWorkspaceName,
-  MAX_PROJECT_FILE_BYTES,
-} from '../../../shared/projectFiles';
+import { validWorkspaceName } from '../../../shared/projectFiles';
 import { drawingFileName, isDrawingFile } from '../../../shared/drawingFiles';
 import type {
   ProjectItem,
   ProjectLocation,
   ProjectStorageRequest,
 } from '../projectStorage';
-import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
 
 type PickerOptions = {
@@ -356,21 +352,4 @@ export async function downloadWorkspaceFile(
 ) {
   const { data } = await projectRequest({ operation: 'read', id });
   saveAs(new Blob([new Uint8Array(data).buffer]), name);
-}
-
-export async function uploadWorkspaceFiles(files: File[], folder: string) {
-  if (files.some((file) => file.size > MAX_PROJECT_FILE_BYTES))
-    throw new Error('An upload exceeds the workspace file size limit.');
-  try {
-    for (const file of files) {
-      await projectRequest({
-        operation: 'write',
-        folder,
-        name: file.name,
-        data: new Uint8Array(await file.arrayBuffer()),
-      });
-    }
-  } finally {
-    window.dispatchEvent(new Event(projectFilesChanged));
-  }
 }

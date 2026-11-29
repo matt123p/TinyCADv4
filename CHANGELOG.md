@@ -4,7 +4,7 @@
 
 ### Added
 
-- Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and upload files from the File menu. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
+- Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and add local files by dropping them into the project explorer. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
 - Use Project Mode in the Google Drive edition, including project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
 - Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
 - Select a wire to edit its connected net's type in the **Wire Properties** panel or open the **Netlist Types** editor to customise wire appearance.

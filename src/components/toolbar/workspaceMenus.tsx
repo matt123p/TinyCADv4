@@ -11,7 +11,6 @@ import {
   ToolbarButton,
 } from '@fluentui/react-components';
 import {
-  ArrowUploadRegular,
   DocumentRegular,
   FolderOpenRegular,
   SettingsRegular,
@@ -22,10 +21,6 @@ import type { docDrawing } from '../../state/undo/undo';
 import { fileNew, fileOpen } from '../../io/files';
 import { setWorkspaceStartupMode } from '../../io/projectMode';
 import { openProjectFolder } from '../../io/projects';
-import {
-  pickWorkspace,
-  uploadWorkspaceFiles,
-} from '../../io/workspace/browserWorkspace';
 
 export function WorkspaceFileItems({
   showNewDesign = false,
@@ -46,28 +41,6 @@ export function WorkspaceFileItems({
         dispatch(actionSelectDialog('io_failure', { message: String(error) })),
       );
   };
-
-  async function upload(files: File[]) {
-    if (!files.length) return;
-    const folder = await pickWorkspace({
-      mode: 'folder',
-      start: project,
-      title: 'Choose upload folder',
-    });
-    if (folder) await uploadWorkspaceFiles(files, folder.id);
-  }
-
-  // Keep the file inputs outside the menu popover by creating them in the action.
-  function chooseUpload() {
-    const picker = document.createElement('input');
-    picker.type = 'file';
-    picker.multiple = true;
-    picker.onchange = () => {
-      const files = Array.from(picker.files);
-      run(() => upload(files));
-    };
-    picker.click();
-  }
 
   return (
     <>
@@ -101,9 +74,6 @@ export function WorkspaceFileItems({
           </MenuList>
         </MenuPopover>
       </Menu>
-      <MenuItem icon={<ArrowUploadRegular />} onClick={chooseUpload}>
-        Upload files…
-      </MenuItem>
       {project && showNewDesign && (
         <MenuItem onClick={() => dispatch(fileNew() as any)}>
           New design
