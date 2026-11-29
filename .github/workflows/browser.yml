@@ -56,7 +56,11 @@ jobs:
             <head>
               <meta charset="utf-8">
               <title>TinyCAD</title>
-              <script>location.replace('../' + location.search + location.hash);</script>
+              <script>
+                const editor = new URL(location.href);
+                editor.pathname = editor.pathname.replace(/\/(?:ga|fs)(?:\/index\.html|\/)?$/, '/');
+                location.replace(editor.href);
+              </script>
             </head>
             <body><a href="../">Open TinyCAD</a></body>
           </html>
