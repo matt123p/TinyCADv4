@@ -254,7 +254,7 @@ test('local files use drag and drop and download saving when direct file access 
 
   await openLocalFile(page);
   const open = page.getByRole('dialog', { name: 'Open Local File' });
-  await expect(open.getByText(/For a better experience, use a browser/)).toBeVisible();
+  await expect(open.getByText('For a better experience, use Chrome, Edge, or a Chromium-based browser.')).toBeVisible();
   const target = open.getByRole('group', { name: 'Drop a TinyCAD file' });
   const drop = (name, content) => target.evaluate((element, { name, content }) => {
     const dataTransfer = new DataTransfer();

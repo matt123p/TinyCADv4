@@ -94,7 +94,7 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
             </div>
             <p className={styles.description}>
               This browser opens local files as copies. Save downloads your edited file.
-              For a better experience, use a browser that supports opening and saving files directly.
+              For a better experience, use Chrome, Edge, or a Chromium-based browser.
             </p>
           </DialogContent>
           <DialogActions>
