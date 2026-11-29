@@ -1,5 +1,8 @@
+import { ServerUserManager } from './workspace/workspaceFiles';
+import { browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
-import { newProjectDesign } from './projectMode';
+import { newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
@@ -29,7 +32,7 @@ import { Dispatch } from 'redux';
 import { docDrawing } from '../state/undo/undo';
 import { CurrentFile, UserConfig, LibraryFile } from '../state/stores/altStoreReducer';
 import { saveAs } from 'file-saver';
-import { tclib, tclibLibraryEntry, tclibSymbol } from '../model/tclib';
+import { normalizeTclibLoadError, tclib, tclibLibraryEntry, tclibSymbol } from '../model/tclib';
 import { libCache } from './libCache';
 import TPrintSheet from '../components/svg/PrintSheet';
 import { flushSync } from 'react-dom';
@@ -63,7 +66,7 @@ export type FileIdType = string | FileSystemFileHandle;
 
 export interface UserManager {
   initialize(dispatch: Dispatch): Promise<void>;
-  fileOpen(dispatch: Dispatch, file?: CurrentFile): void;
+  fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string): void;
   saveFile(xml: string | Uint8Array, file: CurrentFile): Promise<any>;
   login(): Promise<void>;
   renameFile(title: string, fileId: FileIdType): Promise<boolean>;
@@ -88,6 +91,8 @@ export function initialise() {
       userManager = new GoogleUserManager();
     } else if (process.env.TARGET_SYSTEM === 'electron') {
       userManager = new ElectronUserManager();
+    } else if (process.env.TARGET_SYSTEM === 'workspace') {
+      userManager = new ServerUserManager();
     } else {
       userManager = new FileSystemUserManager();
     }
@@ -100,6 +105,7 @@ export function initialise() {
       const { altStore, docStore } = getState();
       if (
         showWelcomeOnStartup() &&
+        (!supportsProjects || startupMode() !== 'project') &&
         altStore.loginState === 3 &&
         !altStore.file.id &&
         !altStore.show_dialogue &&
@@ -136,10 +142,10 @@ export function performPendingAction(pendingAction: UnsavedAction) {
         dispatch(ActionCreators.clearHistory());
         break;
       case 'file-open':
-        userManager.fileOpen(dispatch);
+        userManager.fileOpen(dispatch, undefined, getState().schematicTabs?.projectRoot);
         break;
       case 'file-open-recent':
-        userManager.fileOpen(dispatch, pendingAction.file);
+        userManager.fileOpen(dispatch, pendingAction.file, getState().schematicTabs?.projectRoot);
         break;
       case 'app-close':
         if (process.env.TARGET_SYSTEM === 'electron' && window.electronAPI) {
@@ -152,12 +158,12 @@ export function performPendingAction(pendingAction: UnsavedAction) {
 
 export function fileNew() {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
-    if (process.env.TARGET_SYSTEM === 'electron' && getState().schematicTabs?.enabled &&
+    if (supportsProjects && getState().schematicTabs?.enabled &&
         !window.dispatchEvent(new Event(newProjectDesign, { cancelable: true })))
       return;
     const pendingAction: UnsavedAction = { type: 'file-new' };
     
-    if (!getState().schematicTabs?.enabled && checkSaveNeeded(getState)) {
+    if ((!getState().schematicTabs?.enabled || getState().docStore.present.editLibrary) && checkSaveNeeded(getState)) {
       dispatch(actionSelectDialog('unsaved_changes', { pendingAction }));
       return;
     }
@@ -173,7 +179,7 @@ export function fileOpen(file?: CurrentFile) {
       ? { type: 'file-open-recent', file }
       : { type: 'file-open' };
     
-    if (!getState().schematicTabs?.enabled && checkSaveNeeded(getState)) {
+    if ((!getState().schematicTabs?.enabled || getState().docStore.present.editLibrary) && checkSaveNeeded(getState)) {
       dispatch(actionSelectDialog('unsaved_changes', { pendingAction }));
       return;
     }
@@ -225,7 +231,7 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
 export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, saveAs = false, project?: string) {
   const netlist = await wkrGenerateNetlist(drawing, !!project);
   const updated = new updateDrawing().updateNetlistHints(drawing, netlist);
-  const projectSave = process.env.TARGET_SYSTEM === 'electron' && file.projectVersion && !saveAs;
+  const projectSave = supportsProjects && file.projectVersion && !saveAs;
   let bytes = await encodeDrawing(updated, projectSave ? (/\.dzn$/i.test(file.name) ? 'zip-v1' : 'xml') : undefined);
   if (project) {
     const { hasProjectHierarchy, rebaseProjectHierarchy } = await import('./projectHierarchy');
@@ -337,30 +343,41 @@ function internalLibrarySave(
     .then(
       (meta) => {
         dispatch(
-          actionSetFileData(meta.name, meta.id, file.folderId, drawingVerison),
+          actionSetFileData(meta.name, meta.id, meta.folderId ?? file.folderId, drawingVerison, meta.version),
         );
       },
       (error: string) => {
         dispatch(actionSetSaveInProgress(false, null));
-        dispatch(actionSelectDialog('io_failure', { message: error }));
+        if (error) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       },
     );
 }
 
-export function renameFile(
-  title: string,
-  fileId: FileIdType,
-  dispatch: Dispatch,
-) {
-  userManager.renameFile(title, fileId).then(
-    (ok) => {
-      if (ok) {
-        dispatch(actionRename(title));
+export function renameFile(title: string) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
+    const { file, saveInProgress } = getState().altStore;
+    if (saveInProgress) return;
+    try {
+      if (browserProjectHost && typeof file.id === 'string' && file.id.startsWith('/')) {
+        const folder = workspaceParent(file.id);
+        const extension = file.name.match(/\.[^.]+$/)?.[0];
+        const name = extension && !title.toLowerCase().endsWith(extension.toLowerCase())
+          ? title + extension : title;
+        const result = await projectRequest({
+          operation: 'rename', id: file.id, folder, from: folder, name,
+          directory: false, version: file.projectVersion,
+        });
+        const current = getState().altStore;
+        if (current.file === file)
+          dispatch(actionSetFileData(result.name, result.id, folder, current.savedVersion, result.version ?? file.projectVersion));
+        window.dispatchEvent(new Event(projectFilesChanged));
+      } else if (await userManager.renameFile(title, file.id)) {
+        if (getState().altStore.file === file) dispatch(actionRename(title));
       }
-    },
-    (error: string) =>
-      dispatch(actionSelectDialog('io_failure', { message: error })),
-  );
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
 }
 
 async function exportDrawingData(
@@ -379,8 +396,13 @@ async function exportDrawingData(
   }
   dispatch(actionSelectDialog('drive_export', {
     filename: remembered?.name ?? designExportName(source.name, source.format),
-    folderId: remembered ? remembered.folderId : source.folderId,
-    load: () => manager.exportFolders(remembered ? undefined : source.drawingId),
+    folderId: remembered?.folderId,
+    load: async () => {
+      const options = await manager.exportFolders(remembered ? undefined : source.drawingId);
+      if (!remembered && !options.preferred && source.folderId)
+        options.preferred = await manager.workspace.driveId(source.folderId);
+      return options;
+    },
     save: async (enteredName: string, folderId?: string) => {
       const name = /\.[^/.]+$/.test(enteredName) ? enteredName : enteredName + extension;
       if (!name.toLowerCase().endsWith(extension) && !(source.format === 'VHDL' && /\.vhd$/i.test(name)))
@@ -748,11 +770,11 @@ export function loadLibraries(
   // during initialization (in ElectronUserManager.initialize). We should not call
   // loadConfig() here as it returns an empty library list, which would overwrite
   // the actual libraries that Electron provides.
-  if (process.env.TARGET_SYSTEM === 'electron') {
-    return;
-  }
+  const inProject = () => !!getState().schematicTabs?.projectRoot;
+  if (process.env.TARGET_SYSTEM === 'electron' || inProject()) return;
 
   userManager.loadConfig().then((config) => {
+    if (inProject()) return;
     config = normalizeUserConfig(config);
     dispatch(actionUpdateConfig(config));
     const libraries: tclib[] = config.libraries.map((l) => ({
@@ -770,7 +792,7 @@ export function loadLibraries(
             .then(() => lc.getLibrary(file.fileId as string))
             .then((cachedLib) => {
               // Do we have a cached version of this library?
-              if (cachedLib) {
+              if (cachedLib && !inProject()) {
                 dispatch(actionSetLibraryData(cachedLib));
               }
 
@@ -791,23 +813,25 @@ export function loadLibraries(
                         libMetaData.modifiedDate,
                       )
                       .then((loadedLib) => {
-                        dispatch(actionSetLibraryData(loadedLib));
+                        if (!inProject()) dispatch(actionSetLibraryData(loadedLib));
                         lc.addLibrary(loadedLib);
                       });
                   } else {
                     return null;
                   }
+                }).catch((error) => {
+                  if (!inProject()) dispatch(actionSetLibraryData({ ...file, bad: true, loadError: normalizeTclibLoadError(error) }));
                 });
             }),
         Promise.resolve(),
       );
     });
-  });
+  }).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
 }
 
 export function print(dispatch: Dispatch<any>, getState: { (): docDrawing }) {
   import('./print').then((module) => {
-    if (process.env.TARGET_SYSTEM === 'electron') {
+    if (supportsProjects) {
       module.pdfPrint(dispatch, getState);
       return;
     }

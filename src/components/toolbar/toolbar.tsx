@@ -1,3 +1,5 @@
+import { WorkspaceDocumentMenus, WorkspaceFileItems, WorkspaceSettingsItems } from './workspaceMenus';
+import { browserProjectHost } from '../../io/projects';
 import React, { Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -657,7 +659,8 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
   if (props.editLibrary && !props.editSymbol) {
     return (
       <EditorToolbarFrame {...sharedActions}>
-          {process.env.TARGET_SYSTEM === 'filesystem' && (
+          {browserProjectHost && <WorkspaceDocumentMenus />}
+          {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
              <ToolbarButton
                 aria-label={t('toolbar.open')}
                 title={t('toolbar.openLibrary')}
@@ -678,7 +681,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             {t('toolbar.save')}
           </ToolbarButton>
 
-           {process.env.TARGET_SYSTEM === 'filesystem' && (
+           {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
              <ToolbarButton
                 aria-label={t('toolbar.saveAs')}
                 title={t('toolbar.saveLibraryAs')}
@@ -766,6 +769,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
+              {browserProjectHost && <WorkspaceFileItems />}
               { process.env.TARGET_SYSTEM === 'filesystem' && (
                   <MenuItem icon={<FolderOpenRegular />} onClick={() => props.dispatch(fileOpen())}>
                     {t('toolbar.open')}
@@ -849,7 +853,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
         >
         </ToolbarButton>
 
-         {process.env.TARGET_SYSTEM === 'filesystem' && (
+         {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
              <ToolbarButton
                aria-label={t('toolbar.saveAs')}
                title={t('toolbar.saveAs')}
@@ -1170,6 +1174,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem icon={<ColorRegular />} onClick={() => props.dispatch(actionSelectDialog('colours', null))}>
                     {t('toolbar.colours')}
                   </MenuItem>
+                  {browserProjectHost && <WorkspaceSettingsItems />}
                 </MenuList>
               </MenuPopover>
             </Menu>

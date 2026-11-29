@@ -23,6 +23,7 @@ import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 interface TopbarProps {
   user: CurrentUser;
   file: CurrentFile;
+  projectOpen: boolean;
   saveNeeded: boolean;
   canOpenExamples: boolean;
   hasExampleExplanation: boolean;
@@ -33,6 +34,7 @@ interface TopbarProps {
 export const Topbar: React.FC<TopbarProps> = ({
   user,
   file,
+  projectOpen,
   saveNeeded,
   canOpenExamples,
   hasExampleExplanation,
@@ -82,7 +84,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       setFilename(file.name);
       setEdit(false);
     } else {
-      renameFile(filename, file.id, dispatch);
+      dispatch(renameFile(filename) as any);
       setEdit(false);
     }
   };
@@ -156,7 +158,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               ) : (
                 <span
                   onClick={() => {
-                    if (process.env.TARGET_SYSTEM === 'google') {
+                    if (!projectOpen && (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace')) {
                       setEdit(true);
                     }
                   }}

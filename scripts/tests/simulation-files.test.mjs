@@ -10,11 +10,23 @@ import { loadComponent } from './load-component.mjs';
 const zip = new Uint8Array([80, 75, 3, 4, 1, 2, 3]);
 const xml = new TextEncoder().encode('<TinyCADSheets/>');
 const shared = { '../../../shared/drawingFiles.js': formats };
+const filesystem = {
+  ...shared,
+  './recentDrawings': { updateRecentDrawings: async () => [] },
+};
+const drive = {
+  ...shared,
+  './driveWorkspace': {
+    DriveWorkspace: class {
+      async driveId(id) { return id; }
+    },
+  },
+};
 
 test('filesystem Save suggests .dzn on compression and preserves the original .dsn', async () => {
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
-    shared,
+    filesystem,
   );
   let options, written;
   const old = {
@@ -61,7 +73,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
     {
-      ...shared,
+      ...filesystem,
       '../dsnCodec': {
         decodeDrawing: async (bytes) => {
           decoded.push(new Uint8Array(bytes));
@@ -112,7 +124,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
 test('Drive uploads update the extension and MIME with content while preserving file ID', async () => {
   const { GoogleUserManager } = loadComponent(
     'src/io/google/googleUserManager.ts',
-    shared,
+    drive,
   );
   const manager = new GoogleUserManager();
   manager.getToken = () => 'test-token';
@@ -163,7 +175,7 @@ test('Drive uploads update the extension and MIME with content while preserving 
 });
 
 test('Drive export Save As selects a writable folder and Save updates the same file', async () => {
-  const { GoogleUserManager } = loadComponent('src/io/google/googleUserManager.ts', shared);
+  const { GoogleUserManager } = loadComponent('src/io/google/googleUserManager.ts', drive);
   const manager = new GoogleUserManager();
   manager.getToken = () => 'test-token';
   const original = globalThis.fetch;
@@ -202,13 +214,10 @@ test('Drive export Save As selects a writable folder and Save updates the same f
 });
 
 test('Electron packaging and Drive UI registration include .dzn', async () => {
-  const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
-  for (const associations of [
-    pkg.build.fileAssociations,
-    pkg.build.linux.fileAssociations,
-  ])
+  const config = JSON.parse(await fs.readFile('electron-builder.json', 'utf8'));
+  for (const associations of [config.fileAssociations, config.linux.fileAssociations])
     assert.ok(associations.some((a) => a.ext === 'dzn'));
-  assert.ok(pkg.build.files.includes('shared/**/*'));
+  assert.ok(config.files.includes('shared/**/*'));
   const drive = JSON.parse(
     await fs.readFile('config/google-drive-ui.json', 'utf8'),
   );

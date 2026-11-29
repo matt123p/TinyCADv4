@@ -1,3 +1,6 @@
+import { DriveWorkspace } from './driveWorkspace';
+import { openWorkspaceFile, saveWorkspaceFile } from '../workspace/workspaceFiles';
+import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import { normalizeUserConfig } from '../libraryConfig';
 import { drawingFileName, isCompressedDrawing, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
@@ -16,10 +19,7 @@ import {
   CurrentUser,
   UserConfig,
 } from '../../state/stores/altStoreReducer';
-import { XMLBuilder } from '../../util/xmlbuilder';
 import { logWebUser, UserManager } from '../files';
-import { ioXML } from '../ioXml';
-import update from 'immutability-helper';
 
 // The Browser API Key obtained from the Google API Console.
 const getGoogleClientId = () => {
@@ -38,6 +38,8 @@ const getGoogleClientId = () => {
 };
 
 export class GoogleUserManager implements UserManager {
+  readonly workspace = new DriveWorkspace(() => this.getToken(), () => this.getUser()?.id, () => this.loadConfig());
+
   // Scope to use to access user's Drive items.
   public scope = [
     'https://www.googleapis.com/auth/drive.file',
@@ -48,7 +50,9 @@ export class GoogleUserManager implements UserManager {
   public initialize(dispatch: Dispatch): Promise<void> {
     return this.signin(dispatch).then(
       () => {
-        this.loadFileOrNew(dispatch);
+        return this.loadFileOrNew(dispatch).catch((error) => {
+          dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+        });
       },
       () => {
         dispatch(
@@ -64,7 +68,10 @@ export class GoogleUserManager implements UserManager {
     return Promise.resolve();
   }
 
-  public fileOpen() {}
+  public fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string) {
+    void openWorkspaceFile(dispatch, file, true, project).catch((error) =>
+      dispatch(actionSelectDialog('io_failure', { message: String(error) })));
+  }
 
   // Sign in the user to Google and make sure they are correctly
   // authorized.
@@ -132,9 +139,16 @@ export class GoogleUserManager implements UserManager {
   }
 
   // Load the file from Google
-  private loadFileOrNew(dispatch: Dispatch) {
+  private async loadFileOrNew(dispatch: Dispatch) {
     // Is there a file URL?
     const urlParams = new URLSearchParams(window.location.search);
+    const library = urlParams.get('library');
+    if (library) return openWorkspaceFile(dispatch, { id: library, name: library.split('/').pop() });
+    if (urlParams.get('action') === 'new-library') {
+      const library = this.newLibrary();
+      dispatch(actionEditLibrary(library, library.name, null, null));
+      return;
+    }
     const stateParam = urlParams.get('state');
     if (stateParam) {
       const state = JSON.parse(stateParam);
@@ -146,42 +160,23 @@ export class GoogleUserManager implements UserManager {
       // console.log(state);
 
       switch (state.action) {
-        case 'open':
-          this.loadFileMetadata(state.ids[0]).then((meta) => {
-            if (meta.title.endsWith('.tclib')) {
-              this.loadLibrary(
-                state.ids[0],
-                meta.title,
-                meta.modifiedTime,
-              ).then((lib) => {
-                this.updateConfig((config) => {
-                  if (!config.libraries.find((l) => l.id === lib.fileId)) {
-                    config = update(config, {
-                      libraries: {
-                        $push: [
-                          {
-                            id: lib.fileId,
-                            name: lib.name,
-                            folderId: null,
-                          },
-                        ],
-                      },
-                    });
-                  }
-                  return config;
-                });
-                dispatch(actionEditLibrary(lib, meta.title, meta.id, null));
-              });
-            } else {
-              return fetch(`https://www.googleapis.com/drive/v3/files/${state.ids[0]}?alt=media`, { headers: { Authorization: `Bearer ${this.getToken()}` } }).then(r => { if (!r.ok) throw new Error('Unable to load drawing.'); return r.arrayBuffer(); }).then(decodeDrawing).then((doc) => {
-                dispatch(actionSetDocument(doc, meta.title, meta.id, null));
-                dispatch(ActionCreators.clearHistory());
-              });
-            }
-          });
+        case 'open': {
+          const id = state.ids[0];
+          const meta = await this.loadFileMetadata(id);
+          const workspacePath = await this.workspace.pathFor(id).catch((): undefined => undefined);
+          if (workspacePath) return openWorkspaceFile(dispatch, { id: workspacePath, name: meta.title });
+          if (/\.tclib$/i.test(meta.title)) {
+            const library = await this.loadLibrary(id, meta.title, meta.modifiedTime);
+            dispatch(actionEditLibrary(library, meta.title, id, null));
+          } else {
+            const [, bytes] = await this.loadFileArrayBuffer(id);
+            dispatch(actionSetDocument(await decodeDrawing(bytes), meta.title, id, null));
+            dispatch(ActionCreators.clearHistory());
+          }
           return;
+        }
         case 'create':
-          dispatch(actionSetFileData('tCad1.dsn', null, state.folderId, 0));
+          dispatch(actionSetFileData('tCad1.dsn', null, await this.workspace.pathFor(state.folderId).catch((): undefined => undefined) ?? null, 0));
           return;
         case 'newlib':
           const lib = this.newLibrary();
@@ -199,7 +194,8 @@ export class GoogleUserManager implements UserManager {
       .access_token;
   }
 
-  loadFileMetadata(fileId: string) {
+  async loadFileMetadata(fileId: string) {
+    fileId = await this.workspace.driveId(fileId);
     return fetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
       headers: new Headers({
         Authorization: `Bearer ${this.getToken()}`,
@@ -221,7 +217,8 @@ export class GoogleUserManager implements UserManager {
     );
   }
 
-  loadFileArrayBuffer(fileId: string) {
+  async loadFileArrayBuffer(fileId: string) {
+    fileId = await this.workspace.driveId(fileId);
     return Promise.all(
       // Load the metadata
       [
@@ -242,10 +239,14 @@ export class GoogleUserManager implements UserManager {
   }
 
   saveFile(xml: string | Uint8Array, file: CurrentFile): Promise<any> {
-    return this.saveFileInternal(xml, { ...file, name: drawingFileName(file.name, isCompressedDrawing(xml)) }, drawingMimeType(xml));
+    const name = drawingFileName(file.name, isCompressedDrawing(xml));
+    if (typeof file.id === 'string' && !file.id.startsWith('/'))
+      return this.saveFileInternal(xml, { ...file, name }, drawingMimeType(xml));
+    return saveWorkspaceFile(typeof xml === 'string' ? new TextEncoder().encode(xml) : xml, { ...file, name }, drawingMimeType(xml));
   }
 
   async exportFolders(drawingId?: string) {
+    drawingId = await this.workspace.driveId(drawingId);
     const headers = { Authorization: `Bearer ${this.getToken()}` };
     const folders: { id: string; name: string }[] = [];
     const preferred = drawingId ? fetch(
@@ -369,7 +370,8 @@ export class GoogleUserManager implements UserManager {
       });
   }
 
-  renameFile(title: string, fileId: string): Promise<boolean> {
+  async renameFile(title: string, fileId: string): Promise<boolean> {
+    fileId = await this.workspace.driveId(fileId);
     if (fileId) {
       const update = {
         name: title,
@@ -389,11 +391,11 @@ export class GoogleUserManager implements UserManager {
   }
 
   loadLibrary(fileId: string, name: string, modified: string): Promise<tclib> {
-    return this.loadFileArrayBuffer(fileId).then((r) =>
-      import('../tclib').then((module) =>
-        module.loadTcLibrary(fileId, name, modified, r[1]),
-      ),
-    );
+    return this.loadFileArrayBuffer(fileId).then(async ([, data]) => {
+      if (!data.byteLength) return { fileId, name, modified, names: [], symbols: [] };
+      const { loadTcLibrary } = await import('../tclib');
+      return loadTcLibrary(fileId, name, modified, data);
+    });
   }
 
   newLibrary(): tclib {
@@ -406,12 +408,12 @@ export class GoogleUserManager implements UserManager {
     };
   }
 
-  saveLibrary(lib: tclib, file: CurrentFile): Promise<any> {
-    return import('../tclib').then((module) =>
-      module
-        .saveTcLibrary(lib)
-        .then((data) => this.saveFileArrayBuffer(data, file)),
-    );
+  async saveLibrary(lib: tclib, file: CurrentFile): Promise<any> {
+    const { saveTcLibrary } = await import('../tclib');
+    const data = await saveTcLibrary(lib);
+    if (typeof file.id === 'string' && !file.id.startsWith('/'))
+      return this.saveFileArrayBuffer(data, file);
+    return saveWorkspaceFile(new Uint8Array(data), file);
   }
 
   saveConfig(config: UserConfig): Promise<void> {

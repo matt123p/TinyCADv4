@@ -1,3 +1,5 @@
+import { downloadWorkspaceFile } from '../../io/workspace/browserWorkspace';
+import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -40,7 +42,7 @@ import {
 } from '../../../shared/projectFiles';
 import { isDrawingFile } from '../../../shared/drawingFiles';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
-import { projectRequest } from '../../io/projects';
+import { browserProjectHost, projectRequest } from '../../io/projects';
 import { projectFilesChanged } from '../../io/projectStorage';
 import type { ProjectItem, ProjectLocation } from '../../io/projectStorage';
 
@@ -219,7 +221,7 @@ export default function ProjectFileBrowser({
   }, [root.id, expanded]);
 
   useEffect(() => {
-    const unsubscribe = window.electronAPI.onProjectFoldersChanged(invalidate);
+    const unsubscribe = onProjectFoldersChanged(invalidate);
     window.addEventListener(projectFilesChanged, invalidate);
     return () => {
       unsubscribe();
@@ -407,6 +409,10 @@ export default function ProjectFileBrowser({
   }
 
   function reveal(entry?: Entry) {
+    if (browserProjectHost && entry) {
+      void downloadWorkspaceFile(entry.item.id, entry.item.name).catch(report);
+      return;
+    }
     void projectRequest({
       operation: 'reveal',
       id: entry?.item.id ?? root.id,
@@ -527,12 +533,12 @@ export default function ProjectFileBrowser({
           Paste
         </MenuItem>
         <MenuDivider />
-        <MenuItem
+        {(!browserProjectHost || (entry && !entry.item.folder)) && <MenuItem
           disabled={!!entry?.item.unsupported}
           onClick={() => reveal(entry)}
         >
-          {entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
-        </MenuItem>
+          {browserProjectHost ? 'Download' : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
+        </MenuItem>}
         {entry && !entry.item.folder && isDrawingFile(entry.item.name) && insertHierarchy && (
           <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>
             Insert as Hierarchical Symbol

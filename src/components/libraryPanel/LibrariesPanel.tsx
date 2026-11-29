@@ -1,3 +1,6 @@
+import { browserProjectHost } from '../../io/projects';
+import { pickWorkspace } from '../../io/workspace/browserWorkspace';
+import { userManager } from '../../io/files';
 import { tinycadUrl } from '../../io/apiServer';
 import { BundledLibraries } from './BundledLibraries';
 import { librarySymbolSelection } from '../../io/librarySymbols';
@@ -385,7 +388,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
   const treeContainerRef = useRef<HTMLDivElement>(null);
   const searchExpansionSnapshotRef = useRef<SearchExpansionSnapshot | null>(null);
   const isElectron = process.env.TARGET_SYSTEM === 'electron';
-  const canUseLibraryFolders = isElectron;
+  const canUseLibraryFolders = isElectron || browserProjectHost;
   const [state, setState] = useState<LibrariesPanelState>(() => ({
     findFilter: '',
     displaySymbol: null,
@@ -673,7 +676,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
   };
 
   const addLibraries = (event?: React.MouseEvent<HTMLButtonElement>) => {
-    if (!window.electronAPI?.loadLibrary) {
+    if (!isElectron && !browserProjectHost) {
       return;
     }
 
@@ -704,9 +707,19 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
         });
         return;
       }
-      window.electronAPI?.loadLibrary({
-        folderId: targetFolderId === ROOT_LIBRARY_FOLDER_ID ? null : targetFolderId,
-      });
+      const folderId = targetFolderId === ROOT_LIBRARY_FOLDER_ID ? null : targetFolderId;
+      if (isElectron) {
+        window.electronAPI?.loadLibrary({ folderId });
+        return;
+      }
+      void (async () => {
+        const file = await pickWorkspace({ mode: 'open', title: t('library.addExistingLibrary'), accept: (name) => /\.tclib$/i.test(name) });
+        if (!file) return;
+        await userManager.updateConfig((current) => current.libraries.some(({ id }) => id === file.id) ? current : {
+          ...current, libraries: [...current.libraries, { id: file.id, name: file.name, folderId }],
+        });
+        props.dispatch(loadLibraries);
+      })().catch((error) => props.dispatch(actionSelectDialog('io_failure', { message: String(error) })));
     }, 0);
   };
 
@@ -994,7 +1007,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
                     </span>
                   </Button>
                 )}
-                {isElectron ? (
+                {(isElectron || browserProjectHost) ? (
                   <>
                     <Button
                       className={styles.addButton}
@@ -1037,7 +1050,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
                         {t('library.new')}
                       </span>
                     </Button>
-                    {window.electronAPI && (
+                    {(window.electronAPI || browserProjectHost) && (
                       <Button
                         className={styles.addButton}
                         appearance="subtle"
@@ -1046,7 +1059,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
                         title={t('library.refreshLibraries')}
                         onClick={() => props.projectRoot
                           ? props.dispatch(refreshProjectLibraries)
-                          : window.electronAPI.refreshLibraries()}
+                          : isElectron ? window.electronAPI.refreshLibraries() : props.dispatch(loadLibraries)}
                       >
                         <span
                           className={styles.buttonText}

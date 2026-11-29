@@ -9,6 +9,7 @@ const { Arch } = require('builder-util');
 
 test('generated Snap stages the Electron runtime and launches in strict confinement', async () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const config = JSON.parse(fs.readFileSync('electron-builder.json', 'utf8'));
   const core = new SnapCore24({
     executableName: 'tinycad',
     appInfo: { version: pkg.version, productName: pkg.productName },
@@ -17,7 +18,7 @@ test('generated Snap stages the Electron runtime and launches in strict confinem
     icons: Promise.resolve([]),
     getDescription: () => pkg.description,
     isElectronVersionGreaterOrEqualThan: () => true,
-  }, pkg.build.snapcraft.core24);
+  }, config.snapcraft.core24);
   const descriptor = await core.mapSnapOptionsToSnapcraftYAML(Arch[process.arch]);
   assert.equal(descriptor.confinement, 'strict');
   const stagePackages = descriptor.parts.tinycad['stage-packages'];

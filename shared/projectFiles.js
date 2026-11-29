@@ -24,3 +24,11 @@ export function validProjectName(name) {
     !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
   );
 }
+
+export function reservedWorkspaceName(name) {
+  return /^\.(?:git$|tinycad-)/i.test(name);
+}
+
+export function validWorkspaceName(name) {
+  return validProjectName(name) && !reservedWorkspaceName(name);
+}

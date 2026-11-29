@@ -1,3 +1,5 @@
+import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
+import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useSelector, useStore } from 'react-redux';
 import { ActionCreators } from 'redux-undo';
@@ -51,6 +53,7 @@ import {
   checkProjectOpen,
   projectFilesChanged,
   projectFolderOpened,
+  openProjectDrawing,
   hierarchyDropEvent,
   hierarchySymbolEvent,
 } from '../../io/projectStorage';
@@ -293,6 +296,18 @@ export default function ProjectWorkspace({
       schematicTabDirty(tab),
     );
   }
+
+  useEffect(() => {
+    if (!browserProjectHost || !root) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!hasDirtyDrawings() && !documents.hasDirty() && !documents.isSaving() &&
+          !store.getState().altStore.saveInProgress) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [root, documents.hasDirty, documents.isSaving]);
 
   function canReplace(message: string) {
     if (
@@ -739,13 +754,13 @@ export default function ProjectWorkspace({
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('project') === '1') {
+    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
       void openLaunchedProject(store.getState).catch(report);
       return;
     }
     if (
       startupMode() !== 'project' ||
-      ['project', 'file', 'library', 'action'].some((name) => params.has(name))
+      ['project', 'file', 'library', 'action', 'state'].some((name) => params.has(name))
     )
       return;
     void projectRequest({ operation: 'recent-project-folder' })
@@ -758,6 +773,16 @@ export default function ProjectWorkspace({
   useEffect(() => {
     const onOpen = (event: CustomEvent<ProjectOpenLocation>) => {
       void enter(event.detail).catch(report);
+    };
+    const onOpenDrawing = (event: WindowEventMap[typeof openProjectDrawing]) => {
+      const location = projectRoot.current;
+      if (!location) return;
+      event.preventDefault();
+      if (!isInside(location.id, event.detail.id)) {
+        report(new Error('Choose a schematic inside the open project.'));
+        return;
+      }
+      void open({ ...event.detail, ancestors: [] }, 'keep').catch(report);
     };
     const onCheckOpen = (event: Event) => {
       if (transition.current || saveLock.current || documents.isSaving() || documents.hasDirty())
@@ -796,6 +821,7 @@ export default function ProjectWorkspace({
         event.preventDefault();
     };
     window.addEventListener(projectFolderOpened, onOpen);
+    window.addEventListener(openProjectDrawing, onOpenDrawing);
     window.addEventListener(checkProjectOpen, onCheckOpen);
     window.addEventListener(closeProjectMode, onClose);
     window.addEventListener(newProjectDesign, onNewDesign);
@@ -805,6 +831,7 @@ export default function ProjectWorkspace({
     window.addEventListener(confirmProjectClose, onConfirmClose);
     return () => {
       window.removeEventListener(projectFolderOpened, onOpen);
+      window.removeEventListener(openProjectDrawing, onOpenDrawing);
       window.removeEventListener(checkProjectOpen, onCheckOpen);
       window.removeEventListener(closeProjectMode, onClose);
       window.removeEventListener(newProjectDesign, onNewDesign);
@@ -989,7 +1016,7 @@ export default function ProjectWorkspace({
     refresh();
     window.addEventListener('focus', refresh);
     window.addEventListener(projectFilesChanged, refresh);
-    const unsubscribe = window.electronAPI.onProjectFoldersChanged(refresh);
+    const unsubscribe = onProjectFoldersChanged(refresh);
     return () => {
       revision++;
       clearTimeout(timer);
@@ -1186,7 +1213,7 @@ export default function ProjectWorkspace({
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
           />
-          <Button
+          {process.env.TARGET_SYSTEM === 'electron' && <Button
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
@@ -1200,7 +1227,7 @@ export default function ProjectWorkspace({
                 {gitCount}
               </span>
             )}
-          </Button>
+          </Button>}
           <Button
             appearance="subtle"
             icon={<LibraryRegular />}
@@ -1280,7 +1307,7 @@ export default function ProjectWorkspace({
               removed={closeRemovedFiles}
             />
           </div>
-          <div
+          {process.env.TARGET_SYSTEM === 'electron' && <div
             className="project-git-panel"
             hidden={panel !== 'git' || restoring}
           >
@@ -1295,7 +1322,7 @@ export default function ProjectWorkspace({
               saveOpenFiles={saveAll}
               refreshOpenFiles={refreshOpenFiles}
             />
-          </div>
+          </div>}
           <div
             className="project-hierarchy-panel"
             hidden={panel !== 'hierarchy' || restoring}
@@ -1342,6 +1369,7 @@ export default function ProjectWorkspace({
     saveBlocked: saveAllAction?.disabled,
     documentToolbar: root && (openDocument || !tabs.length) && (
       <>
+        {browserProjectHost && <WorkspaceDocumentMenus />}
         <ToolbarButton
           icon={<SaveRegular />}
           aria-label={t('toolbar.save')}

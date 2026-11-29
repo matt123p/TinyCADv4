@@ -43,3 +43,18 @@ Moving an entire decoded library to the browser still leaves all of its names an
 4. Verify a clean Compose install can pull the public image, create a workspace, and retain data through an upgrade. Verify that two Coder workspaces get separate storage and can only access their own app.
 
 If immediate Electron feature parity is needed for a prototype, the Linux desktop build can run in a virtual display and stream over noVNC. That gives browser access to the existing desktop UI and native engine. The design above gives the browser editor direct workspace file transfers and a query-based catalog. [noVNC project](https://github.com/novnc/noVNC)
+
+## Running the workspace host locally
+
+Use Node.js 22 or newer and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:fs`. If they are missing, run `npm run engine:wasm` first.
+
+```sh
+npm run build:workspace
+TINYCAD_WORKSPACE="$PWD/.tmp/workspace" npm run start:workspace
+```
+
+Open `http://127.0.0.1:8080`. The File menu can create or open a project, import a local project directory, upload individual files, and download a saved copy. The Settings menu controls whether the editor starts with a blank drawing or reopens the most recent project. The server stores files, preferences, and discarded items under the workspace root. Back up that directory, including its hidden files, with the service stopped.
+
+The server defaults to `/workspace`, binds to `127.0.0.1`, and serves `build/workspace-web`. Set `TINYCAD_WORKSPACE`, `TINYCAD_HOST`, `PORT`, or `TINYCAD_ASSETS` to override those values. A Coder workspace can point `TINYCAD_WORKSPACE` at its persistent volume and expose the port through its authenticated application proxy. Each instance serves one workspace. Keep direct access private because the HTTP server relies on the deployment for authentication.
+
+The Google Drive build uses the same project editor and menus with Drive storage. The file picker lists the folders and files visible to the configured Drive integration. Drive launches through the existing Open with TinyCAD integration continue to work. Native Git commands, native simulation, server catalog search, and container packaging remain later work.

@@ -15,16 +15,20 @@
     "default": {
       "context": "browser",
       "outputFormat": "esmodule",
-      "distDir": "dist",
       "publicUrl": "./"
     }
   },
   "type": "module",
   "scripts": {
-    "start:ga": "npm run libraries:package && npm run examples:package && cross-env TARGET_SYSTEM=google parcel index-ga.html --cache-dir .parcel-cache/dev-google --dist-dir dist",
-    "start:fs": "npm run libraries:package && npm run examples:package && cross-env TARGET_SYSTEM=filesystem parcel index-fs.html --cache-dir .parcel-cache/dev-filesystem --dist-dir dist",
-    "build:ga": "rimraf dist .parcel-cache/build-google && cross-env TARGET_SYSTEM=google parcel build index-ga.html --cache-dir .parcel-cache/build-google --no-cache --public-url ./ && node scripts/finalize-pages-build.mjs index-ga && node scripts/copy-engine-assets.mjs && npm run libraries:package && npm run examples:package",
-    "build:fs": "rimraf dist .parcel-cache/build-filesystem && cross-env TARGET_SYSTEM=filesystem parcel build index-fs.html --cache-dir .parcel-cache/build-filesystem --no-cache --public-url ./ && node scripts/finalize-pages-build.mjs index-fs && node scripts/copy-engine-assets.mjs && npm run libraries:package && npm run examples:package",
+    "start:ga": "node scripts/renderer.mjs start ga",
+    "build:ga": "node scripts/renderer.mjs build ga",
+    "start:fs": "node scripts/renderer.mjs start fs",
+    "build:fs": "node scripts/renderer.mjs build fs",
+    "start:workspace": "node server/workspace.mjs",
+    "build:workspace": "node scripts/renderer.mjs build workspace",
+    "start:electron": "node scripts/renderer.mjs start electron",
+    "build:electron": "node scripts/renderer.mjs build electron",
+    "test:workspace": "node --test scripts/tests/workspace-server.test.mjs scripts/tests/drive-workspace.test.mjs",
     "server-bundle": "node scripts/build-server-bundle.mjs",
     "drawing-server-bundle": "node scripts/build-drawing-server-bundle.mjs",
     "test:drawing-server": "npm run drawing-server-bundle && node --test scripts/tests/drawing-server.test.mjs",
@@ -35,8 +39,6 @@
     "generate:icons": "node scripts/generate-icons.mjs",
     "setup:test-appx": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-test-appx-cert.ps1",
     "dist:test-appx": "npm run setup:test-appx && npm run dist -- --win appx --test-appx",
-    "start:electron": "npm run libraries:package && npm run examples:package && cross-env TARGET_SYSTEM=electron parcel index-electron.html --cache-dir .parcel-cache/dev-electron --dist-dir dist",
-    "build:electron": "rimraf dist .parcel-cache/build-electron && cross-env TARGET_SYSTEM=electron parcel build index-electron.html --cache-dir .parcel-cache/build-electron --no-cache --no-source-maps --public-url ./ && node scripts/check-electron-build.mjs && npm run libraries:package && npm run examples:package",
     "electron": "wait-on tcp:1234 && node scripts/start-electron.mjs .",
     "engine:native": "node scripts/build-native-engine.mjs",
     "engine:wasm": "python3 scripts/build-ngspice.py wasm",
@@ -96,198 +98,6 @@
     "test:project:electron": "node scripts/tests/project-electron.mjs",
     "test:electron-build": "node --test scripts/tests/renderer-imports.test.mjs",
     "dist:mas": "node scripts/dist-mas.mjs"
-  },
-  "build": {
-    "appId": "com.tinycad.app",
-    "productName": "TinyCAD",
-    "appx": {
-      "artifactName": "${productName} Windows Setup ${version}-${arch}.${ext}",
-      "backgroundColor": "transparent",
-      "publisherDisplayName": "TinyCAD.net",
-      "identityName": "TinyCAD.net.TinyCAD",
-      "publisher": "${env.APPX_PUBLISHER}"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "assets/**/*",
-      "package.json",
-      "shared/**/*",
-      "chatgpt/**/*"
-    ],
-    "asarUnpack": [
-      "electron/tclibWorker.mjs",
-      "shared/tclibSqlite.mjs",
-      "dist/bundled-libraries/config.json",
-      "dist/bundled-libraries/**/*.[tT][cC][lL][iI][bB]"
-    ],
-    "directories": {
-      "buildResources": "assets",
-      "output": "release"
-    },
-    "icon": "assets/TinyCAD.png",
-    "win": {
-      "artifactName": "${productName} Windows Setup ${version}-${arch}.${ext}",
-      "icon": "assets/TinyCAD.ico",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "appx",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "forceCodeSigning": false
-    },
-    "linux": {
-      "artifactName": "${name}_linux_${version}_${arch}.${ext}",
-      "icon": "assets/TinyCAD.png",
-      "fileAssociations": [
-        {
-          "ext": "dsn",
-          "name": "TinyCAD Design",
-          "description": "TinyCAD Design File",
-          "icon": "assets/TinyCAD File.png",
-          "role": "Editor"
-        },
-        {
-          "ext": "dzn",
-          "name": "TinyCAD Compressed Design",
-          "description": "TinyCAD Compressed Design File",
-          "icon": "assets/TinyCAD File.png",
-          "role": "Editor"
-        },
-        {
-          "ext": "tcproject",
-          "name": "TinyCAD Project",
-          "description": "TinyCAD Project Settings",
-          "icon": "assets/TinyCAD File.png",
-          "role": "Editor"
-        },
-        {
-          "ext": "tclib",
-          "name": "TinyCAD Library",
-          "description": "TinyCAD Component Library",
-          "icon": "assets/TinyCAD Lib.png",
-          "role": "Editor"
-        }
-      ],
-      "target": [
-        {
-          "target": "snap",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ]
-    },
-    "mac": {
-      "artifactName": "${productName}-macos-${version}-${arch}.${ext}",
-      "icon": "assets/TinyCAD.icns",
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64"
-          ]
-        }
-      ],
-      "signIgnore": [
-        "Resources/ngspice/.*"
-      ]
-    },
-    "fileAssociations": [
-      {
-        "ext": "dsn",
-        "name": "TinyCAD Design",
-        "description": "TinyCAD Design File",
-        "icon": "assets/TinyCAD File",
-        "role": "Editor"
-      },
-      {
-        "ext": "dzn",
-        "name": "TinyCAD Compressed Design",
-        "description": "TinyCAD Compressed Design File",
-        "icon": "assets/TinyCAD File",
-        "role": "Editor"
-      },
-      {
-        "ext": "tcproject",
-        "name": "TinyCAD Project",
-        "description": "TinyCAD Project Settings",
-        "icon": "assets/TinyCAD File",
-        "role": "Editor"
-      },
-      {
-        "ext": "tclib",
-        "name": "TinyCAD Library",
-        "description": "TinyCAD Component Library",
-        "icon": "assets/TinyCAD Lib",
-        "role": "Editor"
-      }
-    ],
-    "extraResources": [
-      {
-        "from": "build/engines/native-${arch}",
-        "to": "ngspice",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": "examples/simulation",
-        "to": "examples/simulation"
-      }
-    ],
-    "afterExtract": "./scripts/stage-electron-licenses.cjs",
-    "afterPack": "./scripts/verify-engine-package.cjs",
-    "afterSign": "./scripts/finalize-signed-engine.cjs",
-    "snapcraft": {
-      "base": "core24",
-      "core24": {
-        "useDestructiveMode": true,
-        "stagePackages": [
-          "libnspr4",
-          "libnss3",
-          "libgtk-3-0t64",
-          "libcups2t64",
-          "libgbm1",
-          "libgl1",
-          "libglx-mesa0",
-          "libasound2t64",
-          "libsecret-1-0",
-          "libxss1"
-        ],
-        "environment": {
-          "LD_LIBRARY_PATH": "$SNAP/usr/lib/x86_64-linux-gnu:$SNAP_LIBRARY_PATH",
-          "LIBGL_DRIVERS_PATH": "$SNAP/usr/lib/x86_64-linux-gnu/dri",
-          "XDG_DATA_DIRS": "$SNAP/usr/share:/usr/local/share:/usr/share",
-          "XDG_SESSION_TYPE": "x11"
-        },
-        "plugs": [
-          "default",
-          "browser-support"
-        ],
-        "executableArgs": [
-          "--no-sandbox"
-        ]
-      }
-    }
   },
   "dependencies": {
     "@ctrl/tinycolor": "^3.6.1",
@@ -353,7 +163,6 @@
     "browserify-zlib": "^0.2.0",
     "buffer": "^6.0.3",
     "concurrently": "^9.1.2",
-    "cross-env": "^7.0.3",
     "cssnano": "^7.1.3",
     "electron": "^44.9.0",
     "electron-builder": "^26.8.2",

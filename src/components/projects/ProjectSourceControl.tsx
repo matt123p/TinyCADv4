@@ -1,3 +1,4 @@
+import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
@@ -157,7 +158,7 @@ export default function ProjectSourceControl({
   useEffect(() => {
     active.current = true;
     refresh();
-    const unwatch = window.electronAPI.onProjectFoldersChanged(refresh);
+    const unwatch = onProjectFoldersChanged(refresh);
     window.addEventListener(projectFilesChanged, refresh);
     window.addEventListener('focus', refresh);
     return () => {

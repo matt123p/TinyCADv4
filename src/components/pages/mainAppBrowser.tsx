@@ -1,4 +1,4 @@
-import React, { FunctionComponent } from 'react';
+import React, { FunctionComponent, useEffect } from 'react';
 import ContextmenuContainer from '../../state/containers/contextmenuContainer';
 import DialogueContainer from '../../state/containers/dialogueContainer';
 import LoginErrorContainer from '../../state/containers/loginErrorContainer';
@@ -23,16 +23,17 @@ export interface MainAppBrowserProps {
 export const MainAppBrowser: FunctionComponent<MainAppBrowserProps> = (
   props: MainAppBrowserProps,
 ) => {
+  useEffect(() => {
+    if (props.loginState === 1 && ['filesystem', 'workspace'].includes(process.env.TARGET_SYSTEM))
+      props.dispatch(initialise() as any);
+  }, [props.loginState, props.dispatch]);
+
   let content = null;
 
   switch (props.loginState) {
     case 1: // Please log in
       if (process.env.TARGET_SYSTEM === 'google') {
         content = <GoogleLoginContainer />;
-      } else {
-        if (process.env.TARGET_SYSTEM === 'filesystem') {
-          props.dispatch(initialise() as any);
-        }
       }
       break;
     case 3: // User is logged in

@@ -29,7 +29,7 @@ const ChatPanel = process.env.TARGET_SYSTEM === 'electron'
   ? lazy(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })))
   : null;
 
-const ProjectWorkspace = process.env.TARGET_SYSTEM === 'electron'
+const ProjectWorkspace = ['electron', 'workspace', 'google'].includes(process.env.TARGET_SYSTEM)
   ? lazy(() => import('../projects/ProjectWorkspace'))
   : null;
 

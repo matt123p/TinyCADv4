@@ -1,3 +1,4 @@
+import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, SearchBox, Spinner } from '@fluentui/react-components';
 import {
@@ -182,7 +183,7 @@ export default function ProjectHierarchyBrowser({
     };
     refresh.current = requestScan;
     requestScan();
-    const unsubscribe = window.electronAPI.onProjectFoldersChanged(changed);
+    const unsubscribe = onProjectFoldersChanged(changed);
     window.addEventListener('focus', changed);
     window.addEventListener(projectFilesChanged, changed);
     return () => {

@@ -26,9 +26,7 @@ export function recentProjectFolders(store) {
   return [...new Set(folders.filter((folder) => typeof folder === 'string' && path.isAbsolute(folder)))].slice(0, 10);
 }
 
-export function registerProjectFiles({
-  ipcMain,
-  getWindow,
+export function createProjectFiles({
   dialog,
   shell,
   store,
@@ -37,6 +35,8 @@ export function registerProjectFiles({
   onRecentProjectsChanged,
   openLibrary,
   exampleSources,
+  includeEntry = () => true,
+  regularEntriesOnly = false,
 }) {
   let root = store.get('projectFolder', documents);
   const pendingWrites = new Set();
@@ -123,7 +123,7 @@ export function registerProjectFiles({
   async function readFile(filename, maxBytes = MAX_PROJECT_FILE_BYTES) {
     const file = await fs.open(
       filename,
-      constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+      constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0),
     );
     try {
       const stat = await file.stat();
@@ -191,15 +191,7 @@ export function registerProjectFiles({
   const handleDesignExport = createDesignExportHandler({ dialog, store, openedRoots, ...projectSettings });
   const handleProjectLibraries = createProjectLibraryHandler({ dialog, store, openedRoots, within, ...projectSettings });
   const scanHierarchy = createHierarchyIndex({ readFile, ...projectSettings });
-  ipcMain.handle('project-files', async (event, request) => {
-    const window = getWindow();
-    if (
-      !window ||
-      event.sender !== window.webContents ||
-      event.senderFrame !== window.webContents.mainFrame
-    ) {
-      throw new Error('Projects are available only to the host main frame.');
-    }
+  async function handle(window, request, event) {
     if (['export-destination', 'save-design-export', 'bind-design-exports'].includes(request.operation))
       return handleDesignExport(window, request);
     if (['project-library-config', 'save-project-library-config', 'choose-project-libraries', 'read-project-library'].includes(request.operation))
@@ -557,6 +549,7 @@ export function registerProjectFiles({
     if (operation === 'list') {
       const parent = await resolve(folder, true);
       return (await fs.readdir(parent, { withFileTypes: true }))
+        .filter((item) => includeEntry(item.name) && (!regularEntriesOnly || item.isFile() || item.isDirectory()))
         .filter((item) =>
           request.tree
             ? !temporaryProjectFile.test(item.name)
@@ -704,13 +697,14 @@ export function registerProjectFiles({
         await fs.mkdir(target);
         try {
           for (const child of await fs.readdir(source)) {
-            if (child === '.git') continue;
+            if (child === '.git' || !includeEntry(child)) continue;
             await fs.cp(path.join(source, child), path.join(target, child), {
               recursive: true,
               force: false,
               errorOnExist: true,
               verbatimSymlinks: true,
-              filter: (entry) => path.basename(entry) !== '.git',
+              filter: async (entry) => path.basename(entry) !== '.git' && includeEntry(path.basename(entry)) &&
+                (!regularEntriesOnly || await fs.lstat(entry).then((item) => item.isFile() || item.isDirectory())),
             });
           }
         } catch (error) {
@@ -730,7 +724,7 @@ export function registerProjectFiles({
       const source = await resolve(id, false);
       const digest = createHash('sha256');
       for await (const part of createReadStream(source, {
-        flags: constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+        flags: constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0),
       }))
         digest.update(part);
       return digest.digest('hex');
@@ -780,12 +774,30 @@ export function registerProjectFiles({
       }
     }
     throw new Error('Unknown project operation.');
-  });
+  }
 
-  return async (filename) => {
+  async function selectDocument(filename) {
     const selected = await fs.realpath(filename);
     if (!(await fs.stat(selected)).isFile()) throw new Error('Select a project file.');
     selectedDocuments.add(selected);
     return selected;
-  };
+  }
+
+  return { handle, selectDocument };
+}
+
+export function registerProjectFiles({ ipcMain, getWindow, ...options }) {
+  const { handle, selectDocument } = createProjectFiles(options);
+  ipcMain.handle('project-files', async (event, request) => {
+    const window = getWindow();
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame
+    ) {
+      throw new Error('Projects are available only to the host main frame.');
+    }
+    return handle(window, request, event);
+  });
+  return selectDocument;
 }

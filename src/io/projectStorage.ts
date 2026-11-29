@@ -4,6 +4,7 @@ import type { NormalizedUserConfig } from './libraryConfig';
 import type { tclib } from '../model/tclib';
 import type { Coordinate } from '../model/dsnItem';
 export const projectFilesChanged = 'tinycad:project-files-changed';
+export const openProjectDrawing = 'tinycad:open-project-drawing';
 export const projectFolderOpened = 'tinycad:project-folder-opened';
 export const checkProjectOpen = 'tinycad:check-project-open';
 export const hierarchyDragType = 'application/x-tinycad-hierarchy';
@@ -22,6 +23,7 @@ export interface ProjectOpenLocation extends ProjectLocation {
 declare global {
   interface WindowEventMap {
     'tinycad:project-folder-opened': CustomEvent<ProjectOpenLocation>;
+    [openProjectDrawing]: CustomEvent<ProjectLocation & { folder: string }>;
     [hierarchyDropEvent]: CustomEvent<{ project: string; id: string; point: Coordinate }>;
     [hierarchySymbolEvent]: CustomEvent<{ command: string; symbolId: number }>;
   }
@@ -77,9 +79,10 @@ export type ProjectStorageRequest =
   | { operation: 'project-library-config'; project: string }
   | { operation: 'save-project-library-config'; project: string; config: NormalizedUserConfig; initialOnly?: boolean }
   | { operation: 'choose-project-libraries'; project: string; id?: string }
-  | { operation: 'read-project-library'; project: string; id: string }
+  | { operation: 'read-project-library'; project: string; id: string; name?: string }
   | { operation: 'scan-project-hierarchy'; project: string }
   | { operation: 'choose-project-folder' }
+  | { operation: 'open-project-folder'; id: string }
   | { operation: 'install-project-example'; groupId: string; exampleId: string }
   | { operation: 'recent-project-folder' }
   | { operation: 'open-recent-project-folder'; id: string }
@@ -124,6 +127,7 @@ export type ProjectStorageRequest =
       folder: string;
       name: string;
       directory: boolean;
+      version?: string;
     }
   | {
       operation: 'write';
@@ -158,6 +162,7 @@ export interface ProjectStorageResult {
   } | null;
   'activate-launch': ProjectLocation;
   'choose-project-folder': ProjectLocation | null;
+  'open-project-folder': ProjectLocation;
   'install-project-example': ProjectOpenLocation | null;
   'recent-project-folder': ProjectLocation | null;
   'open-recent-project-folder': ProjectLocation;
@@ -179,7 +184,7 @@ export interface ProjectStorageResult {
   fingerprint: string;
   'folder-identity': string;
   trash: boolean;
-  rename: ProjectLocation;
+  rename: ProjectLocation & { version?: string };
   move: ProjectLocation;
   write: ProjectFile;
 }

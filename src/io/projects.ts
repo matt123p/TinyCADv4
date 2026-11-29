@@ -1,3 +1,9 @@
+import { relativeWorkspacePath, workspaceParent } from './workspace/workspacePaths';
+import { userManager } from './files';
+import { serverStorage } from './workspace/serverStorage';
+import { browserProjectSelection, downloadWorkspaceFile } from './workspace/browserWorkspace';
+import type { GoogleUserManager } from './google/googleUserManager';
+import { openCurrentAppUrl } from '../util/navigation';
 import { blank } from './ioXml';
 import { decodeDrawing } from './dsnCodec';
 import { checkProjectOpen, hierarchySymbolEvent, projectFolderOpened } from './projectStorage';
@@ -16,10 +22,105 @@ import { DocItemTypes, type Coordinate, type DocItem, type dsnSymbol } from '../
 import type { Dispatch } from 'redux';
 import type { MenuEditor } from '../state/actions/menuActions';
 
-export function projectRequest<T extends ProjectStorageRequest>(request: T) {
-  return window.electronAPI.projectFiles(request) as Promise<
-    ProjectStorageResult[T['operation']]
-  >;
+export const browserProjectHost = process.env.TARGET_SYSTEM === 'workspace' || process.env.TARGET_SYSTEM === 'google';
+export const supportsProjects = process.env.TARGET_SYSTEM === 'electron' || browserProjectHost;
+
+async function browserProjectRequest(request: ProjectStorageRequest): Promise<unknown> {
+  const drive = process.env.TARGET_SYSTEM === 'google' ? (userManager as GoogleUserManager).workspace : undefined;
+  if (request.operation === 'watch-folders') return;
+  if (request.operation === 'edit-library') {
+    const parameters = new URLSearchParams({ library: request.id });
+    openCurrentAppUrl(parameters);
+    return;
+  }
+  if (request.operation === 'reveal') {
+    if (!request.directory) await downloadWorkspaceFile(request.id);
+    return;
+  }
+  if (request.operation === 'read-project-library') {
+    return userManager.loadLibrary(request.id, request.name ?? request.id.split('/').pop(), '');
+  }
+  const selectionRequired = ['choose', 'choose-project-folder', 'choose-hierarchical-drawing', 'choose-hierarchical-save', 'install-project-example'].includes(request.operation)
+    || (request.operation === 'choose-project-libraries' && !request.id);
+  let input = request as ProjectStorageRequest & { selection?: string; expectedVersion?: string };
+  if (selectionRequired) {
+    const choice = await browserProjectSelection(request);
+    if (!choice) return request.operation === 'choose-project-libraries' ? [] : null;
+    if (request.operation === 'choose') return choice;
+    if (drive && request.operation === 'install-project-example') {
+      const { exampleResources } = await import('./examples');
+      const example = await exampleResources.entry(request.groupId, request.exampleId);
+      if (!example.project) throw new Error('Unknown project example.');
+      const files = await Promise.all([example.path, ...example.project.files].map(async (path) =>
+        ({ name: path.split('/').pop(), data: await exampleResources.read(path) })));
+      const siblings = await projectRequest({ operation: 'list', folder: choice.id, tree: true });
+      const names = new Set(siblings.map(({ name }) => name));
+      let name = example.project.folder;
+      for (let n = 1; names.has(name); n++) name = example.project.folder + '.' + n;
+      const folder = await projectRequest({ operation: 'mkdir', folder: choice.id, name });
+      try {
+        for (const file of files) await projectRequest({ operation: 'write', folder: folder.id, ...file });
+        const opened = await projectRequest({ operation: 'open-project-folder', id: folder.id });
+        return { ...opened, initialDrawing: { id: folder.id + '/' + files[0].name, name: files[0].name } };
+      } catch (error) {
+        await projectRequest({ operation: 'trash', id: folder.id, directory: true }).catch(() => {});
+        throw error;
+      }
+    }
+    input = { ...request, selection: choice.id, expectedVersion: choice.version };
+  }
+  if (!drive && request.operation === 'read-hierarchical-drawing' && request.filename.startsWith('/')) {
+    input = { ...request, filename: relativeWorkspacePath(request.owner ? workspaceParent(request.owner) : request.project, request.filename) };
+  }
+  if (!drive && request.operation === 'rebase-hierarchical-links') {
+    input = { ...request, links: request.links.map(({ owner, filename }) => ({
+      owner, filename: filename.startsWith('/')
+        ? relativeWorkspacePath(owner ? workspaceParent(owner) : request.project, filename) : filename,
+    })) };
+  }
+  return drive ? drive.request(input) : serverStorage(input);
+}
+
+export function projectRequest<T extends ProjectStorageRequest>(request: T): Promise<ProjectStorageResult[T['operation']]> {
+  const response = browserProjectHost ? browserProjectRequest(request) : window.electronAPI.projectFiles(request);
+  return response as Promise<ProjectStorageResult[T['operation']]>;
+}
+
+const workspaceListeners = new Set<() => void>();
+let workspacePoll: ReturnType<typeof setInterval>;
+let workspaceRevision: string | undefined;
+let polling = false;
+
+async function pollWorkspace() {
+  if (polling || document.hidden) return;
+  polling = true;
+  try {
+    const revision = await serverStorage({ operation: 'workspace-revision' });
+    if (workspaceRevision && workspaceRevision !== revision)
+      workspaceListeners.forEach((listener) => listener());
+    workspaceRevision = revision;
+  } catch {
+    // The next poll retries transient connectivity failures.
+  } finally {
+    polling = false;
+  }
+}
+
+export function onProjectFoldersChanged(listener: () => void) {
+  if (process.env.TARGET_SYSTEM === 'electron') return window.electronAPI.onProjectFoldersChanged(listener);
+  if (process.env.TARGET_SYSTEM !== 'workspace') return () => {};
+  workspaceListeners.add(listener);
+  if (!workspacePoll) {
+    void pollWorkspace();
+    workspacePoll = setInterval(pollWorkspace, 3000);
+  }
+  return () => {
+    workspaceListeners.delete(listener);
+    if (!workspaceListeners.size) {
+      clearInterval(workspacePoll);
+      workspacePoll = undefined;
+    }
+  };
 }
 
 export function isProjectSchematicPath(project: string, filename: string) {

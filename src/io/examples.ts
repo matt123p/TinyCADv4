@@ -23,7 +23,7 @@ import {
 import { ioXML } from './ioXml';
 import { decodeDrawing } from './dsnCodec';
 import { XMLBuilder } from '../util/xmlbuilder';
-import { activateProjectFolder, assertProjectCanOpen, projectRequest } from './projects';
+import { activateProjectFolder, assertProjectCanOpen, projectRequest, supportsProjects } from './projects';
 
 interface ExampleSource {
   catalog(): Promise<unknown>;
@@ -164,7 +164,7 @@ export function parseExampleDrawing(text: string): dsnDrawing {
 
 export const exampleResources = new ExampleResources(
   source,
-  () => typeof window.electronAPI?.projectFiles === 'function',
+  () => supportsProjects || typeof window.electronAPI?.projectFiles === 'function',
 );
 
 export interface PreparedExample {

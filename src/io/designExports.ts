@@ -1,3 +1,4 @@
+import { saveWorkspaceFile } from './workspace/workspaceFiles';
 import { saveAs } from 'file-saver';
 import {
   designExportFormats,
@@ -38,10 +39,11 @@ export type DriveExportLocation = {
   id: string;
   name: string;
   folderId?: string;
+  version?: string;
 };
 
 const driveKey = (source: DesktopDesignExport, drawingId?: string) =>
-  'tinycad.drive-export.' +
+  (process.env.TARGET_SYSTEM === 'workspace' ? 'tinycad.workspace-export.' : 'tinycad.drive-export.') +
   JSON.stringify([
     source.account,
     drawingId ?? 'draft:' + source.draftId,
@@ -81,7 +83,7 @@ export function rememberDriveExport(
 export async function designExportDestination(source: DesktopDesignExport) {
   if (process.env.TARGET_SYSTEM === 'electron')
     return projectRequest({ operation: 'export-destination', ...source });
-  if (process.env.TARGET_SYSTEM === 'google')
+  if (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace')
     return driveExportLocation(source)?.name ?? null;
   return null;
 }
@@ -106,6 +108,23 @@ export async function saveDesignExport(
     return saved;
   }
   const { mime } = designExportFormats[source.format];
+  if (process.env.TARGET_SYSTEM === 'workspace') {
+    const remembered = driveExportLocation(source);
+    const direct = !chooseLocation && remembered;
+    try {
+      const result = await saveWorkspaceFile(new TextEncoder().encode(text), {
+        name: remembered?.name ?? designExportName(source.name, source.format),
+        id: direct ? remembered.id : null,
+        folderId: remembered?.folderId ?? source.folderId ?? source.project,
+        projectVersion: direct ? remembered.version : undefined,
+      }, mime);
+      rememberDriveExport(source, result);
+      return true;
+    } catch (error) {
+      if (!error) return false;
+      throw error;
+    }
+  }
   saveAs(
     new Blob([text], { type: mime + ';charset=utf-8' }),
     designExportName(source.name, source.format),
@@ -122,7 +141,7 @@ export async function bindDrawingExports(
     window.dispatchEvent(new Event(designExportChanged));
     if (source.project) window.dispatchEvent(new Event(projectFilesChanged));
   }
-  if (process.env.TARGET_SYSTEM === 'google') {
+  if (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace') {
     for (const format of Object.keys(
       designExportFormats,
     ) as DesignExportFormat[]) {
