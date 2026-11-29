@@ -782,7 +782,7 @@ export default function ProjectWorkspace({
       if (!location) return;
       event.preventDefault();
       if (!isInside(location.id, event.detail.id)) {
-        report(new Error('Choose a schematic inside the open project.'));
+        report(new Error(t('browserStorage.chooseSchematicInProject')));
         return;
       }
       void open({ ...event.detail, ancestors: [] }, 'keep').catch(report);
@@ -1200,7 +1200,7 @@ export default function ProjectWorkspace({
     projectSidebar: root && {
       visible: showSidebar,
       activityBar: (
-        <nav className="project-activity-bar" aria-label="Project views">
+        <nav className="project-activity-bar" aria-label={t('browserStorage.projectViews')}>
           <SidePanelToggle
             className="project-sidebar-toggle"
             expanded={showSidebar}
@@ -1210,8 +1210,8 @@ export default function ProjectWorkspace({
           <Button
             appearance="subtle"
             icon={<FolderRegular />}
-            aria-label="Files"
-            title="Files"
+            aria-label={t('browserStorage.files')}
+            title={t('browserStorage.files')}
             aria-controls={sidebarId}
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
@@ -1252,15 +1252,15 @@ export default function ProjectWorkspace({
           <Button
             appearance="subtle"
             icon={<FolderOpenRegular />}
-            aria-label="Open Project Folder…"
-            title="Open Project Folder…"
+            aria-label={t('browserStorage.openProjectFolder')}
+            title={t('browserStorage.openProjectFolder')}
             onClick={openFolder}
           />
           <Button
             appearance="subtle"
             icon={<DismissRegular />}
-            aria-label="Close project"
-            title="Close project"
+            aria-label={t('browserStorage.closeProject')}
+            title={t('browserStorage.closeProject')}
             onClick={leave}
           />
         </nav>
@@ -1268,7 +1268,7 @@ export default function ProjectWorkspace({
       content: (
         <aside
           className="project-workspace-sidebar side-panel-surface"
-          aria-label="Project sidebar"
+          aria-label={t('browserStorage.projectSidebar')}
           id={sidebarId}
           hidden={!showSidebar}
         >

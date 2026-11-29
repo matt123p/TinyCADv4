@@ -1,3 +1,4 @@
+import i18n from '../../i18n';
 import { rememberBrowserDrawing } from '../recentBrowserDrawings';
 import { DriveWorkspace } from './driveWorkspace';
 import { openWorkspaceFile, saveWorkspaceFile } from '../workspace/workspaceFiles';
@@ -29,7 +30,7 @@ const getGoogleClientId = () => {
 
   if (!envId) {
     throw new Error(
-      'Missing Google client ID. Set GOOGLE_CLIENT_ID_DEV/GOOGLE_CLIENT_ID_PROD in your secrets file.',
+      i18n.t('browserStorage.driveConfiguration'),
     );
   }
 
@@ -74,13 +75,16 @@ export class GoogleUserManager {
         callback: (response) => {
           const granted = new Set(response.scope?.split(' '));
           if (!response.access_token || this.driveScopes.some((scope) => !granted.has(scope))) {
-            reject(new Error(response.error_description ?? 'Allow TinyCAD to access Google Drive to continue.'));
+            const message = response.error && response.error !== 'access_denied'
+              ? i18n.t('browserStorage.signInUnavailable')
+              : i18n.t('browserStorage.allowDrive');
+            reject(new Error(message, { cause: response.error_description }));
             return;
           }
           resolve({ value: response.access_token, expires: Date.now() + (response.expires_in - 30) * 1000 });
         },
         error_callback: ({ type }) => reject(new Error(
-          type === 'popup_closed' ? 'Google sign-in was canceled.' : 'Google sign-in could not open.',
+          type === 'popup_closed' ? i18n.t('browserStorage.signInCanceled') : i18n.t('browserStorage.signInUnavailable'),
         )),
       });
       client.requestAccessToken({ prompt: this.user ? '' : 'select_account', login_hint: this.user?.email });
@@ -88,10 +92,10 @@ export class GoogleUserManager {
     const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${token.value}` },
     });
-    if (!response.ok) throw new Error('Unable to read the signed-in Google account.');
+    if (!response.ok) throw new Error(i18n.t('browserStorage.accountUnavailable'));
     const { sub, name, picture, email } = await response.json();
-    if (!sub) throw new Error('Google did not return an account ID.');
-    if (this.user && this.user.id !== sub) throw new Error('Reconnect with the same Google account to continue.');
+    if (!sub) throw new Error(i18n.t('browserStorage.accountUnavailable'));
+    if (this.user && this.user.id !== sub) throw new Error(i18n.t('browserStorage.sameAccount'));
     const firstSignIn = !this.user;
     this.user = { id: sub, name, imageUrl: picture, email };
     this.token = token;
@@ -145,7 +149,7 @@ export class GoogleUserManager {
   }
 
   private getToken() {
-    if (!this.authorized) throw new Error('Reconnect to Google Drive to continue.');
+    if (!this.authorized) throw new Error(i18n.t('browserStorage.reconnectDrive'));
     return this.token.value;
   }
 
@@ -219,7 +223,7 @@ export class GoogleUserManager {
       });
       if (page) params.set('pageToken', page);
       const response = await fetch('https://www.googleapis.com/drive/v3/files?' + params, { headers });
-      if (!response.ok) throw new Error(`Unable to list Drive folders (${response.status}).`);
+      if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
       const result: {
         files?: { id: string; name: string; capabilities?: { canAddChildren?: boolean } }[];
         nextPageToken?: string;
@@ -236,7 +240,7 @@ export class GoogleUserManager {
       id: destination.id,
       folderId: destination.folderId,
     }, mime);
-    if (typeof result.id !== 'string' || !result.id) throw new Error('Drive did not return a saved file ID.');
+    if (typeof result.id !== 'string' || !result.id) throw new Error(i18n.t('browserStorage.driveInvalidResponse'));
     return { id: result.id as string, name: result.name as string, folderId: destination.folderId };
   }
 
@@ -257,11 +261,11 @@ export class GoogleUserManager {
     return fetch(`https://www.googleapis.com/upload/drive/v3/files${suffix}?uploadType=resumable&fields=id,name,mimeType`, {
       method: file.id ? 'PATCH' : 'POST', headers, body: JSON.stringify(metadata),
     }).then(async response => {
-      if (!response.ok) throw new Error(`Unable to start Drive upload (${response.status}).`);
+      if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
       const location = response.headers.get('Location');
-      if (!location || !/^https:\/\/(?:www\.)?googleapis\.com\//.test(location)) throw new Error('Drive returned an invalid upload location.');
+      if (!location || !/^https:\/\/(?:www\.)?googleapis\.com\//.test(location)) throw new Error(i18n.t('browserStorage.driveInvalidResponse'));
       const uploaded = await fetch(location, {method:'PUT',headers:{Authorization:`Bearer ${this.getToken()}`,'Content-Type':mimeType},body:typeof xml === 'string' ? xml : new Blob([new Uint8Array(xml).buffer])});
-      if (!uploaded.ok) throw new Error(`Drive upload failed (${uploaded.status}).`);
+      if (!uploaded.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: uploaded.status }));
       const result = await uploaded.json();
       return {...result,name:result.name || file.name,mimeType:result.mimeType || mimeType};
     });
@@ -318,7 +322,7 @@ export class GoogleUserManager {
       .then((r) => r.json())
       .then((data) => {
         if (data.error) {
-          throw new Error(data.error.message || 'Drawing upload failed.');
+          throw new Error(i18n.t('browserStorage.driveUploadFailed'), { cause: data.error.message });
         }
 
         return data;

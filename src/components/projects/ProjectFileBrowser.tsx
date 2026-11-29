@@ -538,7 +538,7 @@ export default function ProjectFileBrowser({
             disabled={!!entry?.item.unsupported}
             onClick={() => reveal(entry)}
           >
-            {browserProjectHost ? 'Download' : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
+            {browserProjectHost ? t('browserStorage.download') : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
           </MenuItem>
         )}
         {entry && !entry.item.folder && isDrawingFile(entry.item.name) && insertHierarchy && (
@@ -608,9 +608,9 @@ export default function ProjectFileBrowser({
     for (const file of files) {
       try {
         if (!validProjectName(file.name))
-          throw new Error('Invalid project file name.');
+          throw new Error(t('browserStorage.invalidProjectFileName'));
         if (file.size > MAX_PROJECT_FILE_BYTES)
-          throw new Error('Exceeds the project file size limit.');
+          throw new Error(t('browserStorage.projectFileTooLarge'));
         await projectRequest({
           operation: 'write',
           folder,
@@ -641,7 +641,7 @@ export default function ProjectFileBrowser({
 
     if (external) {
       if (Array.from(items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-        report(new Error('Open the folder in your file manager and drop its files here.'));
+        report(new Error(t('browserStorage.dropFolderFiles')));
         return;
       }
       const droppedFiles = Array.from(files);
@@ -777,7 +777,7 @@ export default function ProjectFileBrowser({
   return (
     <section
       className="project-browser"
-      aria-label="Project Files"
+      aria-label={t('browserStorage.projectFiles')}
       onDragOver={dragOver}
       onDrop={drop}
       onDragLeave={(event) => {
@@ -880,7 +880,7 @@ export default function ProjectFileBrowser({
           <MenuTrigger disableButtonEnhancement>
             <div className="project-tree-background">
               {folders[root.id]?.length === 0 && (
-                <p className="project-tree-drop-hint">Drop files here to add them to the project.</p>
+                <p className="project-tree-drop-hint">{t('browserStorage.dropProjectFiles')}</p>
               )}
             </div>
           </MenuTrigger>

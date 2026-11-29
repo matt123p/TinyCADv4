@@ -51,18 +51,18 @@ export function WorkspaceFileItems({
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
-              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>Local File</MenuItem>
-              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'drive') as any)}>Google Drive</MenuItem>
+              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>{t('browserStorage.localFile')}</MenuItem>
+              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'drive') as any)}>{t('browserStorage.googleDrive')}</MenuItem>
             </MenuList>
           </MenuPopover>
         </Menu>
       ) : (
         <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
-          Open file…
+          {t('examples.openFile')}
         </MenuItem>
       )}
       <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
-        Open project…
+{t('browserStorage.openProjectMenu')}
       </MenuItem>
       <Menu>
         <MenuTrigger disableButtonEnhancement>
@@ -80,14 +80,14 @@ export function WorkspaceFileItems({
                 </MenuItem>
               ))
             ) : (
-              <MenuItem disabled>No recent projects</MenuItem>
+              <MenuItem disabled>{t('browserStorage.noRecentProjects')}</MenuItem>
             )}
           </MenuList>
         </MenuPopover>
       </Menu>
       {project && showNewDesign && (
         <MenuItem onClick={() => dispatch(fileNew() as any)}>
-          New design
+          {t('toolbar.newDesign')}
         </MenuItem>
       )}
     </>
@@ -96,6 +96,7 @@ export function WorkspaceFileItems({
 
 export function WorkspaceSettingsItems() {
   const store = useStore<docDrawing>();
+  const { t } = useTranslation();
   function setMode(mode: 'project' | 'single') {
     void setWorkspaceStartupMode(mode).catch((error) =>
       store.dispatch(
@@ -106,21 +107,22 @@ export function WorkspaceSettingsItems() {
   return (
     <>
       <MenuItem onClick={() => setMode('project')}>
-        At startup, reopen the recent project
+{t('browserStorage.reopenAtStartup')}
       </MenuItem>
       <MenuItem onClick={() => setMode('single')}>
-        At startup, open a blank design
+{t('browserStorage.blankAtStartup')}
       </MenuItem>
     </>
   );
 }
 
 export function WorkspaceDocumentMenus() {
+  const { t } = useTranslation();
   return (
     <>
       <Menu>
         <MenuTrigger disableButtonEnhancement>
-          <ToolbarButton icon={<DocumentRegular />} aria-label="File" />
+          <ToolbarButton icon={<DocumentRegular />} aria-label={t('toolbar.file')} />
         </MenuTrigger>
         <MenuPopover>
           <MenuList>
@@ -132,7 +134,7 @@ export function WorkspaceDocumentMenus() {
       {process.env.TARGET_SYSTEM === 'workspace' && (
         <Menu>
           <MenuTrigger disableButtonEnhancement>
-            <ToolbarButton icon={<SettingsRegular />} aria-label="Settings" />
+            <ToolbarButton icon={<SettingsRegular />} aria-label={t('toolbar.settings')} />
           </MenuTrigger>
           <MenuPopover>
             <MenuList>

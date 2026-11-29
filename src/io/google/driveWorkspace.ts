@@ -1,3 +1,4 @@
+import i18n from '../../i18n';
 import {
   drawingFileName,
   drawingMimeType,
@@ -64,8 +65,8 @@ export class DriveWorkspace {
     const response = await fetch(url, { ...options, headers });
     if (!response.ok) {
       if (response.status === 412)
-        throw new Error('The Drive file changed. Reopen it or save a copy.');
-      throw new Error(`Google Drive request failed (${response.status}).`);
+        throw new Error(i18n.t('browserStorage.fileChanged'));
+      throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
     }
     return response;
   }
@@ -75,7 +76,7 @@ export class DriveWorkspace {
       api + '/' + encodeURIComponent(id) + '?fields=' + fields,
     );
     const entry: DriveEntry = await response.json();
-    if (entry.trashed) throw new Error('The Drive file is in Trash.');
+    if (entry.trashed) throw new Error(i18n.t('browserStorage.fileInTrash'));
     return { entry, etag: response.headers.get('ETag') };
   }
 
@@ -102,13 +103,13 @@ export class DriveWorkspace {
     let entry = (await this.metadata('root')).entry;
     for (const part of id === '/' ? [] : id.slice(1).split('/')) {
       if (!validWorkspaceName(part) || entry.mimeType !== folderMime)
-        throw new Error('Invalid Drive workspace path.');
+        throw new Error(i18n.t('browserStorage.fileUnavailable'));
       const children = await this.children(entry.id, part);
       if (children.length !== 1)
         throw new Error(
           children.length
-            ? 'Rename duplicate items in Google Drive first.'
-            : 'Drive file or folder not found.',
+            ? i18n.t('browserStorage.renameDuplicates')
+            : i18n.t('browserStorage.fileUnavailable'),
         );
       entry = children[0];
     }
@@ -136,7 +137,7 @@ export class DriveWorkspace {
   private async listing(folder: string, tree = false): Promise<ProjectItem[]> {
     const parent = await this.item(folder);
     if (parent.mimeType !== folderMime)
-      throw new Error('Choose a Drive folder.');
+      throw new Error(i18n.t('browserStorage.chooseFolder'));
     const entries = await this.children(parent.id);
     const counts = new Map<string, number>();
     for (const { name } of entries)
@@ -163,16 +164,16 @@ export class DriveWorkspace {
       entry.mimeType.startsWith('application/vnd.google-apps.') ||
       Number(entry.size) > limit
     )
-      throw new Error('Choose a supported Drive file within the size limit.');
+      throw new Error(i18n.t('browserStorage.unsupportedFile'));
     const response = await this.fetch(
       api + '/' + encodeURIComponent(entry.id) + '?alt=media',
     );
     const data = new Uint8Array(await response.arrayBuffer());
     if (data.length > limit)
-      throw new Error('The Drive file exceeds the size limit.');
+      throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
     const current = (await this.metadata(entry.id)).entry;
     if (current.version !== entry.version)
-      throw new Error('The Drive file changed while it was being read.');
+      throw new Error(i18n.t('browserStorage.fileChanged'));
     return { data, version: this.version(entry) };
   }
 
@@ -182,14 +183,14 @@ export class DriveWorkspace {
 
   private async destination(folder: string, name: string, replacing?: string) {
     if (!validWorkspaceName(name))
-      throw new Error('Enter a valid Drive file or folder name.');
+      throw new Error(i18n.t('browserStorage.invalidProjectFileName'));
     const parent = await this.item(folder);
     if (parent.mimeType !== folderMime)
-      throw new Error('Choose a Drive folder.');
+      throw new Error(i18n.t('browserStorage.chooseFolder'));
     if (
       (await this.children(parent.id, name)).some(({ id }) => id !== replacing)
     )
-      throw new Error('A Drive file or folder already has that name.');
+      throw new Error(i18n.t('browserStorage.nameTaken'));
     return parent.id;
   }
 
@@ -215,13 +216,13 @@ export class DriveWorkspace {
   ) {
     const { id, folder, name, version, data } = request;
     if (!validWorkspaceName(name) || data.length > MAX_PROJECT_FILE_BYTES)
-      throw new Error('Invalid Drive upload.');
+      throw new Error(i18n.t('browserStorage.unsupportedFile'));
     const current = id ? await this.item(id) : undefined;
     if (current?.mimeType.startsWith('application/vnd.google-apps.'))
-      throw new Error('Choose a regular Drive file.');
+      throw new Error(i18n.t('browserStorage.unsupportedFile'));
     const before = current ? await this.metadata(current.id) : undefined;
     if (before && this.version(before.entry) !== version)
-      throw new Error('The Drive file changed. Reopen it or save a copy.');
+      throw new Error(i18n.t('browserStorage.fileChanged'));
     const parent = current ? undefined : await this.destination(folder, name);
     const mimeType =
       request.mediaType ||
@@ -287,10 +288,10 @@ export class DriveWorkspace {
 
   private async projectFolder(id: string) {
     if (!isWorkspaceProjectId(id))
-      throw new Error('Choose a folder directly inside the workspace.');
+      throw new Error(i18n.t('browserStorage.chooseTopLevelProject'));
     const entry = await this.item(id);
     if (entry.mimeType !== folderMime)
-      throw new Error('Choose a Drive folder.');
+      throw new Error(i18n.t('browserStorage.chooseFolder'));
     return entry;
   }
 
@@ -319,11 +320,11 @@ export class DriveWorkspace {
   private link(project: string, owner: string | undefined, filename: string) {
     const prefix = project.replace(/\/$/, '') + '/';
     if (owner && !owner.startsWith(prefix))
-      throw new Error('The owning schematic is outside the project.');
+      throw new Error(i18n.t('browserStorage.schematicOutsideProject'));
     const base = owner ? workspaceParent(owner) : project;
     const normalized = filename.replaceAll('\\', '/');
     if (!isDrawingFile(normalized))
-      throw new Error('Choose a TinyCAD schematic.');
+      throw new Error(i18n.t('browserStorage.chooseSchematic'));
     const parts = normalized.startsWith('/')
       ? []
       : base.split('/').filter(Boolean);
@@ -332,13 +333,13 @@ export class DriveWorkspace {
       if (part === '..') parts.pop();
       else {
         if (!validWorkspaceName(part))
-          throw new Error('Invalid linked schematic path.');
+          throw new Error(i18n.t('browserStorage.fileUnavailable'));
         parts.push(part);
       }
     }
     const id = '/' + parts.join('/');
     if (!id.startsWith(prefix))
-      throw new Error('The linked schematic is outside the project.');
+      throw new Error(i18n.t('browserStorage.schematicOutsideProject'));
     return {
       id,
       folder: workspaceParent(id),
@@ -419,7 +420,7 @@ export class DriveWorkspace {
       (item) => !item.folder && isProjectFile(item.name),
     );
     if (items.length > 1 || items[0]?.unsupported)
-      throw new Error('Keep one root settings file in the project folder.');
+      throw new Error(i18n.t('browserStorage.oneProjectSettingsFile'));
     const marker = items[0];
     const name = marker?.name ?? (nameOf(project) || 'Project') + '.tcproject';
     const entry = marker ? await this.item(marker.id) : undefined;
@@ -458,7 +459,7 @@ export class DriveWorkspace {
       !Array.isArray(saved.libraries) ||
       !Array.isArray(saved.libraryFolders)
     )
-      throw new Error('Unsupported library settings in the project file.');
+      throw new Error(i18n.t('browserStorage.invalidLibrarySettings'));
     return {
       saved: true,
       config: normalizeUserConfig({
@@ -529,7 +530,7 @@ export class DriveWorkspace {
         view.setUint16(i * 2, value.charCodeAt(i), encoding === 'utf-16le');
     }
     if (data.length > MAX_PROJECT_SETTINGS_BYTES)
-      throw new Error('The project settings file is too large.');
+      throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
     await this.write({
       operation: 'write',
       id: marker?.id,
@@ -562,7 +563,7 @@ export class DriveWorkspace {
 
   private async handle(request: SelectedRequest): Promise<any> {
     if ('project' in request && !isWorkspaceProjectId(request.project))
-      throw new Error('Projects are folders directly inside the workspace.');
+      throw new Error(i18n.t('browserStorage.chooseTopLevelProject'));
     switch (request.operation) {
       case 'root':
         return { id: '/', name: 'My Drive' };
@@ -590,9 +591,9 @@ export class DriveWorkspace {
       case 'delete-project-folder': {
         const project = await this.projectFolder(request.id);
         if (request.name !== project.name)
-          throw new Error('Type the project name exactly as shown.');
+          throw new Error(i18n.t('browserStorage.confirmExactName'));
         if (request.identity !== project.id)
-          throw new Error('The project folder changed. Select it again.');
+          throw new Error(i18n.t('browserStorage.folderChanged'));
         await this.edit(project.id, { trashed: true });
         this.updateRecents(this.recentIds().filter((id) => id !== request.id));
         return;
@@ -638,7 +639,7 @@ export class DriveWorkspace {
         const id = request.id ?? request.selection;
         const entry = await this.item(id);
         if (!/\.tclib$/i.test(entry.name))
-          throw new Error('Choose a TinyCAD library.');
+          throw new Error(i18n.t('browserStorage.chooseLibrary'));
         return [{ id, name: entry.name }];
       }
       case 'mkdir': {
@@ -670,7 +671,7 @@ export class DriveWorkspace {
       case 'move': {
         const item = await this.item(request.id);
         if (request.version && this.version(item) !== request.version)
-          throw new Error('The Drive file changed. Reopen it before renaming.');
+          throw new Error(i18n.t('browserStorage.fileChanged'));
         const parent = await this.destination(
           request.folder,
           request.name,
@@ -695,14 +696,14 @@ export class DriveWorkspace {
       }
       case 'trash': {
         if (request.id === '/')
-          throw new Error('Choose an item inside My Drive.');
+          throw new Error(i18n.t('browserStorage.chooseDriveItem'));
         const item = await this.item(request.id);
         if (
           item.mimeType === folderMime &&
           (await this.driveId('/')) === item.parents?.[0]
         )
           throw new Error(
-            'Delete workspace project folders from the Open Project dialog.',
+            i18n.t('browserStorage.trashProjectFromPicker'),
           );
         await this.edit(item.id, { trashed: true });
         return true;
@@ -712,7 +713,7 @@ export class DriveWorkspace {
           request.folder === request.id ||
           request.folder.startsWith(request.id + '/')
         )
-          throw new Error('A folder cannot be copied into itself.');
+          throw new Error(i18n.t('browserStorage.copyIntoItself'));
         const parent = await this.destination(request.folder, request.name);
         const item = await this.item(request.id);
         const target = {
@@ -750,7 +751,7 @@ export class DriveWorkspace {
         return target;
       }
       default:
-        throw new Error('This operation is unavailable in Google Drive.');
+        throw new Error(i18n.t('browserStorage.unsupportedDriveOperation'));
     }
   }
 }

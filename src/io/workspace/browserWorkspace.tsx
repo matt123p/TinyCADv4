@@ -1,3 +1,5 @@
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import { workspaceParent } from './workspacePaths';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -47,6 +49,7 @@ function WorkspacePicker({
   initial: ProjectLocation;
   finish(value?: Choice): void;
 }) {
+  const { t } = useTranslation();
   const start = options.start ?? initial.id;
   const boundary = options.boundary ?? initial.id;
   const [folder, setFolder] = useState(start);
@@ -78,7 +81,7 @@ function WorkspacePicker({
             );
         },
         (error) => {
-          if (current) setError(String(error));
+          if (current) setError(error instanceof Error ? error.message : String(error));
         },
       )
       .finally(() => {
@@ -109,12 +112,12 @@ function WorkspacePicker({
       !validWorkspaceName(filename) ||
       (options.accept && !options.accept(filename))
     ) {
-      setError('Enter a valid file name with the required extension.');
+      setError(t('browserStorage.invalidFileName'));
       return;
     }
     const existing = items.find((item) => item.name === filename);
     if (existing?.folder || existing?.unsupported) {
-      setError('Choose a different file name.');
+      setError(t('browserStorage.differentFileName'));
       return;
     }
     setBusy(true);
@@ -122,7 +125,7 @@ function WorkspacePicker({
       const version = existing
         ? await projectRequest({ operation: 'fingerprint', id: existing.id })
         : undefined;
-      if (existing && !window.confirm(`Replace "${filename}"?`)) return;
+      if (existing && !window.confirm(t('browserStorage.replaceFile', { name: filename }))) return;
       finish({
         id: folder.replace(/\/$/, '') + '/' + filename,
         folder,
@@ -131,7 +134,7 @@ function WorkspacePicker({
         version,
       });
     } catch (error) {
-      setError(String(error));
+      setError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -151,7 +154,7 @@ function WorkspacePicker({
       setFolder(created.id);
       refresh((value) => value + 1);
     } catch (error) {
-      setError(String(error));
+      setError(error instanceof Error ? error.message : String(error));
       setBusy(false);
     }
   }
@@ -167,19 +170,21 @@ function WorkspacePicker({
         <DialogBody>
           <DialogTitle>{options.title}</DialogTitle>
           <DialogContent style={{ display: 'grid', gap: 8 }}>
-            <div aria-label="Current folder">
-              {folder === initial.id ? initial.name : folder}
+            <div aria-label={t('browserStorage.currentFolder')}>
+              {folder === '/' ? (
+                process.env.TARGET_SYSTEM === 'web' ? t('browserStorage.myDrive') : t('browserStorage.workspace')
+              ) : folder === initial.id ? initial.name : folder}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button
                 disabled={folder === boundary}
                 onClick={() => setFolder(workspaceParent(folder))}
               >
-                Up
+{t('browserStorage.upFolder')}
               </Button>
               {options.mode !== 'open' && (
                 <Button disabled={busy} onClick={() => setCreating(!creating)}>
-                  New folder
+                  {t('library.newFolderDefault')}
                 </Button>
               )}
             </div>
@@ -190,7 +195,7 @@ function WorkspacePicker({
                   void makeFolder();
                 }}
               >
-                <Field label="Folder name">
+                <Field label={t('library.folderNamePrompt')}>
                   <Input
                     value={newFolder}
                     onChange={(_, data) => setNewFolder(data.value)}
@@ -200,12 +205,12 @@ function WorkspacePicker({
                   type="submit"
                   disabled={busy || !validWorkspaceName(newFolder.trim())}
                 >
-                  Create folder
+                  {t('library.createFolder')}
                 </Button>
               </form>
             )}
             <div
-              aria-label="Files and folders"
+              aria-label={t('browserStorage.filesAndFolders')}
               style={{
                 maxHeight: 250,
                 minHeight: 80,
@@ -213,7 +218,7 @@ function WorkspacePicker({
                 display: 'grid',
               }}
             >
-              {busy && <div role="status">Loading…</div>}
+              {busy && <div role="status">{t('browserStorage.loadingFiles')}</div>}
               {items
                 .filter(
                   (item) =>
@@ -246,7 +251,7 @@ function WorkspacePicker({
                 ))}
             </div>
             {options.mode === 'save' && (
-              <Field label="File name">
+              <Field label={t('browserStorage.fileName')}>
                 <Input
                   value={name}
                   onChange={(_, data) => {
@@ -270,12 +275,12 @@ function WorkspacePicker({
               onClick={submit}
             >
               {options.mode === 'save'
-                ? 'Save'
+                ? t('toolbar.save')
                 : options.mode === 'folder'
-                ? 'Choose folder'
-                : 'Open'}
+                ? t('browserStorage.chooseFolder')
+                : t('toolbar.open')}
             </Button>
-            <Button onClick={() => finish()}>Cancel</Button>
+            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>
@@ -310,18 +315,18 @@ export async function pickWorkspace(options: PickerOptions) {
 export async function browserProjectSelection(request: ProjectStorageRequest) {
   switch (request.operation) {
     case 'choose':
-      return pickWorkspace({ title: 'Choose folder', mode: 'folder' });
+      return pickWorkspace({ title: i18n.t('browserStorage.chooseFolder'), mode: 'folder' });
     case 'choose-project-libraries':
       if (!request.id)
         return pickWorkspace({
-          title: 'Add a project library',
+          title: i18n.t('library.addExistingLibrary'),
           accept: (name) => /\.tclib$/i.test(name),
           mode: 'open',
         });
       break;
     case 'choose-hierarchical-drawing':
       return pickWorkspace({
-        title: 'Choose a linked schematic',
+        title: i18n.t('browserStorage.chooseLinkedDrawing'),
         start: request.project,
         boundary: request.project,
         accept: isDrawingFile,
@@ -330,7 +335,7 @@ export async function browserProjectSelection(request: ProjectStorageRequest) {
     case 'choose-hierarchical-save': {
       const name = drawingFileName(request.name, request.compressed);
       return pickWorkspace({
-        title: 'Save linked schematic',
+        title: i18n.t('browserStorage.saveLinkedDrawing'),
         start: request.owner?.startsWith(
           request.project.replace(/\/$/, '') + '/',
         )

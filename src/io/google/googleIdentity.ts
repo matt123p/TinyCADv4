@@ -1,3 +1,4 @@
+import i18n from '../../i18n';
 type TokenResponse = {
   access_token?: string;
   expires_in: number;
@@ -26,7 +27,7 @@ export function loadGoogleIdentity() {
     const script = document.createElement('script');
     const fail = () => {
       script.remove();
-      reject(new Error('Google sign-in could not load. Try opening Drive again.'));
+      reject(new Error(i18n.t('browserStorage.signInUnavailable')));
     };
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;

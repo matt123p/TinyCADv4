@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { openWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
 import { assertProjectCanOpen, browserProjectHost, projectRequest, supportsProjects } from './projects';
@@ -207,7 +208,7 @@ async function openBrowserFile(
   const project = getState().schematicTabs?.projectRoot;
   location ??= file
     ? (typeof file.id === 'string' ? 'drive' : 'local')
-    : project ? 'drive' : await chooseBrowserFileLocation('Open File');
+    : project ? 'drive' : await chooseBrowserFileLocation('open');
   if (location === 'drive') {
     if (await connectGoogleDrive()) await openWorkspaceFile(dispatch, file, !!project, project);
   } else if (location === 'local') {
@@ -266,7 +267,7 @@ async function saveFileManager(file: CurrentFile, chooseLocation: boolean, proje
   if (process.env.TARGET_SYSTEM !== 'web') return userManager;
   const driveFile = !!project || typeof (file.id ?? file.folderId) === 'string';
   const location = chooseLocation && !project && supportsLocalFileAccess()
-    ? await chooseBrowserFileLocation('Save File')
+    ? await chooseBrowserFileLocation('save')
     : driveFile ? 'drive' : 'local';
   if (location === 'local') return userManager;
   if (location === 'drive') {
@@ -384,8 +385,8 @@ async function internalfileSave(
     dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
     rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
-      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch((error) =>
-        dispatch(actionSelectDialog('io_failure', { message: `The drawing was saved, but its export locations could not be remembered. ${String(error)}` })),
+      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
+        dispatch(actionSelectDialog('io_failure', { message: i18n.t('browserStorage.exportLocationNotSaved') })),
       );
     }
     if (meta.version)
@@ -520,7 +521,7 @@ async function exportDrawingData(
     save: async (enteredName: string, folderId?: string) => {
       const name = /\.[^/.]+$/.test(enteredName) ? enteredName : enteredName + extension;
       if (!name.toLowerCase().endsWith(extension) && !(source.format === 'VHDL' && /\.vhd$/i.test(name)))
-        throw new Error(`Choose a filename ending in ${extension}.`);
+        throw new Error(i18n.t('browserStorage.wrongExtension', { extension }));
       const id = remembered?.name === name && remembered.folderId === folderId ? remembered.id : undefined;
       const saved = await manager.saveExport(await contents(), { id, name, folderId }, mime);
       rememberDriveExport(source, saved);

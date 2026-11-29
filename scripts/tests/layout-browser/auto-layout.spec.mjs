@@ -296,7 +296,7 @@ test('the local file drop dialog uses the selected language', async ({ page }) =
   });
   await page.getByRole('button', { name: 'Fichier', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Ouvrir', exact: true }).hover();
-  await page.getByRole('menuitem', { name: 'Local File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Fichier local', exact: true }).click();
 
   const open = page.getByRole('dialog', { name: 'Ouvrir un fichier local' });
   const target = open.getByRole('group', { name: 'Déposer un fichier TinyCAD' });
@@ -311,4 +311,11 @@ test('the local file drop dialog uses the selected language', async ({ page }) =
   await expect(open.getByRole('alert')).toContainText('Choisissez un seul fichier TinyCAD');
   await open.getByRole('button', { name: 'Annuler' }).click();
   await expect(open).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Fichier', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Ouvrir un projet…', exact: true }).click();
+  const signIn = page.getByRole('dialog', { name: 'Se connecter à Google Drive' });
+  await expect(signIn.getByRole('button', { name: 'Se connecter avec Google' })).toBeVisible();
+  await signIn.getByRole('button', { name: 'Annuler' }).click();
+  await expect(signIn).toHaveCount(0);
 });

@@ -79,9 +79,10 @@ const operations = {
 };
 
 class RequestError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -402,7 +403,11 @@ export async function createWorkspaceServer({
     if (operation === 'write') request.data = bytes;
     if (operation === 'delete-project-folder') {
       if (request.name !== path.basename(request.id))
-        throw new RequestError(400, 'Type the project name exactly as shown.');
+        throw new RequestError(
+          400,
+          'Type the project name exactly as shown.',
+          'PROJECT_NAME_MISMATCH',
+        );
       const identity = await handle(
         {},
         { operation: 'folder-identity', id: request.id },
@@ -411,6 +416,7 @@ export async function createWorkspaceServer({
         throw new RequestError(
           409,
           'The project folder changed. Select it again.',
+          'PROJECT_FOLDER_CHANGED',
         );
       await trashItem(request.id);
       forgetProjectFolder(request.id);
@@ -478,6 +484,7 @@ export async function createWorkspaceServer({
       throw new RequestError(
         400,
         'Delete workspace project folders from the Open Project dialog.',
+        'DELETE_PROJECT_IN_PICKER',
       );
     if (
       operation === 'rename' &&
@@ -626,7 +633,12 @@ export async function createWorkspaceServer({
           ? 'The workspace operation failed.'
           : error.message.split(root).join('[workspace]');
       if (status === 500) console.error(error);
-      json(response, { message });
+      json(response, {
+        message,
+        code: error instanceof RequestError || error.code === 'EEXIST'
+          ? error.code
+          : undefined,
+      });
     }
   });
 }

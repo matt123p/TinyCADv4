@@ -535,7 +535,7 @@ function WelcomeHero({
           </Button>
           {supportsProjects && (
             <Button className={styles.heroButton} icon={<FolderOpenRegular />} onClick={onOpenProject}>
-              Open project…
+{t('browserStorage.openProjectMenu')}
             </Button>
           )}
           <Button
@@ -570,7 +570,7 @@ function WelcomeHero({
                       className={styles.recentButton}
                       icon={<FolderOpenRegular />}
                       title={id}
-                      aria-label={`Open project ${name}`}
+                      aria-label={t('browserStorage.openNamedProject', { name })}
                       onClick={() => onRecentProject(id)}
                     >
                       <span className={styles.recentName}>{name}</span>

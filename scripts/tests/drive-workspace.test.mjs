@@ -14,7 +14,16 @@ import {
   validWorkspaceName,
 } from '../../shared/projectFiles.js';
 
+const { default: english } = loadComponent('src/i18n/locales/en/common.ts', {});
+
 const { DriveWorkspace } = loadComponent('src/io/google/driveWorkspace.ts', {
+  '../../i18n': {
+    t: (key, values = {}) => {
+      const message = key.split('.').reduce((entry, part) => entry[part], english);
+      assert.equal(typeof message, 'string', key);
+      return message.replaceAll(/{{(\w+)}}/g, (_, name) => String(values[name]));
+    },
+  },
   '../../../shared/drawingFiles': {
     drawingFileName,
     drawingMimeType,

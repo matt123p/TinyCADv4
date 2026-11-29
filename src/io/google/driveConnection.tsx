@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useEffect, useState } from 'react';
 import {
   Button,
@@ -27,6 +28,7 @@ export function connectedDrive() {
 }
 
 function DriveSignIn({ finish }: { finish(manager?: GoogleUserManager): void }) {
+  const { t } = useTranslation();
   const [drive, setDrive] = useState<GoogleUserManager>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +41,7 @@ function DriveSignIn({ finish }: { finish(manager?: GoogleUserManager): void }) 
         if (active) setDrive(client);
       })
       .catch((error) => {
-        if (active) setError(String(error));
+        if (active) setError(error instanceof Error ? error.message : String(error));
       });
     return () => { active = false; };
   }, []);
@@ -48,13 +50,13 @@ function DriveSignIn({ finish }: { finish(manager?: GoogleUserManager): void }) 
     <Dialog open onOpenChange={(_, { open }) => { if (!open && !busy) finish(); }}>
       <DialogSurface>
         <DialogBody>
-          <DialogTitle>Connect to Google Drive</DialogTitle>
+          <DialogTitle>{t('browserStorage.connectDrive')}</DialogTitle>
           <DialogContent>
             {error && <p role="alert">{error}</p>}
-            {!drive && !error && <p role="status">Loading Google sign-in…</p>}
+            {!drive && !error && <p role="status">{t('browserStorage.loadingSignIn')}</p>}
           </DialogContent>
           <DialogActions>
-            <Button disabled={busy} onClick={() => finish()}>Cancel</Button>
+            <Button disabled={busy} onClick={() => finish()}>{t('common.cancel')}</Button>
             <Button
               appearance="primary"
               disabled={!drive || busy}
@@ -63,11 +65,11 @@ function DriveSignIn({ finish }: { finish(manager?: GoogleUserManager): void }) 
                 setError('');
                 void drive.signIn().then(() => finish(drive), (error) => {
                   setBusy(false);
-                  setError(String(error));
+                  setError(error instanceof Error ? error.message : String(error));
                 });
               }}
             >
-              Sign in with Google
+{t('browserStorage.signInGoogle')}
             </Button>
           </DialogActions>
         </DialogBody>

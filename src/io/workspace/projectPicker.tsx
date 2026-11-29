@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useEffect, useId, useState } from 'react';
 import {
   Button,
@@ -106,6 +107,7 @@ function ProjectPicker({
   finish(project?: ProjectLocation): void;
 }) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const formId = useId();
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -229,21 +231,20 @@ function ProjectPicker({
     >
       <DialogSurface className={styles.surface}>
         <DialogBody className={styles.body}>
-          <DialogTitle>Open Project</DialogTitle>
+          <DialogTitle>{t('browserStorage.openProject')}</DialogTitle>
           <DialogContent className={styles.content}>
             <p className={styles.intro}>
               {process.env.TARGET_SYSTEM === 'web'
-                ? 'Each project is a folder directly inside My Drive.'
-                : 'Each project is a folder directly inside your workspace.'}{' '}
-              Select a folder to open it, or create a new one to start a project.
+                ? t('browserStorage.driveProjectsIntro')
+                : t('browserStorage.workspaceProjectsIntro')}
             </p>
             <div className={styles.toolbar}>
               <h3 className={styles.heading}>
                 {mode === 'create'
-                  ? 'New project'
+                  ? t('browserStorage.newProject')
                   : mode === 'delete'
-                  ? 'Delete project'
-                  : 'Project folders'}
+                  ? t('browserStorage.deleteProject')
+                  : t('browserStorage.projectFolders')}
               </h3>
               {!mode && (
                 <Button
@@ -251,7 +252,7 @@ function ProjectPicker({
                   disabled={busy || loading}
                   onClick={() => chooseMode('create')}
                 >
-                  New project
+{t('browserStorage.newProject')}
                 </Button>
               )}
             </div>
@@ -268,15 +269,14 @@ function ProjectPicker({
                 >
                   {mode === 'delete' && project && (
                     <p className={styles.warning}>
-                      <strong>{project.name}</strong> and all files inside it
-                      will be moved to Trash.
+                      {t('browserStorage.trashProject', { name: project.name })}
                     </p>
                   )}
                   <Field
                     label={
                       mode === 'create'
-                        ? 'New project name'
-                        : 'Type the project name to confirm'
+                        ? t('browserStorage.newProjectName')
+                        : t('browserStorage.confirmProjectName')
                     }
                   >
                     <Input
@@ -298,12 +298,12 @@ function ProjectPicker({
                     <Spinner
                       className={styles.message}
                       size="small"
-                      label="Loading projects…"
+                      label={t('browserStorage.loadingProjects')}
                     />
                   ) : folders.length ? (
                     <ul
                       className={`project-files ${styles.list}`}
-                      aria-label="Project folders"
+                      aria-label={t('browserStorage.projectFolders')}
                     >
                       {folders.map((folder) => {
                         const { id, name } = folder;
@@ -334,8 +334,7 @@ function ProjectPicker({
                                 <FolderRegular aria-hidden />
                               )}
                               <span>
-                                {name}
-                                {current ? ' (open)' : ''}
+                                {current ? t('browserStorage.activeProject', { name }) : name}
                               </span>
                             </button>
                             <Button
@@ -343,11 +342,11 @@ function ProjectPicker({
                               appearance="subtle"
                               size="small"
                               icon={<DeleteRegular />}
-                              aria-label={`Delete project ${name}`}
+                              aria-label={t('browserStorage.deleteNamedProject', { name })}
                               title={
                                 current
-                                  ? 'Close this project before deleting it.'
-                                  : `Delete project ${name}`
+                                  ? t('browserStorage.closeBeforeDelete')
+                                  : t('browserStorage.deleteNamedProject', { name })
                               }
                               disabled={busy || current}
                               onClick={() => confirmDelete(folder)}
@@ -359,7 +358,7 @@ function ProjectPicker({
                   ) : (
                     !error && (
                       <p className={styles.message}>
-                        No projects yet. Choose New project to create a folder.
+{t('browserStorage.emptyProjects')}
                       </p>
                     )
                   )}
@@ -377,7 +376,7 @@ function ProjectPicker({
               disabled={busy}
               onClick={() => (mode ? chooseMode() : finish())}
             >
-              {mode ? 'Back' : 'Cancel'}
+              {mode ? t('browserStorage.back') : t('common.cancel')}
             </Button>
             {mode ? (
               <Button
@@ -391,7 +390,7 @@ function ProjectPicker({
                     : !project || name !== project.name)
                 }
               >
-                {mode === 'create' ? 'Create and open' : 'Move to Trash'}
+                {mode === 'create' ? t('browserStorage.createAndOpen') : t('browserStorage.moveToTrash')}
               </Button>
             ) : (
               <Button
@@ -402,7 +401,7 @@ function ProjectPicker({
                   void run(() => open(project.id));
                 }}
               >
-                Open project
+{t('browserStorage.openProject')}
               </Button>
             )}
           </DialogActions>

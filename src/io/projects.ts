@@ -33,7 +33,7 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
   if (web && !google) {
     if (background) return request.operation === 'recent-project-folders' ? [] : null;
     if (['choose', 'choose-project-folder', 'install-project-example'].includes(request.operation)) return null;
-    throw new Error('Google Drive is disconnected.');
+    throw new Error(i18n.t('browserStorage.reconnectDrive'));
   }
   const drive = google?.workspace;
   if (request.operation === 'edit-library') {
@@ -62,7 +62,7 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
     if (drive && request.operation === 'install-project-example') {
       const { exampleResources } = await import('./examples');
       const example = await exampleResources.entry(request.groupId, request.exampleId);
-      if (!example.project) throw new Error('Unknown project example.');
+      if (!example.project) throw new Error(i18n.t('browserStorage.unknownExample'));
       const files = await Promise.all([example.path, ...example.project.files].map(async (path) =>
         ({ name: path.split('/').pop(), data: await exampleResources.read(path) })));
       const siblings = await projectRequest({ operation: 'list', folder: choice.id, tree: true });

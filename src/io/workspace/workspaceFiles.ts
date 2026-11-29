@@ -1,3 +1,4 @@
+import i18n from '../../i18n';
 import { rememberBrowserDrawing } from '../recentBrowserDrawings';
 import { workspaceParent } from './workspacePaths';
 import { openCurrentAppUrl } from '../../util/navigation';
@@ -40,7 +41,7 @@ export async function openWorkspaceFile(
         }
       : await pickWorkspace({
           mode: 'open',
-          title: 'Open file',
+          title: i18n.t('browserStorage.openFile'),
           start: project,
           boundary: project,
           accept: (name) => isDrawingFile(name) || libraryName(name),
@@ -112,7 +113,7 @@ export async function saveWorkspaceFile(
     const extension = name.toLowerCase().match(/\.[^.]+$/)?.[0];
     const destination = await pickWorkspace({
       mode: 'save',
-      title: 'Save file',
+      title: i18n.t('browserStorage.saveFile'),
       start: folder,
       name,
       accept: extension

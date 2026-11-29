@@ -88,7 +88,7 @@ export default function NetlistDialog() {
               }}
             >
               {local
-                ? 'Download'
+                ? t('browserStorage.download')
                 : t('toolbar.saveAs')}
             </Button>
             <Button disabled={busy} onClick={close}>

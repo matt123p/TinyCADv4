@@ -316,12 +316,15 @@ test('project folders must be direct workspace children and are trashed only aft
     name: 'Alpha',
     identity,
   };
-  assert.equal((await call({ ...remove, name: 'alpha' })).status, 400);
-  assert.equal((await call({ ...remove, identity: 'wrong' })).status, 409);
-  assert.equal(
-    (await call({ operation: 'trash', id: '/Alpha', directory: true })).status,
-    400,
-  );
+  for (const [input, status, code] of [
+    [{ ...remove, name: 'alpha' }, 400, 'PROJECT_NAME_MISMATCH'],
+    [{ ...remove, identity: 'wrong' }, 409, 'PROJECT_FOLDER_CHANGED'],
+    [{ operation: 'trash', id: '/Alpha', directory: true }, 400, 'DELETE_PROJECT_IN_PICKER'],
+  ]) {
+    const response = await call(input);
+    assert.equal(response.status, status);
+    assert.equal(response.value.code, code);
+  }
   assert.equal((await call(remove)).status, 200);
   assert.deepEqual(
     (await call({ operation: 'recent-project-folders' })).value,

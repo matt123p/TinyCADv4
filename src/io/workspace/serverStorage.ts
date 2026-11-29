@@ -1,3 +1,5 @@
+import i18n from '../../i18n';
+
 const base64 = (value: unknown) =>
   btoa(
     Array.from(new TextEncoder().encode(JSON.stringify(value)), (byte) =>
@@ -31,8 +33,35 @@ export async function serverStorage(request: {
     );
     return { ...result, data: new Uint8Array(await response.arrayBuffer()) };
   }
-  const result = await response.json();
-  if (!response.ok)
-    throw new Error(result.message || 'The workspace operation failed.');
-  return result;
+  if (!response.ok) {
+    const details = await response.json().catch((): undefined => undefined);
+    let message: string;
+    switch (details?.code ?? response.status) {
+      case 'EEXIST':
+        message = i18n.t('browserStorage.nameTaken');
+        break;
+      case 'PROJECT_NAME_MISMATCH':
+        message = i18n.t('browserStorage.confirmExactName');
+        break;
+      case 'PROJECT_FOLDER_CHANGED':
+        message = i18n.t('browserStorage.folderChanged');
+        break;
+      case 'DELETE_PROJECT_IN_PICKER':
+        message = i18n.t('browserStorage.trashProjectFromPicker');
+        break;
+      case 404:
+        message = i18n.t('browserStorage.fileUnavailable');
+        break;
+      case 409:
+        message = i18n.t('browserStorage.workspaceConflict');
+        break;
+      case 413:
+        message = i18n.t('browserStorage.projectFileTooLarge');
+        break;
+      default:
+        message = i18n.t('browserStorage.workspaceRequestFailed', { status: response.status });
+    }
+    throw new Error(message, { cause: details?.message });
+  }
+  return response.json();
 }
