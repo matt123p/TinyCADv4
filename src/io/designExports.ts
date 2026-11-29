@@ -19,6 +19,11 @@ export type DesktopDesignExport = {
   format: DesignExportFormat;
 };
 
+export function isLocalDesignExport(state: docDrawing) {
+  return process.env.TARGET_SYSTEM === 'web' &&
+    !state.schematicTabs?.projectRoot && typeof (state.altStore.file.id ?? state.altStore.file.folderId) !== 'string';
+}
+
 export const designExportChanged = 'tinycad:design-export-changed';
 
 export function designExportSource(
@@ -83,7 +88,7 @@ export function rememberDriveExport(
 export async function designExportDestination(source: DesktopDesignExport) {
   if (process.env.TARGET_SYSTEM === 'electron')
     return projectRequest({ operation: 'export-destination', ...source });
-  if (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace')
+  if (process.env.TARGET_SYSTEM === 'web' || process.env.TARGET_SYSTEM === 'workspace')
     return driveExportLocation(source)?.name ?? null;
   return null;
 }
@@ -141,7 +146,7 @@ export async function bindDrawingExports(
     window.dispatchEvent(new Event(designExportChanged));
     if (source.project) window.dispatchEvent(new Event(projectFilesChanged));
   }
-  if (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace') {
+  if (process.env.TARGET_SYSTEM === 'web' || process.env.TARGET_SYSTEM === 'workspace') {
     for (const format of Object.keys(
       designExportFormats,
     ) as DesignExportFormat[]) {

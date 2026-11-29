@@ -6,7 +6,7 @@ Run TinyCAD in a browser with a persistent server filesystem, native Linux ngspi
 
 ## Application and workspace storage
 
-Serve the existing browser editor and a same-origin API from a Node.js process. Start from the `build:fs` browser target and add a self-hosted storage adapter to the [existing `UserManager` interface](../src/io/files.tsx). The existing browser file pickers operate on the client device. In the self-hosted target, the file tree, open and save dialogs, and Project Mode should use server-backed paths. Translate the [Project Mode storage contract](../src/io/projectStorage.ts) into HTTP operations and adapt desktop-only interactions to browser upload, download, and print flows.
+Serve the existing browser editor and a same-origin API from a Node.js process. Use the self-hosted storage adapter through the [existing `UserManager` interface](../src/io/files.tsx). The existing browser file pickers operate on the client device. In the self-hosted target, the file tree, open and save dialogs, and Project Mode should use server-backed paths. Translate the [Project Mode storage contract](../src/io/projectStorage.ts) into HTTP operations and adapt desktop-only interactions to browser upload, download, and print flows.
 
 Mount the workspace at `/workspace` and run TinyCAD as an unprivileged user with access to that mount. Store projects, `.dsn` and `.dzn` drawings, `.tcproject` settings, personal `.tclib` libraries, and workspace preferences there. Keep bundled assets in the versioned image. In the browser, users can open a project folder, browse it, open and save its files, and download copies. A project saved from one browser should be available from another browser connected to the same workspace.
 
@@ -62,7 +62,7 @@ Development files and preferences go into the Git-ignored `.workspace/` director
 
 ## Running the workspace in production
 
-Use Node.js 22 or newer and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:fs`. If they are missing, run `npm run engine:wasm` first.
+Use Node.js 22 or newer and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:web`. If they are missing, run `npm run engine:wasm` first.
 
 ```sh
 npm run build:workspace

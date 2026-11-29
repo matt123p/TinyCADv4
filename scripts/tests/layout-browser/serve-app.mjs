@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export async function serveLayoutApp(fixture = 'layout-browser', targetSystem = 'filesystem', nodeEnv = 'production', { testStartupWelcome = false } = {}) {
+export async function serveLayoutApp(fixture = 'layout-browser', targetSystem = 'web', nodeEnv = 'production', { testStartupWelcome = false } = {}) {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   await mkdir(path.join(root, '.tmp'), { recursive: true });
   const directory = await mkdtemp(path.join(root, '.tmp/layout-browser-'));

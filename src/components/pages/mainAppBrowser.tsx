@@ -2,7 +2,6 @@ import React, { FunctionComponent, useEffect } from 'react';
 import ContextmenuContainer from '../../state/containers/contextmenuContainer';
 import DialogueContainer from '../../state/containers/dialogueContainer';
 import LoginErrorContainer from '../../state/containers/loginErrorContainer';
-import GoogleLoginContainer from '../../state/containers/googleLoginContainer';
 import TopbarContainer from '../../state/containers/topbarContainer';
 import DesignAppContainer from '../../state/containers/designAppContainer';
 import { Dispatch } from 'redux';
@@ -24,18 +23,12 @@ export const MainAppBrowser: FunctionComponent<MainAppBrowserProps> = (
   props: MainAppBrowserProps,
 ) => {
   useEffect(() => {
-    if (props.loginState === 1 && ['filesystem', 'workspace'].includes(process.env.TARGET_SYSTEM))
-      props.dispatch(initialise() as any);
+    if (props.loginState === 1) props.dispatch(initialise() as any);
   }, [props.loginState, props.dispatch]);
 
   let content = null;
 
   switch (props.loginState) {
-    case 1: // Please log in
-      if (process.env.TARGET_SYSTEM === 'google') {
-        content = <GoogleLoginContainer />;
-      }
-      break;
     case 3: // User is logged in
       content = <DesignAppContainer />;
       break;

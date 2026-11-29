@@ -20,10 +20,8 @@
   },
   "type": "module",
   "scripts": {
-    "start:ga": "node scripts/renderer.mjs start ga",
-    "build:ga": "node scripts/renderer.mjs build ga",
-    "start:fs": "node scripts/renderer.mjs start fs",
-    "build:fs": "node scripts/renderer.mjs build fs",
+    "start:web": "node scripts/renderer.mjs start web",
+    "build:web": "node scripts/renderer.mjs build web",
     "start:workspace": "node scripts/renderer.mjs start workspace",
     "build:workspace": "node scripts/renderer.mjs build workspace",
     "workspace": "node --watch server/workspace.mjs --dev",

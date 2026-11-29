@@ -5,10 +5,11 @@
 ### Added
 
 - Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and add local files by dropping them into the project explorer. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
-- Use Project Mode in the Google Drive edition, including project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
+- Use **Open Project** to open Google Drive projects in the browser editor, with project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
+- In browsers without direct file access, open a local drawing or library by dropping it into the **Local File** dialog. **Save** downloads the edited file, and the local editor hides **Save As** in this mode.
 - Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
 - Select a wire to edit its connected net's type in the **Wire Properties** panel or open the **Netlist Types** editor to customise wire appearance.
-- Use **Save As** to choose where to save bills of materials, netlists and VHDL files on desktop and Google Drive. Desktop projects store each schematic's export destinations in the `.tcproject` file. The browser filesystem edition offers downloads.
+- Use **Save As** to choose where to save bills of materials, netlists and VHDL files on desktop and Google Drive. Desktop projects store each schematic's export destinations in the `.tcproject` file. For local browser drawings, these exports download directly.
 - View the Git branch graph, create or switch branches, and merge from the branch dialog. Fetch, Pull, Push and Sync are grouped in a menu next to the branch name.
 - The new welcome page shows the TinyCAD version and gives you quick access to new drawings, existing files and recent drawings. Use **Show welcome page on startup** to save your startup preference.
 - Open the first drawing, simulation and AI Assistant guides from the welcome page in your selected language. Ask for help on Discord or report an issue on GitHub from the welcome page or Help menu.
@@ -17,7 +18,8 @@
 
 ### Changed
 
-- Share the renderer build script across all four targets and keep Electron packaging settings in `electron-builder.json`. The npm script list groups each target’s start and build commands at the top. Use `start:workspace` and `workspace` for live development with files in `.workspace/`. Use `run:workspace` to serve the production build.
+- Open local files and Google Drive files in one browser editor. Choose **Local File** or **Google Drive** from **File → Open**. Google sign-in loads when you first use Drive. The self-hosted Workspace build remains separate.
+- Share the renderer build script across the web, Workspace, and Electron targets and keep Electron packaging settings in `electron-builder.json`. Use `start:web` and `build:web` for the merged browser editor. The npm script list groups each target’s start and build commands at the top. Use `start:workspace` and `workspace` for live development with files in `.workspace/`. Use `run:workspace` to serve the production build.
 - Save symbol attribute fonts through DSN font tables and preserve the reserved pin font on sheets that use it.
 - Switch between Files, Git and Libraries in the shared desktop project sidebar. File tabs start alongside the sidebar, with **Save All** at the far right and the close button inside the selected tab.
 - Use a consistent toolbar across editors, including the BOM viewer. Edit syntax-highlighted files directly, switch Markdown and CSV views using bottom tabs, and zoom centred images from a bottom control.

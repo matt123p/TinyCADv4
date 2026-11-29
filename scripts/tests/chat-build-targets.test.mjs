@@ -10,8 +10,8 @@ import parcelFS from '@parcel/fs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 for (const [target, entry] of [
-  ['filesystem', 'index-fs.html'],
-  ['google', 'index-ga.html'],
+  ['web', 'index-web.html'],
+  ['workspace', 'index-web.html'],
   ['electron', 'index-electron.html'],
 ]) {
   test(`${target} bundles ${target === 'electron' ? 'include' : 'exclude'} the chatbot and LLM tools`, async () => {
@@ -37,9 +37,18 @@ for (const [target, entry] of [
       const { bundleGraph } = await bundler.run();
       const assets = new Set();
       for (const bundle of bundleGraph.getBundles()) {
-        bundle.traverseAssets(asset => assets.add(path.relative(root, asset.filePath).replaceAll('\\', '/')));
+        const bundledAssets = new Set();
+        bundle.traverseAssets(asset => bundledAssets.add(path.relative(root, asset.filePath).replaceAll('\\', '/')));
+        if (bundledAssets.has('src/startup.tsx'))
+          assert.ok(!bundledAssets.has('src/io/google/googleUserManager.ts'), 'Drive sign-in must load on demand');
+        for (const asset of bundledAssets) assets.add(asset);
       }
       assert.ok(assets.has('src/components/pages/designApp.tsx'), 'Must inspect the real editor build');
+      assert.equal(
+        assets.has('src/io/google/googleUserManager.ts'),
+        target === 'web',
+        'Only the merged web build should contain Drive sign-in',
+      );
       assert.ok(assets.has('bundled-libraries/spice/openjellybean.json'));
       assert.ok(assets.has('bundled-libraries/spice/circsim.json'));
       assert.ok(assets.has('bundled-libraries/spice/basic.json'));

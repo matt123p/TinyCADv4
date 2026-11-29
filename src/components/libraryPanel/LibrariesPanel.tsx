@@ -1,13 +1,13 @@
 import { browserProjectHost } from '../../io/projects';
 import { pickWorkspace } from '../../io/workspace/browserWorkspace';
-import { userManager } from '../../io/files';
 import { tinycadUrl } from '../../io/apiServer';
 import { BundledLibraries } from './BundledLibraries';
 import { librarySymbolSelection } from '../../io/librarySymbols';
 import type { StandardLibraryNavigation } from '../../state/actions/libraryActions';
 import React, { Dispatch, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadLibraries, saveLibraryConfig } from '../../io/files';
+import { libraryConfigManager, loadLibraries, saveLibraryConfig } from '../../io/files';
+import { connectGoogleDrive } from '../../io/google/driveConnection';
 import { addProjectLibraries, refreshProjectLibraries } from '../../io/projectLibraries';
 import { tclib, tclibLibraryEntry, tclibSymbol } from '../../model/tclib';
 import SymbolView from './SymbolView';
@@ -713,9 +713,10 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
         return;
       }
       void (async () => {
+        if (process.env.TARGET_SYSTEM === 'web' && !await connectGoogleDrive()) return;
         const file = await pickWorkspace({ mode: 'open', title: t('library.addExistingLibrary'), accept: (name) => /\.tclib$/i.test(name) });
         if (!file) return;
-        await userManager.updateConfig((current) => current.libraries.some(({ id }) => id === file.id) ? current : {
+        await libraryConfigManager().updateConfig((current) => current.libraries.some(({ id }) => id === file.id) ? current : {
           ...current, libraries: [...current.libraries, { id: file.id, name: file.name, folderId }],
         });
         props.dispatch(loadLibraries);

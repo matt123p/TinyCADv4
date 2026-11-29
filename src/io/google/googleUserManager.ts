@@ -1,7 +1,6 @@
 import { rememberBrowserDrawing } from '../recentBrowserDrawings';
 import { DriveWorkspace } from './driveWorkspace';
 import { openWorkspaceFile, saveWorkspaceFile } from '../workspace/workspaceFiles';
-import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import { normalizeUserConfig } from '../libraryConfig';
 import { drawingFileName, isCompressedDrawing, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
@@ -12,17 +11,16 @@ import {
   actionEditLibrary,
   actionSetDocument,
   actionSetFileData,
-  userLoginLoginError,
-  userLoginOK,
 } from '../../state/dispatcher/AppDispatcher';
 import {
   CurrentFile,
   CurrentUser,
   UserConfig,
 } from '../../state/stores/altStoreReducer';
-import { logWebUser, UserManager } from '../files';
+import { logWebUser } from '../files';
+import { loadGoogleIdentity } from './googleIdentity';
 
-// The Browser API Key obtained from the Google API Console.
+// OAuth client ID for the browser deployment.
 const getGoogleClientId = () => {
   const envId =
     process.env.NODE_ENV === 'development'
@@ -38,109 +36,70 @@ const getGoogleClientId = () => {
   return envId;
 };
 
-export class GoogleUserManager implements UserManager {
-  readonly workspace = new DriveWorkspace(() => this.getToken(), () => this.getUser()?.id, () => this.loadConfig());
+export class GoogleUserManager {
+  private user?: CurrentUser;
+  private token?: { value: string; expires: number };
+  private identity?: Awaited<ReturnType<typeof loadGoogleIdentity>>;
+  private clientId?: string;
+  readonly workspace = new DriveWorkspace(() => this.getToken(), () => this.accountId, () => this.loadConfig());
 
-  // Scope to use to access user's Drive items.
-  public scope = [
+  private readonly driveScopes = [
     'https://www.googleapis.com/auth/drive.file',
     'https://www.googleapis.com/auth/drive.install',
     'https://www.googleapis.com/auth/drive.appdata',
   ];
 
-  public initialize(dispatch: Dispatch): Promise<void> {
-    return this.signin(dispatch).then(
-      () => {
-        return this.loadFileOrNew(dispatch).catch((error) => {
-          dispatch(actionSelectDialog('io_failure', { message: String(error) }));
-        });
-      },
-      () => {
-        dispatch(
-          userLoginLoginError(
-            'Cannot load Google API - Turn off any Ad Blockers',
-          ),
-        );
-      },
-    );
+  get account() {
+    return this.user;
   }
 
-  public login() {
-    return Promise.resolve();
+  get accountId() {
+    return this.user?.id;
   }
 
-  public fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string) {
-    void openWorkspaceFile(dispatch, file, true, project).catch((error) =>
-      dispatch(actionSelectDialog('io_failure', { message: String(error) })));
+  get authorized() {
+    return !!this.token && Date.now() < this.token.expires;
   }
 
-  // Sign in the user to Google and make sure they are correctly
-  // authorized.
-  private signin(dispatch: Dispatch) {
-    return new Promise<void>((resolve, reject) => {
-      if (!window.gapi?.load) {
-        // Failed to load Google API
-        reject();
-        return;
-      }
+  async prepareSignIn() {
+    this.clientId = getGoogleClientId();
+    this.identity = await loadGoogleIdentity();
+  }
 
-      window.gapi.load('auth2', () => {
-        gapi.auth2
-          .init({
-            client_id: getGoogleClientId(),
-            scope: this.scope.join(' '),
-          })
-          .then(() => {
-            const auth2 = gapi.auth2.getAuthInstance();
-            return auth2.signIn();
-          })
-          .then(
-            () => {
-              const user = this.getUser();
-              dispatch(userLoginOK(user));
-              logWebUser({
-                provider: 'google',
-                email: user.email,
-                displayName: user.name,
-              });
-              resolve();
-            },
-            (error: any) => {
-              const user = this.getUser();
-              if (user) {
-                dispatch(userLoginOK(user));
-                logWebUser({
-                  provider: 'google',
-                  email: user.email,
-                  displayName: user.name,
-                });
-                resolve();
-              } else {
-                reject();
-              }
-            },
-          );
+  async signIn() {
+    const token = await new Promise<{ value: string; expires: number }>((resolve, reject) => {
+      const client = this.identity.initTokenClient({
+        client_id: this.clientId,
+        scope: [...this.driveScopes, 'openid', 'email', 'profile'].join(' '),
+        callback: (response) => {
+          const granted = new Set(response.scope?.split(' '));
+          if (!response.access_token || this.driveScopes.some((scope) => !granted.has(scope))) {
+            reject(new Error(response.error_description ?? 'Allow TinyCAD to access Google Drive to continue.'));
+            return;
+          }
+          resolve({ value: response.access_token, expires: Date.now() + (response.expires_in - 30) * 1000 });
+        },
+        error_callback: ({ type }) => reject(new Error(
+          type === 'popup_closed' ? 'Google sign-in was canceled.' : 'Google sign-in could not open.',
+        )),
       });
+      client.requestAccessToken({ prompt: this.user ? '' : 'select_account', login_hint: this.user?.email });
     });
+    const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${token.value}` },
+    });
+    if (!response.ok) throw new Error('Unable to read the signed-in Google account.');
+    const { sub, name, picture, email } = await response.json();
+    if (!sub) throw new Error('Google did not return an account ID.');
+    if (this.user && this.user.id !== sub) throw new Error('Reconnect with the same Google account to continue.');
+    const firstSignIn = !this.user;
+    this.user = { id: sub, name, imageUrl: picture, email };
+    this.token = token;
+    if (firstSignIn) logWebUser({ provider: 'google', email, displayName: name });
   }
 
-  private getUser() {
-    const auth2 = gapi.auth2?.getAuthInstance();
-    const profile = auth2?.currentUser?.get().getBasicProfile();
-    if (profile) {
-      return {
-        id: profile.getId(),
-        name: profile.getName(),
-        imageUrl: profile.getImageUrl(),
-        email: profile.getEmail(),
-      } as CurrentUser;
-    }
-
-    return null;
-  }
-
-  // Load the file from Google
-  private async loadFileOrNew(dispatch: Dispatch) {
+  // Handle files launched from Google Drive or another TinyCAD tab.
+  async loadFileOrNew(dispatch: Dispatch) {
     // Is there a file URL?
     const urlParams = new URLSearchParams(window.location.search);
     const library = urlParams.get('library');
@@ -153,12 +112,6 @@ export class GoogleUserManager implements UserManager {
     const stateParam = urlParams.get('state');
     if (stateParam) {
       const state = JSON.parse(stateParam);
-
-      // Tidy up the URL
-      // window.history.replaceState(null, '', window.location.href.split('?')[0]);
-
-      // Determine the action
-      // console.log(state);
 
       switch (state.action) {
         case 'open': {
@@ -192,8 +145,8 @@ export class GoogleUserManager implements UserManager {
   }
 
   private getToken() {
-    return gapi.auth2.getAuthInstance().currentUser.get().getAuthResponse(true)
-      .access_token;
+    if (!this.authorized) throw new Error('Reconnect to Google Drive to continue.');
+    return this.token.value;
   }
 
   async loadFileMetadata(fileId: string) {

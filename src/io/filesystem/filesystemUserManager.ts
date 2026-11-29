@@ -1,46 +1,51 @@
 import { drawingFileName, isCompressedDrawing, isDrawingFile, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
 import { Dispatch } from 'redux';
+import { saveAs } from 'file-saver';
 import { ActionCreators } from 'redux-undo';
 import { tclib } from '../../model/tclib';
 import {
   actionEditLibrary,
-  actionMenuSetRecentFileList,
   actionSetDocument,
   actionSelectDialog,
   actionSetFileData,
-  browserError,
-  userLoginLoginError,
   userLoginOK,
 } from '../../state/dispatcher/AppDispatcher';
 import { CurrentFile, UserConfig } from '../../state/stores/altStoreReducer';
-import { XMLBuilder } from '../../util/xmlbuilder';
 import { UserManager, FileIdType } from '../files';
-import { ioXML } from '../ioXml';
-import update from 'immutability-helper';
 import { readRecentDrawings, updateRecentDrawings } from './recentDrawings';
+import { publishRecentBrowserDrawings } from '../recentBrowserDrawings';
+
+export function supportsLocalFileAccess() {
+  return typeof window.showOpenFilePicker === 'function' &&
+    typeof window.showSaveFilePicker === 'function';
+}
 
 export class FileSystemUserManager implements UserManager {
-  // Scope to use to access user's Drive items.
-  public scope: string[] = [];
   private dispatch: Dispatch;
 
-  private publishRecentDrawings(handles: FileSystemFileHandle[]) {
-    this.dispatch?.(actionMenuSetRecentFileList(handles.map((id) => ({ id, name: id.name }))));
-  }
-
   private rememberDrawing(handle: FileSystemFileHandle, remove = false) {
+    if (!handle) return;
     void updateRecentDrawings(handle, remove).then(
-      (handles) => this.publishRecentDrawings(handles),
+      (handles) => publishRecentBrowserDrawings(this.dispatch, handles),
       () => {},
     );
   }
 
-  private async openDrawing(handle: FileSystemFileHandle, file: File, dispatch: Dispatch) {
-    const drawing = await decodeDrawing(await file.arrayBuffer());
-    dispatch(actionSetDocument(drawing, file.name, handle, null));
-    dispatch(ActionCreators.clearHistory());
-    this.rememberDrawing(handle);
+  private async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean) {
+    const bytes = await file.arrayBuffer();
+    if (isDrawingFile(file.name)) {
+      const drawing = await decodeDrawing(bytes);
+      if (!beforeOpen()) return;
+      dispatch(actionSetDocument(drawing, file.name, handle, null));
+      dispatch(ActionCreators.clearHistory());
+      this.rememberDrawing(handle);
+    } else if (/\.tclib$/i.test(file.name)) {
+      const { loadTcLibrary } = await import('../tclib');
+      const library = await loadTcLibrary(handle, file.name, file.lastModified.toString(), bytes);
+      if (!beforeOpen()) return;
+      dispatch(actionEditLibrary(library, file.name, handle, null));
+    }
   }
 
   private loadFileOrNew(dispatch: Dispatch): void {
@@ -53,35 +58,10 @@ export class FileSystemUserManager implements UserManager {
       return;
     }
 
-    const stateParam = urlParams.get('state');
-    if (stateParam) {
-      try {
-        const state = JSON.parse(stateParam);
-
-        switch (state?.action) {
-          case 'newlib': {
-            const lib = this.newLibrary();
-            dispatch(actionEditLibrary(lib, lib.name, null, null));
-            return;
-          }
-          case 'create':
-            break;
-        }
-      } catch {
-        // Ignore malformed state and fall back to a new schematic.
-      }
-    }
-
     dispatch(actionSetFileData('tCad1.dsn', null, null, 0));
   }
 
   public initialize(dispatch: Dispatch): Promise<void> {
-    // Does this browser support the File System?
-    if (!window.showOpenFilePicker || !window.showSaveFilePicker) {
-      dispatch(browserError());
-      return;
-    }
-
     // Create a new file
     dispatch(
       userLoginOK({
@@ -93,7 +73,8 @@ export class FileSystemUserManager implements UserManager {
     );
     this.loadFileOrNew(dispatch);
     this.dispatch = dispatch;
-    void readRecentDrawings().then((handles) => this.publishRecentDrawings(handles));
+    if (supportsLocalFileAccess())
+      void readRecentDrawings().then((handles) => publishRecentBrowserDrawings(dispatch, handles));
     return Promise.resolve();
   }
 
@@ -101,73 +82,37 @@ export class FileSystemUserManager implements UserManager {
     return Promise.resolve();
   }
 
-  public fileOpen(dispatch: Dispatch, recent?: CurrentFile) {
-    if (recent?.id && typeof recent.id !== 'string') {
-      const handle = recent.id;
-      void handle.requestPermission({ mode: 'read' }).then(async (permission) => {
-        if (permission === 'granted') {
-          await this.openDrawing(handle, await handle.getFile(), dispatch);
-        }
-      }).catch((error) => {
-        if (error?.name === 'NotFoundError') this.rememberDrawing(handle, true);
-        if (error?.name !== 'AbortError') dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+  public async fileOpen(dispatch: Dispatch, recent?: CurrentFile, _project?: string, beforeOpen = () => true) {
+    const handle = recent?.id;
+    try {
+      if (!supportsLocalFileAccess()) {
+        const { pickDroppedLocalFile } = await import('./localFileDrop');
+        const file = await pickDroppedLocalFile();
+        if (file) await this.openLocalFile(file, null, dispatch, beforeOpen);
+        return;
+      }
+
+      if (handle && typeof handle !== 'string') {
+        if (await handle.requestPermission({ mode: 'read' }) === 'granted')
+          await this.openLocalFile(await handle.getFile(), handle, dispatch, beforeOpen);
+        return;
+      }
+
+      const [selected] = await window.showOpenFilePicker({
+        types: [
+          { description: 'TinyCAD drawings', accept: { 'application/octet-stream': ['.dsn', '.dzn'] } },
+          { description: 'TinyCAD libraries', accept: { 'application/binary': ['.tclib'] } },
+        ],
+        excludeAcceptAllOption: true,
       });
-      return;
+      if (selected) await this.openLocalFile(await selected.getFile(), selected, dispatch, beforeOpen);
+    } catch (error) {
+      if (error instanceof DOMException) {
+        if (error.name === 'AbortError') return;
+        if (error.name === 'NotFoundError' && handle && typeof handle !== 'string') this.rememberDrawing(handle, true);
+      }
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
     }
-    const pickerOpts: OpenFilePickerOptions = {
-      types: [
-        {
-          description: 'TinyCAD drawings',
-          accept: {
-            'application/octet-stream': ['.dsn', '.dzn'],
-          },
-        },
-        {
-          description: 'TinyCAD libraries',
-          accept: {
-            'application/binary': ['.tclib'],
-          },
-        },
-      ],
-      excludeAcceptAllOption: true,
-      multiple: false,
-    };
-    // open file picker
-    window
-      .showOpenFilePicker(pickerOpts)
-      .then((files: FileSystemFileHandle[]) => {
-        if (files.length > 0) {
-          return files[0].getFile().then((file: File) => {
-            if (isDrawingFile(file.name)) {
-              return this.openDrawing(files[0], file, dispatch);
-            } else if (file.name.toLowerCase().indexOf('.tclib') !== -1) {
-              this.loadLibrary(
-                files[0],
-                file.name,
-                file.lastModified.toString(),
-              ).then((lib) => {
-                this.updateConfig((config) => {
-                  if (!config.libraries.find((l) => l.id === lib.fileId)) {
-                    config = update(config, {
-                      libraries: {
-                        $push: [
-                          {
-                            id: lib.fileId,
-                            name: lib.name,
-                            folderId: null,
-                          },
-                        ],
-                      },
-                    });
-                  }
-                  return config;
-                });
-                dispatch(actionEditLibrary(lib, file.name, files[0], null));
-              });
-            }
-          });
-        }
-      }).catch(error => { if (error?.name !== 'AbortError') dispatch(actionSelectDialog('io_failure',{message:String(error)})); });
   }
 
   loadFileMetadata(fileId: FileIdType) {
@@ -177,6 +122,10 @@ export class FileSystemUserManager implements UserManager {
   async saveFile(xml: string | Uint8Array, file: CurrentFile): Promise<any> {
     const compressed = isCompressedDrawing(xml);
     const name = drawingFileName(file.name, compressed);
+    if (!supportsLocalFileAccess()) {
+      saveAs(new Blob([typeof xml === 'string' ? xml : new Uint8Array(xml).buffer], { type: drawingMimeType(xml) }), name);
+      return { name, id: null };
+    }
     let handle = file.id as FileSystemFileHandle;
     // A file handle cannot be renamed portably. On a format change save a new
     // sibling through the picker, keeping the original file until save succeeds.
@@ -194,6 +143,11 @@ export class FileSystemUserManager implements UserManager {
   }
 
   saveFileArrayBuffer(data: ArrayBuffer, file: CurrentFile): Promise<any> {
+    if (!supportsLocalFileAccess()) {
+      saveAs(new Blob([data], { type: 'application/octet-stream' }), file.name);
+      return Promise.resolve({ name: file.name, id: null });
+    }
+
     if (file.id) {
       const fsFile = file.id as FileSystemFileHandle;
       return fsFile

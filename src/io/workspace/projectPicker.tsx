@@ -232,8 +232,10 @@ function ProjectPicker({
           <DialogTitle>Open Project</DialogTitle>
           <DialogContent className={styles.content}>
             <p className={styles.intro}>
-              Each project is a folder directly inside your workspace. Select a
-              folder to open it, or create a new one to start a project.
+              {process.env.TARGET_SYSTEM === 'web'
+                ? 'Each project is a folder directly inside My Drive.'
+                : 'Each project is a folder directly inside your workspace.'}{' '}
+              Select a folder to open it, or create a new one to start a project.
             </p>
             <div className={styles.toolbar}>
               <h3 className={styles.heading}>

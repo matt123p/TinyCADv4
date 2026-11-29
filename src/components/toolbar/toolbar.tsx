@@ -1,8 +1,10 @@
 import { RecentDrawingMenu } from './recentDrawingMenu';
 import { WorkspaceDocumentMenus, WorkspaceFileItems, WorkspaceSettingsItems } from './workspaceMenus';
 import { browserProjectHost } from '../../io/projects';
+import { isLocalDesignExport } from '../../io/designExports';
 import React, { Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSelector } from 'react-redux';
 import {
   actionCommand,
   actionBomClose,
@@ -82,6 +84,7 @@ import {
   importSymbolsFromFile,
   importImageFromFile,
   handleMenuCommand,
+  usesLocalDownloads,
 } from '../../io/files';
 import { CurrentFile, ToolbarDefaults } from '../../state/stores/altStoreReducer';
 import { tclib, tclibLibraryEntry } from '../../model/tclib';
@@ -570,6 +573,7 @@ function BomExportButtons({ dispatch }: { dispatch: Dispatch<any> }) {
   const { t } = useTranslation();
   const [busy, setBusy] = React.useState(false);
   const destination = useDesignExportDestination('bom');
+  const localDesignExport = useSelector(isLocalDesignExport);
   async function save(chooseLocation: boolean) {
     if (busy) return;
     setBusy(true);
@@ -579,7 +583,7 @@ function BomExportButtons({ dispatch }: { dispatch: Dispatch<any> }) {
       setBusy(false);
     }
   }
-  if (process.env.TARGET_SYSTEM === 'filesystem') {
+  if (localDesignExport) {
     return (
       <ToolbarButton
         aria-label={t('toolbar.downloadBomAria')}
@@ -615,6 +619,7 @@ function BomExportButtons({ dispatch }: { dispatch: Dispatch<any> }) {
 
 export const Toolbar: React.FC<ToolbarProps> = (props) => {
   const styles = useStyles();
+  const localDownloads = useSelector(usesLocalDownloads);
   const { t } = useTranslation();
   const sharedActions = {
     chatOpen: props.chatOpen,
@@ -661,17 +666,16 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
     return (
       <EditorToolbarFrame {...sharedActions}>
           {browserProjectHost && <WorkspaceDocumentMenus />}
-          {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
-             <ToolbarButton
-                aria-label={t('toolbar.open')}
-                title={t('toolbar.openLibrary')}
-                icon={<FolderOpenRegular />}
-                onClick={() => props.dispatch(fileOpen())}
-             >
-               {t('toolbar.open')}
-             </ToolbarButton>
+          {process.env.TARGET_SYSTEM === 'workspace' && (
+            <ToolbarButton
+              aria-label={t('toolbar.open')}
+              title={t('toolbar.openLibrary')}
+              icon={<FolderOpenRegular />}
+              onClick={() => props.dispatch(fileOpen())}
+            >
+              {t('toolbar.open')}
+            </ToolbarButton>
           )}
-
           <ToolbarButton
             aria-label={t('toolbar.save')}
             title={t('toolbar.saveLibrary')}
@@ -682,7 +686,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             {t('toolbar.save')}
           </ToolbarButton>
 
-           {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
+           {browserProjectHost && !localDownloads && (
              <ToolbarButton
                 aria-label={t('toolbar.saveAs')}
                 title={t('toolbar.saveLibraryAs')}
@@ -771,17 +775,14 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           <MenuPopover>
             <MenuList>
               {browserProjectHost && <WorkspaceFileItems />}
-              { process.env.TARGET_SYSTEM === 'filesystem' && (
-                  <MenuItem icon={<FolderOpenRegular />} onClick={() => props.dispatch(fileOpen())}>
-                    {t('toolbar.open')}
-                  </MenuItem>
-              )}
               <RecentDrawingMenu />
               <MenuDivider />
-              <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
-                onClick={() => props.dispatch(props.editLibrary ? librarySaveAs : fileSaveAs)}>
-                {t('toolbar.saveAs')}…
-              </MenuItem>
+              {!localDownloads && (
+                <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
+                  onClick={() => props.dispatch(props.editLibrary ? librarySaveAs : fileSaveAs)}>
+                  {t('toolbar.saveAs')}…
+                </MenuItem>
+              )}
               {!props.editLibrary && (
                 <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
                   onClick={() => props.dispatch(fileSaveWithoutResults)}>
@@ -886,7 +887,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
         >
         </ToolbarButton>
 
-         {(process.env.TARGET_SYSTEM === 'filesystem' || browserProjectHost) && (
+         {browserProjectHost && !localDownloads && (
              <ToolbarButton
                aria-label={t('toolbar.saveAs')}
                title={t('toolbar.saveAs')}
@@ -1207,7 +1208,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem icon={<ColorRegular />} onClick={() => props.dispatch(actionSelectDialog('colours', null))}>
                     {t('toolbar.colours')}
                   </MenuItem>
-                  {browserProjectHost && (
+                  {process.env.TARGET_SYSTEM === 'workspace' && (
                     <>
                       <MenuDivider />
                       <WorkspaceSettingsItems />

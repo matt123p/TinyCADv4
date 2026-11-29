@@ -13,7 +13,7 @@ const { version } = JSON.parse(
 const welcomeTitle = `TinyCAD v${version}`;
 test.beforeAll(async () => {
   test.setTimeout(120000);
-  app = await serveLayoutApp('layout-browser', 'filesystem', 'development', {
+  app = await serveLayoutApp('layout-browser', 'web', 'development', {
     testStartupWelcome: true,
   });
 });
@@ -279,6 +279,7 @@ test('example controls live in the browser title bar and explanation survives hi
   await unsaved
     .getByRole('button', { name: 'Continue Without Saving' })
     .click();
+  await page.getByRole('dialog', { name: 'Open File' }).getByRole('button', { name: 'Local File' }).click();
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => window.filePickerOpened)).toBe(true);
   await open.click();
@@ -304,6 +305,7 @@ test('example controls live in the browser title bar and explanation survives hi
   });
   await open.click();
   await browse.getByRole('button', { name: 'Open file…', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open File' }).getByRole('button', { name: 'Local File' }).click();
   const fileTitle = page
     .locator('.top-bar-left')
     .getByText('Recent drawing.dsn', { exact: true });

@@ -10,12 +10,11 @@ const parcelManifest = require.resolve('parcel/package.json');
 const parcel = path.join(path.dirname(parcelManifest), require(parcelManifest).bin);
 
 const targets = {
-  ga: { system: 'google', entry: 'index-ga' },
-  fs: { system: 'filesystem', entry: 'index-fs' },
+  web: { system: 'web', entry: 'index-web' },
   electron: { system: 'electron', entry: 'index-electron' },
   workspace: {
     system: 'workspace',
-    entry: 'index-fs',
+    entry: 'index-web',
     directory: 'build/workspace-web',
     devDirectory: 'build/workspace-dev',
   },
@@ -27,7 +26,7 @@ if (
   !Object.hasOwn(targets, target) ||
   (mode === 'build' && extraArgs.length)
 ) {
-  throw new Error('Usage: node scripts/renderer.mjs <start|build> <ga|fs|electron|workspace>');
+  throw new Error('Usage: node scripts/renderer.mjs <start|build> <web|electron|workspace>');
 }
 
 const { system, entry, directory: output, devDirectory } = targets[target];

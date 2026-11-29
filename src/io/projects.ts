@@ -2,7 +2,7 @@ import { relativeWorkspacePath, workspaceParent } from './workspace/workspacePat
 import { userManager } from './files';
 import { serverStorage } from './workspace/serverStorage';
 import { browserProjectSelection, downloadWorkspaceFile } from './workspace/browserWorkspace';
-import type { GoogleUserManager } from './google/googleUserManager';
+import { connectGoogleDrive, connectedDrive } from './google/driveConnection';
 import { openCurrentAppUrl } from '../util/navigation';
 import { blank } from './ioXml';
 import { decodeDrawing } from './dsnCodec';
@@ -22,12 +22,20 @@ import { DocItemTypes, type Coordinate, type DocItem, type dsnSymbol } from '../
 import type { Dispatch } from 'redux';
 import type { MenuEditor } from '../state/actions/menuActions';
 
-export const browserProjectHost = process.env.TARGET_SYSTEM === 'workspace' || process.env.TARGET_SYSTEM === 'google';
+export const browserProjectHost = process.env.TARGET_SYSTEM === 'workspace' || process.env.TARGET_SYSTEM === 'web';
 export const supportsProjects = process.env.TARGET_SYSTEM === 'electron' || browserProjectHost;
 
 async function browserProjectRequest(request: ProjectStorageRequest): Promise<unknown> {
-  const drive = process.env.TARGET_SYSTEM === 'google' ? (userManager as GoogleUserManager).workspace : undefined;
   if (request.operation === 'watch-folders') return;
+  const web = process.env.TARGET_SYSTEM === 'web';
+  const background = request.operation === 'recent-project-folder' || request.operation === 'recent-project-folders';
+  const google = web ? connectedDrive() ?? (background ? undefined : await connectGoogleDrive()) : undefined;
+  if (web && !google) {
+    if (background) return request.operation === 'recent-project-folders' ? [] : null;
+    if (['choose', 'choose-project-folder', 'install-project-example'].includes(request.operation)) return null;
+    throw new Error('Google Drive is disconnected.');
+  }
+  const drive = google?.workspace;
   if (request.operation === 'edit-library') {
     const parameters = new URLSearchParams({ library: request.id });
     openCurrentAppUrl(parameters);
@@ -38,7 +46,7 @@ async function browserProjectRequest(request: ProjectStorageRequest): Promise<un
     return;
   }
   if (request.operation === 'read-project-library') {
-    return userManager.loadLibrary(request.id, request.name ?? request.id.split('/').pop(), '');
+    return (google ?? userManager).loadLibrary(request.id, request.name ?? request.id.split('/').pop(), '');
   }
   if (request.operation === 'choose-project-folder') {
     const { pickWorkspaceProject } = await import('./workspace/projectPicker');
@@ -202,6 +210,10 @@ export function activateProjectFolder(root: ProjectOpenLocation) {
 
 export async function openProjectFolder(getState: () => docDrawing, recentId?: string) {
   assertProjectCanOpen(getState());
+  if (process.env.TARGET_SYSTEM === 'web') {
+    if (!await connectGoogleDrive()) return false;
+    assertProjectCanOpen(getState());
+  }
   const root = recentId
     ? await projectRequest({ operation: 'open-recent-project-folder', id: recentId })
     : browserProjectHost

@@ -44,12 +44,23 @@ export function WorkspaceFileItems({
 
   return (
     <>
-      <MenuItem
-        icon={<FolderOpenRegular />}
-        onClick={() => dispatch(fileOpen() as any)}
-      >
-        Open file…
-      </MenuItem>
+      {process.env.TARGET_SYSTEM === 'web' ? (
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <MenuItem icon={<FolderOpenRegular />}>{t('toolbar.open')}</MenuItem>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>Local File</MenuItem>
+              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'drive') as any)}>Google Drive</MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      ) : (
+        <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
+          Open file…
+        </MenuItem>
+      )}
       <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
         Open project…
       </MenuItem>
@@ -118,16 +129,18 @@ export function WorkspaceDocumentMenus() {
           </MenuList>
         </MenuPopover>
       </Menu>
-      <Menu>
-        <MenuTrigger disableButtonEnhancement>
-          <ToolbarButton icon={<SettingsRegular />} aria-label="Settings" />
-        </MenuTrigger>
-        <MenuPopover>
-          <MenuList>
-            <WorkspaceSettingsItems />
-          </MenuList>
-        </MenuPopover>
-      </Menu>
+      {process.env.TARGET_SYSTEM === 'workspace' && (
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <ToolbarButton icon={<SettingsRegular />} aria-label="Settings" />
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <WorkspaceSettingsItems />
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      )}
     </>
   );
 }

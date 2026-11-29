@@ -1,14 +1,15 @@
 import type { Dispatch } from 'redux';
 import { actionMenuSetRecentFileList } from '../state/dispatcher/AppDispatcher';
 import type { CurrentFile } from '../state/stores/altStoreReducer';
-import type { docDrawing } from '../state/undo/undo';
+import { driveAccountId } from './google/driveConnection';
 
-function key(state: docDrawing) {
-  return (
-    'tinycad.recentDrawings.' +
-    JSON.stringify([process.env.TARGET_SYSTEM, state.altStore.user?.id])
-  );
+function key() {
+  if (process.env.TARGET_SYSTEM === 'workspace') return 'tinycad.recentDrawings.["workspace","workspace"]';
+  const account = driveAccountId();
+  return account && 'tinycad.recentDrawings.' + JSON.stringify(['google', account]);
 }
+
+let localDrawings: CurrentFile[] = [];
 
 function read(storageKey: string): CurrentFile[] {
   try {
@@ -26,15 +27,18 @@ function read(storageKey: string): CurrentFile[] {
 
 export function publishRecentBrowserDrawings(
   dispatch: Dispatch,
-  getState: () => docDrawing,
+  handles?: FileSystemFileHandle[],
 ) {
-  dispatch(actionMenuSetRecentFileList(read(key(getState()))));
+  if (handles) localDrawings = handles.map((id) => ({ id, name: id.name }));
+  const storageKey = key();
+  dispatch(actionMenuSetRecentFileList([...localDrawings, ...(storageKey ? read(storageKey) : [])]));
 }
 
 export function rememberBrowserDrawing(file: CurrentFile, remove = false) {
-  return (dispatch: Dispatch, getState: () => docDrawing) => {
+  return (dispatch: Dispatch) => {
     if (typeof file.id !== 'string') return;
-    const storageKey = key(getState());
+    const storageKey = key();
+    if (!storageKey) return;
     const files = read(storageKey).filter(({ id }) => id !== file.id);
     if (!remove)
       files.unshift({ name: file.name, id: file.id, folderId: file.folderId });
@@ -44,6 +48,6 @@ export function rememberBrowserDrawing(file: CurrentFile, remove = false) {
     } catch {
       /* Keep the current list available when storage is disabled. */
     }
-    dispatch(actionMenuSetRecentFileList(recent));
+    dispatch(actionMenuSetRecentFileList([...localDrawings, ...recent]));
   };
 }

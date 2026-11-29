@@ -3,7 +3,6 @@ import { serverStorage } from './workspace/serverStorage';
 export type StartupMode = 'single' | 'project';
 
 const startupKey = 'tinycad.startupMode';
-const startupPreference = 'tinycad.startupModePreference';
 let serverPreference: StartupMode | undefined;
 
 export const confirmProjectClose = 'tinycad:confirm-project-close';
@@ -15,8 +14,7 @@ export const newProjectDesign = 'tinycad:new-project-design';
 
 export function startupMode(): StartupMode {
   try {
-    const preferred = serverPreference ?? (process.env.TARGET_SYSTEM === 'google' ? localStorage.getItem(startupPreference) : null);
-    return (preferred ?? localStorage.getItem(startupKey)) === 'project'
+    return (serverPreference ?? localStorage.getItem(startupKey)) === 'project'
       ? 'project'
       : 'single';
   } catch {
@@ -42,7 +40,5 @@ export async function setWorkspaceStartupMode(mode: StartupMode) {
     const request = { operation: 'save-startup-mode', mode };
     await serverStorage(request);
     serverPreference = mode;
-  } else {
-    localStorage.setItem(startupPreference, mode);
   }
 }

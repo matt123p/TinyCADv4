@@ -399,7 +399,7 @@ export default function ProjectWorkspace({
     setShowSidebar(true);
     setGitCount(0);
     setGitSnapshot(undefined);
-    saveStartupMode('project');
+    if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('project');
     try {
       await startProjectLibraries(next.id, dispatch, store.getState).catch(report);
       if (next.initialDrawing) {
@@ -494,7 +494,7 @@ export default function ProjectWorkspace({
     setPinned([]);
     markPreview();
     setError('');
-    saveStartupMode('single');
+    if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('single');
   }
 
   function closeSchematics(keys: ReadonlySet<string>) {
@@ -761,6 +761,7 @@ export default function ProjectWorkspace({
       return;
     }
     if (
+      process.env.TARGET_SYSTEM === 'web' ||
       startupMode() !== 'project' ||
       ['project', 'file', 'library', 'action', 'state'].some((name) => params.has(name))
     )

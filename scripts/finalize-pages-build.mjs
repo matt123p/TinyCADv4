@@ -4,7 +4,7 @@ import path from 'node:path';
 const entryStem = process.argv[2];
 
 if (!entryStem) {
-  throw new Error('Expected the Parcel entry stem, for example: index-fs or index-ga.');
+  throw new Error('Expected the Parcel entry stem, for example: index-web.');
 }
 
 const distDir = path.resolve(process.argv[3] ?? 'dist');

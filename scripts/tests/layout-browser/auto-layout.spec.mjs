@@ -47,9 +47,13 @@ test.afterEach(async ({ page }) => {
 const snapshot = page => page.evaluate(() => window.layoutTest.snapshot());
 const dialog = page => page.getByRole('dialog');
 const openDialog = page => page.getByRole('button', { name: 'Auto-layout', exact: true }).click();
-async function openDrawing(page, name = 'Layout test') {
+async function openLocalFile(page) {
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Local File', exact: true }).click();
+}
+async function openDrawing(page, name = 'Layout test') {
+  await openLocalFile(page);
   await expect.poll(async () => (await snapshot(page)).drawing.sheets[0].name).toBe(name);
 }
 async function runLayout(page, timeout = 10000) {
@@ -233,10 +237,50 @@ test('saving and reopening a layout retains its native wire and label geometry',
     const xml = window.savedLayout;
     window.showOpenFilePicker = async () => [{ name: 'Reopened.dsn', getFile: async () => new File([xml], 'Reopened.dsn') }];
   });
-  await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await openLocalFile(page);
   await expect(page.getByText('Reopened.dsn', { exact: true })).toBeVisible();
   const reopened = await snapshot(page);
   const persisted = drawing => geometry(drawing.sheets[0].items).map(({ _id, ...item }) => item);
   expect(persisted(reopened.drawing)).toEqual(persisted(laidOut.drawing));
+});
+
+test('local files use drag and drop and download saving when direct file access is unavailable', async ({ page }) => {
+  const xml = await page.evaluate(async () => {
+    const [handle] = await window.showOpenFilePicker();
+    window.showOpenFilePicker = undefined;
+    window.showSaveFilePicker = undefined;
+    return (await handle.getFile()).text();
+  });
+
+  await openLocalFile(page);
+  const open = page.getByRole('dialog', { name: 'Open Local File' });
+  await expect(open.getByText(/For a better experience, use a browser/)).toBeVisible();
+  const target = open.getByRole('group', { name: 'Drop a TinyCAD file' });
+  const drop = (name, content) => target.evaluate((element, { name, content }) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([content], name));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  }, { name, content });
+
+  await drop('Wrong file.txt', 'not a drawing');
+  await expect(open.getByRole('alert')).toContainText('Choose one TinyCAD file');
+  await drop('Dropped drawing.dsn', xml);
+  await expect(open).toHaveCount(0);
+  await expect(page.getByText('Dropped drawing.dsn', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save As', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Save As…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await openDialog(page);
+  await runLayout(page);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const download = await downloaded;
+  const name = download.suggestedFilename();
+  expect(name).toMatch(/^Dropped drawing\.d[sz]n$/);
+  const content = await readFile(await download.path());
+  if (name.endsWith('.dzn')) expect(content.subarray(0, 2).toString()).toBe('PK');
+  else expect(content.toString()).toContain('<TinyCADSheets>');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });

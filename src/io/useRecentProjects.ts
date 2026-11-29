@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { projectRequest, supportsProjects } from './projects';
+import { driveConnected } from './google/driveConnection';
 import {
   projectFilesChanged,
   projectFolderOpened,
@@ -21,10 +22,12 @@ export function useRecentProjects() {
     };
     load();
     window.addEventListener(projectFolderOpened, load);
+    window.addEventListener(driveConnected, load);
     window.addEventListener(projectFilesChanged, load);
     return () => {
       request++;
       window.removeEventListener(projectFolderOpened, load);
+      window.removeEventListener(driveConnected, load);
       window.removeEventListener(projectFilesChanged, load);
     };
   }, []);

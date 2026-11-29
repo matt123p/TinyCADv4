@@ -158,7 +158,8 @@ export const Topbar: React.FC<TopbarProps> = ({
               ) : (
                 <span
                   onClick={() => {
-                    if (!projectOpen && (process.env.TARGET_SYSTEM === 'google' || process.env.TARGET_SYSTEM === 'workspace')) {
+                    if (!projectOpen && (process.env.TARGET_SYSTEM === 'workspace' ||
+                      process.env.TARGET_SYSTEM === 'web' && typeof file.id === 'string')) {
                       setEdit(true);
                     }
                   }}
