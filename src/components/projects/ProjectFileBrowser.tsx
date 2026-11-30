@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { downloadWorkspaceFile } from '../../io/workspace/browserWorkspace';
 import { onProjectFoldersChanged } from '../../io/projects';
@@ -124,6 +126,7 @@ function InlineName({
   commit(name: string): Promise<void>;
   cancel(): void;
 }) {
+  useUiTextLanguage();
   const [name, setName] = useState(item.name);
   const input = useRef<HTMLInputElement>();
   useEffect(() => {
@@ -145,7 +148,7 @@ function InlineName({
         size="small"
         value={name}
         readOnly={busy}
-        aria-label={`Rename ${item.name}`}
+        aria-label={uiText("Rename {{value0}}", { value0: (item.name) })}
         aria-invalid={!valid || !!error}
         onChange={(_, { value }) => setName(value)}
         onKeyDown={(event) => {
@@ -156,9 +159,7 @@ function InlineName({
         }}
       />
       {(!valid || error) && (
-        <small role="alert">
-          {!valid ? 'Enter a valid file or folder name.' : error}
-        </small>
+        <small role="alert">{!valid ? uiText("Enter a valid file or folder name.") : error}</small>
       )}
     </form>
   );
@@ -444,7 +445,7 @@ export default function ProjectFileBrowser({
       const stem = ext ? item.name.slice(0, -ext.length) : item.name;
       let name = item.name;
       for (let number = 1; names.has(name.toLowerCase()); number++)
-        name = stem + (number === 1 ? ' copy' : ` copy ${number}`) + ext;
+        name = stem + (number === 1 ? uiText(" copy") : ` copy ${number}`) + ext;
       const location = await projectRequest({
         operation: 'copy',
         id: item.id,
@@ -463,33 +464,25 @@ export default function ProjectFileBrowser({
   function newFileMenu(folder: string, toolbar: boolean) {
     return (
       <Menu positioning={toolbar ? 'below-end' : 'after-top'}>
-        <MenuTrigger disableButtonEnhancement={!toolbar}>
-          {toolbar ? (
+        <MenuTrigger disableButtonEnhancement={!toolbar}>{toolbar ? (
             <Button
               size="small"
               appearance="subtle"
               icon={<DocumentAddRegular />}
-              aria-label="New File"
-              title="New File"
+              aria-label={uiText("New File")}
+              title={uiText("New File")}
               disabled={busy}
             />
           ) : (
-            <MenuItem icon={<DocumentAddRegular />} disabled={busy}>
-              New File
-            </MenuItem>
-          )}
-        </MenuTrigger>
+            <MenuItem icon={<DocumentAddRegular />} disabled={busy}>{uiText("New File")}</MenuItem>
+          )}</MenuTrigger>
         <MenuPopover>
-          <MenuList>
-            {newFileTypes.map(([label, extension]) => (
+          <MenuList>{newFileTypes.map(([label, extension]) => (
               <MenuItem
                 key={label}
                 onClick={() => create(folder, false, extension)}
-              >
-                {label}
-              </MenuItem>
-            ))}
-          </MenuList>
+              >{uiText(label)}</MenuItem>
+            ))}</MenuList>
         </MenuPopover>
       </Menu>
     );
@@ -504,51 +497,37 @@ export default function ProjectFileBrowser({
         <MenuItem
           disabled={busy}
           onClick={() => create(destination(entry), true)}
-        >
-          New Folder
-        </MenuItem>
+        >{uiText("New Folder")}</MenuItem>
         <MenuDivider />
         {entry && (
           <>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => startRename(entry)}
-            >
-              Rename
-            </MenuItem>
+            >{uiText("Rename")}</MenuItem>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => setClipboard({ ...entry, move: true })}
-            >
-              Cut
-            </MenuItem>
+            >{uiText("Cut")}</MenuItem>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => setClipboard({ ...entry, move: false })}
-            >
-              Copy
-            </MenuItem>
+            >{uiText("Copy")}</MenuItem>
           </>
         )}
         <MenuItem
           disabled={busy || !clipboard}
           onClick={() => paste(destination(entry))}
-        >
-          Paste
-        </MenuItem>
+        >{uiText("Paste")}</MenuItem>
         {showLocationAction && <MenuDivider />}
         {showLocationAction && (
           <MenuItem
             disabled={!!entry?.item.unsupported}
             onClick={() => reveal(entry)}
-          >
-            {browserProjectHost ? t('browserStorage.download') : entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
-          </MenuItem>
+          >{browserProjectHost ? t('browserStorage.download') : uiText(entry ? rootReveal : rootReveal.replace("Reveal in", "Open in"))}</MenuItem>
         )}
         {entry && !entry.item.folder && isDrawingFile(entry.item.name) && insertHierarchy && (
-          <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>
-            Insert as Hierarchical Symbol
-          </MenuItem>
+          <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>{uiText("Insert as Hierarchical Symbol")}</MenuItem>
         )}
         {entry && !entry.item.folder && /\.tclib$/i.test(entry.item.name) && (
           <MenuItem disabled={busy || restricted} icon={<LibraryRegular />}
@@ -805,8 +784,8 @@ export default function ProjectFileBrowser({
           size="small"
           appearance="subtle"
           icon={<FolderAddRegular />}
-          aria-label="New Folder"
-          title="New Folder"
+          aria-label={uiText("New Folder")}
+          title={uiText("New Folder")}
           disabled={busy}
           onClick={() => create(destination(selected), true)}
         />
@@ -814,8 +793,8 @@ export default function ProjectFileBrowser({
           size="small"
           appearance="subtle"
           icon={<ArrowClockwiseRegular />}
-          aria-label="Refresh files"
-          title="Refresh files"
+          aria-label={uiText("Refresh files")}
+          title={uiText("Refresh files")}
           onClick={invalidate}
         />
         <Menu>
@@ -824,7 +803,7 @@ export default function ProjectFileBrowser({
               size="small"
               appearance="subtle"
               icon={<MoreHorizontalRegular />}
-              aria-label="Project file actions"
+              aria-label={uiText("Project file actions")}
             />
           </MenuTrigger>
           <MenuPopover>{actions()}</MenuPopover>
@@ -844,7 +823,7 @@ export default function ProjectFileBrowser({
             event.defaultPrevented ||
             busy ||
             renaming ||
-            (event.target as HTMLElement).closest('input, [role="menu"]')
+            (event.target as HTMLElement).closest("input, [role=\"menu\"]")
           )
             return;
           const command = event.ctrlKey || event.metaKey;
@@ -907,8 +886,8 @@ export default function ProjectFileBrowser({
             <DialogBody>
               <DialogTitle>{t('common.delete')}</DialogTitle>
               <DialogContent>
-                Move “{deleteEntry.item.name}” to the{' '}
-                {/Win/i.test(navigator.platform) ? 'Recycle Bin' : 'Trash'}?
+                 {uiText("Move “")}{deleteEntry.item.name}{uiText("” to the")}{' '}
+                {/Win/i.test(navigator.platform) ? uiText("Recycle Bin") : uiText("Trash")}?
               </DialogContent>
               <DialogActions>
                 <Button onClick={cancelDelete}>{t('common.cancel')}</Button>

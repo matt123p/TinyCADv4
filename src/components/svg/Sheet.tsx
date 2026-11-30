@@ -1,4 +1,6 @@
+import { uiText } from "../../i18n/uiText";
 import React, { Dispatch } from 'react';
+import i18next from 'i18next';
 import { TDrawing } from './Drawing';
 import { OperatingPointOverlay } from '../simulation/OperatingPointOverlay';
 import TDesignDetails from './DesignDetails';
@@ -204,7 +206,10 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   private _prevDiv: HTMLDivElement = null;
 
   // Called on component construction
+  private readonly languageChanged = () => this.forceUpdate();
+
   componentDidMount() {
+    i18next.on('languageChanged', this.languageChanged);
     this.resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
             this.setState({
@@ -340,6 +345,7 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   }
 
   componentWillUnmount() {
+    i18next.off('languageChanged', this.languageChanged);
     this._prevDiv?.removeEventListener('wheel', this.onwheel);
     this.setTouchListeners(this._prevDiv, false);
     if (this._long_press_timer !== null) window.clearTimeout(this._long_press_timer);
@@ -1355,8 +1361,8 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
           borderRadius: '50px',
           border: '1px solid rgba(255, 255, 255, 0.15)',
           background: active 
-            ? 'linear-gradient(135deg, #d83b01 0%, #b83200 100%)'
-            : 'linear-gradient(135deg, #0078d4 0%, #005a9e 100%)',
+            ? "linear-gradient(135deg, #d83b01 0%, #b83200 100%)"
+            : "linear-gradient(135deg, #0078d4 0%, #005a9e 100%)",
           color: '#ffffff',
           fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
           fontSize: '14px',
@@ -1369,16 +1375,16 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
           WebkitTapHighlightColor: 'transparent',
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.transform = 'translateX(-50%) scale(1.05)';
+          e.currentTarget.style.transform = uiText("translateX(-50%) scale(1.05)");
           e.currentTarget.style.boxShadow = '0 12px 38px rgba(0, 0, 0, 0.3)';
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.transform = 'translateX(-50%) scale(1)';
+          e.currentTarget.style.transform = uiText("translateX(-50%) scale(1)");
           e.currentTarget.style.boxShadow = '0 8px 32px rgba(0, 0, 0, 0.24)';
         }}
       >
         <span style={{ fontSize: '16px' }}>{active ? '❌' : '🔍'}</span>
-        <span>{active ? 'Hide Loupe' : 'Show Loupe'}</span>
+        <span>{active ? uiText("Hide Loupe") : uiText("Show Loupe")}</span>
       </button>
     );
   }
@@ -1670,7 +1676,7 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
                       scaleOrign={PIXELS_PER_MM}
                   />
                 </div>
-                <div style={{backgroundColor: '#e0e0e0', borderBottom: '1px solid #999', borderLeft: '1px solid #999'}} />
+                <div style={{backgroundColor: '#e0e0e0', borderBottom: "1px solid #999", borderLeft: "1px solid #999"}} />
                 
             <div
               className="circuit-drawing"

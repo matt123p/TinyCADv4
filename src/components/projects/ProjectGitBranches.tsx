@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useState } from 'react';
 import {
   Button,
@@ -46,6 +48,7 @@ export default function ProjectGitBranches({
   apply(snapshot: GitSnapshot): void;
   checkout(command: 'switch-branch' | 'merge-branch', branch: string): void;
 }) {
+  useUiTextLanguage();
   const [selected, setSelected] = useState(snapshot.branch);
   const [name, setName] = useState('');
   const [graph, setGraph] = useState<GitCommit[]>();
@@ -91,19 +94,18 @@ export default function ProjectGitBranches({
     >
       <DialogSurface className="project-branch-dialog">
         <DialogBody>
-          <DialogTitle>Branches</DialogTitle>
+          <DialogTitle>{uiText("Branches")}</DialogTitle>
           <DialogContent>
             <div className="project-branch-current">
               <BranchForkRegular />
-              <span>Current branch</span>
+              <span>{uiText("Current branch")}</span>
               <strong>{snapshot.branch}</strong>
             </div>
-            {notice && <p role="status">{notice}</p>}
+            {notice && <p role="status">{uiText(notice)}</p>}
             <div className="project-branch-layout">
               <section aria-labelledby="project-local-branches">
-                <h3 id="project-local-branches">Local branches</h3>
-                <ul className="project-branch-list" aria-label="Local branches">
-                  {localBranches.map((branch) => (
+                <h3 id="project-local-branches">{uiText("Local branches")}</h3>
+                <ul className="project-branch-list" aria-label={uiText("Local branches")}>{localBranches.map((branch) => (
                     <li key={branch.name}>
                       <Button
                         appearance={
@@ -122,29 +124,24 @@ export default function ProjectGitBranches({
                       >
                         <span>{branch.name}</span>
                         {snapshot.branch === branch.name && (
-                          <Badge appearance="tint">Current</Badge>
+                          <Badge appearance="tint">{uiText("Current")}</Badge>
                         )}
                       </Button>
                     </li>
-                  ))}
-                </ul>
+                  ))}</ul>
                 <div className="project-branch-actions">
                   <Button
                     size="small"
                     icon={<ArrowSwapRegular />}
                     disabled={!canSelect}
                     onClick={() => checkout('switch-branch', selected)}
-                  >
-                    Switch to selected
-                  </Button>
+                  >{uiText("Switch to selected")}</Button>
                   <Button
                     size="small"
                     icon={<BranchForkRegular />}
                     disabled={!canMerge}
                     onClick={() => checkout('merge-branch', selected)}
-                  >
-                    Merge selected into current
-                  </Button>
+                  >{uiText("Merge selected into current")}</Button>
                 </div>
                 <form
                   className="project-branch-create"
@@ -166,21 +163,17 @@ export default function ProjectGitBranches({
                     });
                   }}
                 >
-                  <h3>Create a branch</h3>
-                  <p>
-                    {hasCommits ? (
+                  <h3>{uiText("Create a branch")}</h3>
+                  <p>{hasCommits ? (
                       <>
-                        Starts from <strong>{snapshot.branch}</strong> and keeps
-                        it checked out.
-                      </>
+                         {uiText("Starts from")} <strong>{snapshot.branch}</strong>  {uiText("and keeps it checked out.")} </>
                     ) : (
-                      'Create the first commit before adding another branch.'
-                    )}
-                  </p>
-                  <Field label="Branch name">
+                      uiText("Create the first commit before adding another branch.")
+                    )}</p>
+                  <Field label={uiText("Branch name")}>
                     <Input
                       value={name}
-                      placeholder="e.g. revise-power-supply"
+                      placeholder={uiText("e.g. revise-power-supply")}
                       disabled={busy || !hasCommits}
                       onChange={(_, data) => setName(data.value)}
                     />
@@ -190,36 +183,32 @@ export default function ProjectGitBranches({
                     icon={<AddRegular />}
                     appearance="primary"
                     disabled={busy || !hasCommits || !name.trim()}
-                  >
-                    Create branch
-                  </Button>
+                  >{uiText("Create branch")}</Button>
                 </form>
               </section>
               <section
                 className="project-branch-graph"
                 aria-labelledby="project-branch-graph-heading"
               >
-                <h3 id="project-branch-graph-heading">Branch graph</h3>
+                <h3 id="project-branch-graph-heading">{uiText("Branch graph")}</h3>
                 {graphError ? (
-                  <p role="alert">{graphError}</p>
+                  <p role="alert">{uiText(graphError)}</p>
                 ) : graph ? (
                   <ProjectGitGraph
                     commits={graph}
                     snapshot={snapshot}
-                    label="Branch graph"
+                    label={uiText("Branch graph")}
                     collapsible={false}
                   />
                 ) : (
-                  <p role="status">Loading branch graph…</p>
+                  <p role="status">{uiText("Loading branch graph…")}</p>
                 )}
               </section>
             </div>
-            {error && <p role="alert">{error}</p>}
+            {error && <p role="alert">{uiText(error)}</p>}
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" disabled={busy} onClick={close}>
-              Close
-            </Button>
+            <Button appearance="secondary" disabled={busy} onClick={close}>{uiText("Close")}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

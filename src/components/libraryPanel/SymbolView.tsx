@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { tclibLibraryEntry, tclibSymbol } from '../../model/tclib';
@@ -38,8 +39,8 @@ const handleTouchStart = (e: React.TouchEvent<HTMLElement>, payload: any) => {
   ghost.style.pointerEvents = 'none';
   ghost.style.zIndex = '999999';
   ghost.style.opacity = '0';
-  ghost.style.transform = 'translate(-50%, -120%) scale(0.8)';
-  ghost.style.transition = 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease';
+  ghost.style.transform = uiText("translate(-50%, -120%) scale(0.8)");
+  ghost.style.transition = uiText("transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease");
   
   // Sleek dark-themed glassmorphic container to blend with premium layout
   ghost.style.background = 'rgba(255, 255, 255, 0.9)';
@@ -93,7 +94,7 @@ const handleTouchStart = (e: React.TouchEvent<HTMLElement>, payload: any) => {
   requestAnimationFrame(() => {
     if (ghost) {
       ghost.style.opacity = '0.95';
-      ghost.style.transform = 'translate(-50%, -120%) scale(1.15)';
+      ghost.style.transform = uiText("translate(-50%, -120%) scale(1.15)");
     }
   });
 };

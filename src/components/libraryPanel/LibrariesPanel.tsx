@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import { browserProjectHost } from '../../io/projects';
 import { pickWorkspace } from '../../io/workspace/browserWorkspace';
 import { tinycadUrl } from '../../io/apiServer';
@@ -1346,9 +1347,8 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
           <div className={styles.emptyState}>
             <GlobeRegular style={{ fontSize: '32px' }} />
             <span className={styles.emptyStateText}>
-              Search TinyCAD.net for symbols<br />
-              from the online library.
-            </span>
+               {uiText("Search TinyCAD.net for symbols")}<br />
+               {uiText("from the online library.")} </span>
           </div>
         )}
       </div>

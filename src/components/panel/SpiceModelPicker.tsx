@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
@@ -197,6 +199,7 @@ function DefinitionPreview({ modelId, getPack, template }: {
   getPack: () => SpiceModelPack | undefined;
   template?: string;
 }) {
+  useUiTextLanguage();
   const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   const code = useRef<HTMLPreElement>(null);
@@ -216,7 +219,7 @@ function DefinitionPreview({ modelId, getPack, template }: {
   }
   return (
     <details className={styles.definition} onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary>View SPICE definition</summary>
+      <summary>{uiText("View SPICE definition")}</summary>
       {error && <p role="alert">{error}</p>}
       {(template || definition) && expanded && (
         <pre ref={code} tabIndex={0} className={styles.code}>
@@ -228,6 +231,7 @@ function DefinitionPreview({ modelId, getPack, template }: {
 }
 
 export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
+  useUiTextLanguage();
   const styles = useStyles();
   const binding = modelBinding(symbol);
   const bundled = !!symbolField(symbol, BUNDLED_SPICE_SYMBOL);
@@ -276,20 +280,18 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
     setError('');
   };
   const findButton = (
-    <Button size="small" appearance={binding ? 'secondary' : 'primary'} icon={<SearchRegular />} onClick={findModel}>
-      Find SPICE model…
-    </Button>
+    <Button size="small" appearance={binding ? 'secondary' : 'primary'} icon={<SearchRegular />} onClick={findModel}>{uiText("Find SPICE model…")}</Button>
   );
   return (
     <>
-      <Field label="SPICE definition" size="small">
+      <Field label={uiText("SPICE definition")} size="small">
         <RadioGroup
           layout="horizontal"
           value={currentMode}
           onChange={(_, { value }) => commit(value === 'bundled' ? 'bundled' : 'custom')}
         >
-          <Radio value="bundled" label="Bundled" />
-          <Radio value="custom" label="Custom" />
+          <Radio value="bundled" label={uiText("Bundled")} />
+          <Radio value="custom" label={uiText("Custom")} />
         </RadioGroup>
       </Field>
       {currentMode === 'custom' ? children : binding ? (
@@ -306,7 +308,7 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
           />
           <div className={styles.toolbar}>
             {findButton}
-            <Button size="small" appearance="subtle" onClick={() => commit()}>Remove attached model</Button>
+            <Button size="small" appearance="subtle" onClick={() => commit()}>{uiText("Remove attached model")}</Button>
           </div>
         </div>
       ) : <div>{findButton}</div>}
@@ -314,12 +316,12 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
       <Dialog open={open} onOpenChange={(_, data) => { if (!data.open) closePicker(); }}>
         <DialogSurface className={styles.surface}>
           <DialogBody className={styles.body}>
-            <DialogTitle>Find SPICE model</DialogTitle>
+            <DialogTitle>{uiText("Find SPICE model")}</DialogTitle>
             <DialogContent className={styles.content}>
-              <Field label="Part number, alias or device family">
+              <Field label={uiText("Part number, alias or device family")}>
                 <Input
                   value={query}
-                  placeholder="Search bundled models"
+                  placeholder={uiText("Search bundled models")}
                   contentBefore={<SearchRegular />}
                   data-autofocus
                   onChange={(_, data) => {
@@ -330,9 +332,9 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
                 />
               </Field>
               <div className={styles.scrollArea}>
-                <table className={styles.table} aria-label="Search results">
+                <table className={styles.table} aria-label={uiText("Search results")}>
                   <thead>
-                    <tr><th scope="col">Model</th><th scope="col">Source</th><th scope="col">Description</th></tr>
+                    <tr><th scope="col">{uiText("Model")}</th><th scope="col">{uiText("Source")}</th><th scope="col">{uiText("Description")}</th></tr>
                   </thead>
                   <tbody>
                     {matches.map((model, index) => {
@@ -366,43 +368,37 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
                   </tbody>
                 </table>
                 {!matches.length && (
-                  <p className={styles.empty} role="status">
-                    No models match this search.
-                  </p>
+                  <p className={styles.empty} role="status">{uiText("No models match this search.")}</p>
                 )}
               </div>
               <section
                 key={selected ? optionKey(selected) : 'empty'}
                 className={styles.scrollArea}
-                aria-label="Model details"
-              >
-                {selected && inspection ? (
+                aria-label={uiText("Model details")}
+              >{selected && inspection ? (
                   <div className={styles.details}>
                     <h2 className={styles.heading}>{selected.label ?? selected.id}</h2>
                     <p className={styles.metadata}>
-                      <SourceLink name={selected.source.archiveMember ?? selected.source.name} url={selected.source.url} /> · Typical approximation
-                    </p>
+                      <SourceLink name={selected.source.archiveMember ?? selected.source.name} url={selected.source.url} />  {uiText("· Typical approximation")} </p>
                     <p className={styles.description}>{selected.description}</p>
-                    <h3 className={styles.sectionHeading}>{inspection.preverified ? 'Verified pin mapping' : 'Pin mapping'}</h3>
-                    <div className={styles.fields}>
-                      {selected.terminals.map((terminal, i) => inspection.preverified ? (
-                        <div key={i} className={styles.mapping}>{terminal.role} → pin {inspection.mapping[i]}</div>
+                    <h3 className={styles.sectionHeading}>{inspection.preverified ? uiText("Verified pin mapping") : uiText("Pin mapping")}</h3>
+                    <div className={styles.fields}>{selected.terminals.map((terminal, i) => inspection.preverified ? (
+                        <div key={i} className={styles.mapping}>{terminal.role}  {uiText("→ pin")} {inspection.mapping[i]}</div>
                       ) : (
                         <Field key={i} label={terminal.role} size="small">
                           <Select value={pins[i] ?? ''} onChange={(_, data) =>
                             setPins((current) => current.map((pin, index) => index === i ? data.value : pin))
                           }>
-                            <option value="">Select a pin</option>
+                            <option value="">{uiText("Select a pin")}</option>
                             {inspection.pins.map((pin) => (
                               <option key={pin.number} value={pin.number}>{pin.number}{pin.name ? ' · ' + pin.name : ''}</option>
                             ))}
                           </Select>
                         </Field>
-                      ))}
-                    </div>
+                      ))}</div>
                     {parameterEntries.length > 0 && (
                       <>
-                        <h3 className={styles.sectionHeading}>Model parameters</h3>
+                        <h3 className={styles.sectionHeading}>{uiText("Model parameters")}</h3>
                         <div className={styles.fields}>
                           {parameterEntries.map(([name, value]) => (
                             <Field key={name} label={name} size="small">
@@ -415,17 +411,16 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
                       </>
                     )}
                     {!inspection.preverified && inspection.pins.length < selected.terminals.length && (
-                      <p className={styles.notice} role="status">This model requires more pins than are available for mapping.</p>
+                      <p className={styles.notice} role="status">{uiText("This model requires more pins than are available for mapping.")}</p>
                     )}
-                    {replacing && <p className={styles.notice}>Selecting this model replaces the active SPICE template for this symbol.</p>}
+                    {replacing && <p className={styles.notice}>{uiText("Selecting this model replaces the active SPICE template for this symbol.")}</p>}
                     <DefinitionPreview
                       modelId={selected.id}
                       getPack={() => catalogModelPack(selected)}
                       template={spiceInstanceTemplate(selected, pins, parameters, symbol)}
                     />
                   </div>
-                ) : <p className={styles.empty}>Select a row to see model details and pin mapping.</p>}
-              </section>
+                ) : <p className={styles.empty}>{uiText("Select a row to see model details and pin mapping.")}</p>}</section>
             </DialogContent>
             <DialogActions className={styles.actions}>
               {error && (
@@ -433,7 +428,7 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
                   <MessageBarBody>{error}</MessageBarBody>
                 </MessageBar>
               )}
-              <Button onClick={closePicker}>Cancel</Button>
+              <Button onClick={closePicker}>{uiText("Cancel")}</Button>
               <Button
                 appearance="primary"
                 disabled={!selected || !inspection?.compatible || pins.some((pin) => !pin) || new Set(pins).size !== pins.length}
@@ -445,9 +440,7 @@ export function SpiceModelPicker({ symbol, packs, onChange, children }: Props) {
                   parameters,
                   replaceExisting: replacing,
                 })}
-              >
-                Select SPICE model
-              </Button>
+              >{uiText("Select SPICE model")}</Button>
             </DialogActions>
           </DialogBody>
         </DialogSurface>

@@ -234,7 +234,7 @@ class ColoursDialog extends React.PureComponent<
                   style={{
                     flex: '1 1 220px',
                     minWidth: 0,
-                    maxHeight: 'clamp(180px, 52vw, 430px)',
+                    maxHeight: "clamp(180px, 52vw, 430px)",
                     overflowY: 'auto',
                     border: `1px solid ${tokens.colorNeutralStroke1}`,
                     borderRadius: tokens.borderRadiusMedium,

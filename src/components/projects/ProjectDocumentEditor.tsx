@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, {
   useEffect,
   useId,
@@ -33,6 +35,7 @@ function ProjectImage({
   mime: string;
   name: string;
 }) {
+  useUiTextLanguage();
   const [url, setUrl] = useState('');
   const [error, setError] = useState(false);
   const [imageSize, setImageSize] = useState<{
@@ -89,9 +92,9 @@ function ProjectImage({
         className="project-image-viewport"
         ref={viewport}
         tabIndex={0}
-        aria-label="Image viewport"
+        aria-label={uiText("Image viewport")}
       >
-        {error && <p role="alert">Unable to display this image.</p>}
+        {error && <p role="alert">{uiText("Unable to display this image.")}</p>}
         {!error && url && (
           <img
             src={url}
@@ -115,13 +118,13 @@ function ProjectImage({
           />
         )}
       </div>
-      <div className="project-image-zoom" role="group" aria-label="Image zoom">
+      <div className="project-image-zoom" role="group" aria-label={uiText("Image zoom")}>
         <Button
           size="small"
           appearance="subtle"
           icon={<ZoomOutRegular />}
-          title="Zoom out"
-          aria-label="Zoom out"
+          title={uiText("Zoom out")}
+          aria-label={uiText("Zoom out")}
           disabled={!imageSize || percent <= 1}
           onClick={() =>
             changeZoom(Math.min(percent - 1, Math.round(percent / 1.25)))
@@ -132,7 +135,7 @@ function ProjectImage({
           min={1}
           max={400}
           value={percent}
-          aria-label="Zoom percentage"
+          aria-label={uiText("Zoom percentage")}
           aria-valuetext={`${percent}%`}
           disabled={!imageSize}
           onChange={(_, { value }) => changeZoom(value)}
@@ -141,8 +144,8 @@ function ProjectImage({
           size="small"
           appearance="subtle"
           icon={<ZoomInRegular />}
-          title="Zoom in"
-          aria-label="Zoom in"
+          title={uiText("Zoom in")}
+          aria-label={uiText("Zoom in")}
           disabled={!imageSize || percent >= 400}
           onClick={() =>
             changeZoom(Math.max(percent + 1, Math.round(percent * 1.25)))
@@ -154,9 +157,7 @@ function ProjectImage({
           appearance="subtle"
           disabled={!imageSize || zoom === undefined}
           onClick={() => setZoom(undefined)}
-        >
-          Fit
-        </Button>
+        >{uiText("Fit")}</Button>
       </div>
     </>
   );
@@ -203,6 +204,7 @@ function ProjectTextDocument({
   editorRef(editor: ProjectTextEditor | null): void;
   onEdit(value: string): void;
 }) {
+  useUiTextLanguage();
   const markdown = file.preview === 'markdown';
   const [view, setView] = useState<DocumentView>(
     markdown ? 'preview' : 'source',
@@ -352,7 +354,7 @@ function ProjectTextDocument({
           <textarea
             ref={textarea}
             data-project-text-editor
-            aria-label={`Edit ${file.name}`}
+            aria-label={uiText("Edit {{value0}}", { value0: (file.name) })}
             wrap="off"
             spellCheck={false}
             defaultValue={initialValue.current}
@@ -413,7 +415,7 @@ function ProjectTextDocument({
       </div>
       {file.preview && (
         <SheetTabStrip
-          tabListLabel={markdown ? 'Markdown view' : 'Delimited file view'}
+          tabListLabel={markdown ? uiText("Markdown view") : uiText("Delimited file view")}
         >
           {tabViews.map((value, index) => (
             <SheetTabLabel
@@ -448,6 +450,7 @@ export default function ProjectDocumentEditor({
   onEdit(value: string): void;
   onPdfPageChange?(page: number): void;
 }) {
+  useUiTextLanguage();
   return (
     <section
       hidden={!active}
@@ -466,7 +469,7 @@ export default function ProjectDocumentEditor({
       ) : (
         active && (
           <div className="project-asset-preview">
-            <React.Suspense fallback={<p role="status">Opening PDF…</p>}>
+            <React.Suspense fallback={<p role="status">{"Opening PDF…"}</p>}>
               <ProjectPdfViewer bytes={file.bytes} name={file.name} onPageChange={onPdfPageChange} />
             </React.Suspense>
           </div>

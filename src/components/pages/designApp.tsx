@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import type { ProjectWorkspaceLayout } from '../projects/ProjectWorkspace';
 import React, {
   FunctionComponent,
@@ -121,6 +123,7 @@ function saveSidePanelWidth(width: number) {
 }
 
 export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
+  useUiTextLanguage();
   const dispatch = useDispatch();
   useEffect(() => {
     const show = () => dispatch({ type: 'simulation/panel', visible: true });
@@ -189,7 +192,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     const target = event.target as HTMLElement;
     if (
       target.closest(
-        'input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]',
+        "input, textarea, [contenteditable=\"true\"], [role=\"dialog\"], [role=\"menu\"]",
       )
     ) {
       return;
@@ -205,7 +208,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
       <>
         {projectSidebar?.activityBar}
         <div
-          className={`side-panel-container${visible ? '' : ' side-panel-collapsed'}${sidePanelResizing ? ' side-panel-resizing' : ''}${projectSidebar ? ' project-side-panel' : ''}`}
+          className={`side-panel-container${visible ? '' : " side-panel-collapsed"}${sidePanelResizing ? " side-panel-resizing" : ''}${projectSidebar ? " project-side-panel" : ''}`}
           style={visible ? { width: sidePanelWidth } : undefined}
         >
           {visible && (
@@ -233,12 +236,12 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   const editor = ({ projectSidebar, status, tabs, document, documentToolbar, saveBlocked, chatProject }: ProjectWorkspaceLayout) => (
     <div
       onKeyDown={handleKeyDown}
-      className={projectSidebar ? 'page-container project-mode' : 'page-container'}
+      className={projectSidebar ? "page-container project-mode" : 'page-container'}
       style={{ top: process.env.TARGET_SYSTEM === 'electron' ? 0 : undefined }}
     >
       <SimulationFailureDialog />
       {documentToolbar ? (
-        <EditorToolbarFrame label="Editor toolbar" {...chatControls}>
+        <EditorToolbarFrame label={uiText("Editor toolbar")} {...chatControls}>
           {documentToolbar}
         </EditorToolbarFrame>
       ) : (

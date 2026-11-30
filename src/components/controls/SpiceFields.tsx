@@ -81,7 +81,7 @@ function OptionalSpiceSection({
               min={0}
               max={9}
               style={{ width: '100%', minWidth: 0 }}
-              aria-label={`${label} / ${t('panel.editSpice.priority')}`}
+              aria-label={String((label)) + " / " + String((t('panel.editSpice.priority')))}
               value={value(`${name}_PRIORITY`) ?? '5'}
               onChange={(_, data) => onChange(`${name}_PRIORITY`, data.value)}
             />

@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { RecentDrawingMenu } from './recentDrawingMenu';
 import { WorkspaceDocumentMenus, WorkspaceFileItems, WorkspaceSettingsItems } from './workspaceMenus';
 import { browserProjectHost } from '../../io/projects';
@@ -264,6 +266,7 @@ const SplitMenuButton: React.FC<{
   onMenuItemClick: (item: MenuItemConfig) => void;
   styles: ReturnType<typeof useStyles>;
 }> = ({ text, optionsSuffix, mainImage, highlighted, onMainClick, menuItems, onMenuItemClick, styles }) => {
+  useUiTextLanguage();
   return (
     <div className={styles.splitButton}>
       <ToolbarButton
@@ -276,7 +279,7 @@ const SplitMenuButton: React.FC<{
       <Menu>
         <MenuTrigger disableButtonEnhancement>
           <ToolbarButton
-            aria-label={`${text} ${optionsSuffix}`}
+            aria-label={String((text)) + " " + String((optionsSuffix))}
             icon={<ChevronDownRegular />}
             className={styles.splitButtonMenu}
           />
@@ -480,16 +483,14 @@ export function EditorToolbarFrame({
         <div className={styles.spacer} />
         {process.env.TARGET_SYSTEM === 'electron' && onToggleChat && (
           <ToolbarButton
-            aria-label="Chat"
-            title="Chat"
+            aria-label={uiText("Chat")}
+            title={uiText("Chat")}
             icon={<ChatSparkleRegular />}
             aria-expanded={!!chatOpen}
             aria-controls="tinycad-chat"
             className={chatOpen ? styles.highlight : undefined}
             onClick={onToggleChat}
-          >
-            Chat
-          </ToolbarButton>
+          >{uiText("Chat")}</ToolbarButton>
         )}
         <Menu checkedValues={{ language: [currentLanguage] }} hasCheckmarks hasIcons>
           <MenuTrigger disableButtonEnhancement>
@@ -908,8 +909,8 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             />
           </MenuTrigger>
           <MenuPopover><MenuList>
-            <MenuItem icon={<PulseRegular />} onClick={() => props.dispatch({ type: 'simulation/add', name: 'Simulation' })}>Simulate</MenuItem>
-            <MenuItem icon={<DataLineRegular />} onClick={() => props.dispatch({ type: 'simulation/panel', visible: !props.simulationPanelVisible })}>{props.simulationPanelVisible ? 'Hide charts' : 'Show charts'}</MenuItem>
+            <MenuItem icon={<PulseRegular />} onClick={() => props.dispatch({ type: 'simulation/add', name: 'Simulation' })}>{uiText("Simulate")}</MenuItem>
+            <MenuItem icon={<DataLineRegular />} onClick={() => props.dispatch({ type: 'simulation/panel', visible: !props.simulationPanelVisible })}>{props.simulationPanelVisible ? uiText("Hide charts") : uiText("Show charts")}</MenuItem>
             <MenuDivider />
             <Menu>
               <MenuTrigger disableButtonEnhancement>
@@ -931,24 +932,24 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                 <MenuItem icon={<PulseRegular />}>SPICE</MenuItem>
               </MenuTrigger>
               <MenuPopover><MenuList>
-                <MenuItem icon={<TargetRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'probe' })}>Insert Probe</MenuItem>
-                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'source' })}>Insert Source</MenuItem>
-                <MenuItem icon={<ImageIcon src={power5Image} />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'ground' })}>Insert Ground</MenuItem>
+                <MenuItem icon={<TargetRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'probe' })}>{uiText("Insert Probe")}</MenuItem>
+                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'source' })}>{uiText("Insert Source")}</MenuItem>
+                <MenuItem icon={<ImageIcon src={power5Image} />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'ground' })}>{uiText("Insert Ground")}</MenuItem>
                 <MenuDivider />
-                <MenuItem icon={<ArrowBidirectionalUpDownRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'differential-probe' })}>Insert Differential Probe</MenuItem>
-                <MenuItem icon={<ArrowRightRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'current-probe' })}>Insert Current Probe</MenuItem>
-                <MenuItem icon={<OptionsRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'controlled' })}>Insert Controlled Source</MenuItem>
+                <MenuItem icon={<ArrowBidirectionalUpDownRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'differential-probe' })}>{uiText("Insert Differential Probe")}</MenuItem>
+                <MenuItem icon={<ArrowRightRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'current-probe' })}>{uiText("Insert Current Probe")}</MenuItem>
+                <MenuItem icon={<OptionsRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'controlled' })}>{uiText("Insert Controlled Source")}</MenuItem>
               </MenuList></MenuPopover>
             </Menu>
             <Menu>
               <MenuTrigger disableButtonEnhancement>
-                <MenuItem icon={<DesktopPulseRegular />}>Lab Equipment</MenuItem>
+                <MenuItem icon={<DesktopPulseRegular />}>{uiText("Lab Equipment")}</MenuItem>
               </MenuTrigger>
               <MenuPopover><MenuList>
-                <MenuItem icon={<DesktopPulseRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'scope' })}>Insert Oscilloscope</MenuItem>
-                <MenuItem icon={<GaugeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'meter' })}>Insert Multimeter</MenuItem>
-                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'generator' })}>Insert Function Generator</MenuItem>
-                <MenuItem icon={<BatteryChargeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'supply' })}>Insert Bench Supply</MenuItem>
+                <MenuItem icon={<DesktopPulseRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'scope' })}>{uiText("Insert Oscilloscope")}</MenuItem>
+                <MenuItem icon={<GaugeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'meter' })}>{uiText("Insert Multimeter")}</MenuItem>
+                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'generator' })}>{uiText("Insert Function Generator")}</MenuItem>
+                <MenuItem icon={<BatteryChargeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'supply' })}>{uiText("Insert Bench Supply")}</MenuItem>
               </MenuList></MenuPopover>
             </Menu>
           </MenuList></MenuPopover>

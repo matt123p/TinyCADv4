@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { Dispatch, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import SheetTab, { MenuItemData } from './sheetTab';
@@ -70,7 +71,7 @@ export const Sheetbar: React.FC<SheetbarProps> = (props) => {
     } else {
       props.dispatch(
         actionSelectDialog('sheet_add', {
-          name: 'Sheet ' + (props.sheets.length + 1),
+          name: uiText("Sheet ") + (props.sheets.length + 1),
         }),
       );
     }
@@ -130,7 +131,7 @@ export const Sheetbar: React.FC<SheetbarProps> = (props) => {
           hierarchicalSymbol={sheet.hierarchicalSymbol}
           additionalMenuItems={sheet.kind === 'simulation' ? [{
             key: 'duplicate_setup',
-            text: 'Duplicate setup',
+            text: "Duplicate setup",
             iconName: 'Copy',
             onClick: () => props.dispatch({ type: 'simulation/duplicate', sheetId: sheet.id }),
           }] : undefined}
@@ -170,11 +171,9 @@ export const Sheetbar: React.FC<SheetbarProps> = (props) => {
       )}
       <div className={styles.divider} />
       <div className={styles.scrollbarArea} />
-      <div style={{ marginLeft: '10px', marginRight: '4px', fontSize: '11px', whiteSpace: 'nowrap', userSelect: 'none', color: tokens.colorNeutralForeground2, fontFamily: 'monospace' }}>
-         {props.hover_point
-           ? `X: ${(props.hover_point[0] / 5).toFixed(2).padStart(7, '\u00A0')} mm  Y: ${(props.hover_point[1] / 5).toFixed(2).padStart(7, '\u00A0')} mm`
-           : `X: ${'\u00A0'.repeat(7)}--- mm  Y: ${'\u00A0'.repeat(7)}--- mm`}
-      </div>
+      <div style={{ marginLeft: '10px', marginRight: '4px', fontSize: '11px', whiteSpace: 'nowrap', userSelect: 'none', color: tokens.colorNeutralForeground2, fontFamily: 'monospace' }}>{props.hover_point
+           ? uiText("X: {{value0}} mm  Y: {{value1}} mm", { value0: ((props.hover_point[0] / 5).toFixed(2).padStart(7, '\u00A0')), value1: ((props.hover_point[1] / 5).toFixed(2).padStart(7, '\u00A0')) })
+           : uiText("X: {{value0}}--- mm  Y: {{value1}}--- mm", { value0: ('\u00A0'.repeat(7)), value1: ('\u00A0'.repeat(7)) })}</div>
     </>
   );
 

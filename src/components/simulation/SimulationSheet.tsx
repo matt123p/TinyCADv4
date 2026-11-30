@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { DrcError } from '../../model/dsnDrawing';
 import {
   checkSpiceComponents,
@@ -73,6 +75,7 @@ export function SimulationSheet({
 }: {
   toolbarTarget: HTMLElement | null;
 }) {
+  useUiTextLanguage();
   const dispatch = useDispatch(),
     store = useStore<docDrawing>();
   const { drawing, selected } = useSelector((state: docDrawing) => ({
@@ -145,7 +148,7 @@ export function SimulationSheet({
     update({ analysis: { ...setup.analysis, ...patch } });
   const input = (key: keyof AnalysisDefinition, label: string) => (
     <label style={fieldStyle} key={key}>
-      {label}
+      {uiText(label)}
       <Input
         size="small"
         value={String(setup.analysis[key])}
@@ -207,7 +210,7 @@ export function SimulationSheet({
       const errors = checkSpiceComponents(net, setup, drawing.spiceModelPacks);
       if (errors.length) {
         reportDiagnostics(errors);
-        setError('Correct the SPICE errors listed below.');
+        setError(uiText("Correct the SPICE errors listed below."));
         return;
       }
       setDeck(prepareSpiceDeck(net, setup, drawing.spiceModelPacks).deck);
@@ -220,7 +223,7 @@ export function SimulationSheet({
   };
   const addModel = () => {
     if (!/^[A-Za-z0-9_-]+\.(?:lib|cir|mod)$/i.test(modelName)) {
-      setError('Use a simple .lib, .cir or .mod filename.');
+      setError(uiText("Use a simple .lib, .cir or .mod filename."));
       return;
     }
     update({ models: { ...setup.models, [modelName]: modelText } });
@@ -247,7 +250,7 @@ export function SimulationSheet({
   return (
     <section
       className="simulation-sheet"
-      aria-label="Simulation sheet"
+      aria-label={uiText("Simulation sheet")}
       style={{
         flex: 1,
         minHeight: 0,
@@ -264,23 +267,19 @@ export function SimulationSheet({
               icon={<PlayRegular />}
               disabled={!!session}
               onClick={execute}
-            >
-              Run
-            </ToolbarButton>
+            >{uiText("Run")}</ToolbarButton>
             <ToolbarButton
               icon={<StopRegular />}
               disabled={!running}
               onClick={stopSimulation}
-            >
-              Stop
-            </ToolbarButton>
+            >{uiText("Stop")}</ToolbarButton>
           </>,
           toolbarTarget,
         )}
       {(running || stale) && (
         <div role="status" aria-live="polite" style={{ marginBottom: 12 }}>
           {running ? session.status : ''}
-          {stale ? 'Circuit or settings changed since this run' : ''}
+          {stale ? uiText("Circuit or settings changed since this run") : ''}
         </div>
       )}
       {error && (
@@ -288,22 +287,20 @@ export function SimulationSheet({
           role="alert"
           style={{ padding: 12, border: '1px solid #c50f1f', marginBottom: 12 }}
         >
-          {error}
-          <Button onClick={() => setError('')} aria-label="Dismiss error">
+          {uiText(error)}
+          <Button onClick={() => setError('')} aria-label={uiText("Dismiss error")}>
             ×
           </Button>
         </div>
       )}
       {run?.error && !running && (
         <p role="alert">
-          {run.error}{' '}
-          <Button size="small" onClick={() => setTab('diagnostics')}>
-            View diagnostics
-          </Button>
+          {uiText(run.error)}{' '}
+          <Button size="small" onClick={() => setTab('diagnostics')}>{uiText("View diagnostics")}</Button>
         </p>
       )}
       <TabList
-        aria-label="Simulation views"
+        aria-label={uiText("Simulation views")}
         size="small"
         selectedValue={activeTab}
         onTabSelect={(_, data) => setTab(String(data.value))}
@@ -321,7 +318,7 @@ export function SimulationSheet({
       >
         {activeTab === 'measurements' && (
           <section style={{ marginBottom: 20 }}>
-            <h3>Named measurements</h3>
+            <h3>{uiText("Named measurements")}</h3>
             <Button
               size="small"
               onClick={() => {
@@ -332,41 +329,32 @@ export function SimulationSheet({
                     ?.scrollIntoView({ block: 'start' }),
                 );
               }}
-            >
-              Edit measurements and requirements
-            </Button>
+            >{uiText("Edit measurements and requirements")}</Button>
             {run?.explorer ? (
               <table>
                 <thead>
                   <tr>
-                    <th>Measurement</th>
-                    <th>Result</th>
-                    <th>Evidence</th>
+                    <th>{uiText("Measurement")}</th>
+                    <th>{uiText("Result")}</th>
+                    <th>{uiText("Evidence")}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {run.explorer.measurements.map((result) => (
+                <tbody>{run.explorer.measurements.map((result) => (
                     <tr key={result.id}>
                       <th>
                         {run.explorer.definitions.find(
                           (d) => d.id === result.id,
                         )?.name || result.id}
                       </th>
-                      <td>
-                        {result.state === 'valid'
-                          ? `${result.value.toPrecision(7)} ${result.unit}`
-                          : result.state}
-                      </td>
+                      <td>{result.state === 'valid'
+                          ? String((result.value.toPrecision(7))) + " " + String((result.unit))
+                          : result.state}</td>
                       <td>{result.explanation}</td>
                     </tr>
-                  ))}
-                </tbody>
+                  ))}</tbody>
               </table>
             ) : (
-              <p>
-                Define measurements in Circuit Explorer and run the analysis to
-                capture results.
-              </p>
+              <p>{uiText("Define measurements in Circuit Explorer and run the analysis to capture results.")}</p>
             )}
             {run?.explorer && (
               <Button
@@ -378,9 +366,7 @@ export function SimulationSheet({
                     'application/json',
                   )
                 }
-              >
-                Export named measurements
-              </Button>
+              >{uiText("Export named measurements")}</Button>
             )}
           </section>
         )}
@@ -389,18 +375,14 @@ export function SimulationSheet({
             <TabList
               vertical
               size="small"
-              aria-label="Analysis type"
+              aria-label={uiText("Analysis type")}
               selectedValue={setup.analysis.kind}
               onTabSelect={(_, data) =>
                 analysis({ kind: data.value as AnalysisKind })
               }
-            >
-              {analyses.map(([value, label]) => (
-                <Tab key={value} value={value} disabled={running}>
-                  {label}
-                </Tab>
-              ))}
-            </TabList>
+            >{analyses.map(([value, label]) => (
+                <Tab key={value} value={value} disabled={running}>{uiText(label)}</Tab>
+              ))}</TabList>
             <fieldset
               disabled={running}
               className="simulation-analysis-settings"
@@ -408,13 +390,11 @@ export function SimulationSheet({
               <legend>
                 {analyses.find(([kind]) => kind === setup.analysis.kind)?.[1]}
               </legend>
-              <div style={rowStyle}>
-                {input('temperature', 'Temperature (°C)')}
-              </div>
+              <div style={rowStyle}>{input('temperature', uiText("Temperature (°C)"))}</div>
               {setup.analysis.kind === 'tran' && (
                 <div style={rowStyle}>
-                  {input('duration', 'Duration (e.g. 5ms)')}
-                  {input('maxStep', 'Maximum step (e.g. 10us)')}
+                  {input('duration', uiText("Duration (e.g. 5ms)"))}
+                  {input('maxStep', uiText("Maximum step (e.g. 10us)"))}
                   <label>
                     <input
                       type="checkbox"
@@ -423,17 +403,15 @@ export function SimulationSheet({
                         analysis({ initialConditions: e.target.checked })
                       }
                     />
-                    Use initial conditions without bias solve (UIC)
-                  </label>
+                     {uiText("Use initial conditions without bias solve (UIC)")} </label>
                 </div>
               )}
               {['ac', 'noise'].includes(setup.analysis.kind) && (
                 <div style={rowStyle}>
-                  {input('startFrequency', 'Start frequency (Hz)')}
-                  {input('stopFrequency', 'Stop frequency (Hz)')}
+                  {input('startFrequency', uiText("Start frequency (Hz)"))}
+                  {input('stopFrequency', uiText("Stop frequency (Hz)"))}
                   <label style={fieldStyle}>
-                    Points per decade
-                    <input
+                     {uiText("Points per decade")} <input
                       type="number"
                       min="1"
                       max="10000"
@@ -447,10 +425,10 @@ export function SimulationSheet({
               )}
               {setup.analysis.kind === 'dc' && (
                 <div style={rowStyle}>
-                  {input('source', 'Source reference (e.g. V1)')}
-                  {input('sweepStart', 'Start value')}
-                  {input('sweepStop', 'Stop value')}
-                  {input('sweepStep', 'Step')}
+                  {input('source', uiText("Source reference (e.g. V1)"))}
+                  {input('sweepStart', uiText("Start value"))}
+                  {input('sweepStop', uiText("Stop value"))}
+                  {input('sweepStep', uiText("Step"))}
                 </div>
               )}
               {['noise', 'tf', 'pz'].includes(setup.analysis.kind) && (
@@ -458,34 +436,27 @@ export function SimulationSheet({
                   {input(
                     'input',
                     setup.analysis.kind === 'pz'
-                      ? 'Input node'
-                      : 'Input source (e.g. V1)',
+                      ? uiText("Input node")
+                      : uiText("Input source (e.g. V1)"),
                   )}
-                  {input('output', 'Output node')}
-                  {input('reference', 'Reference node')}
+                  {input('output', uiText("Output node"))}
+                  {input('reference', uiText("Reference node"))}
                 </div>
               )}
               {setup.analysis.kind === 'ac' && (
-                <p>
-                  AC analysis uses each source’s AC amplitude, not its transient
-                  sine/pulse settings. Set AC 1 on the input source to read its
-                  transfer response directly.
-                </p>
+                <p>{uiText("AC analysis uses each source’s AC amplitude, not its transient sine/pulse settings. Set AC 1 on the input source to read its transfer response directly.")}</p>
               )}
             </fieldset>
           </div>
           <details className="simulation-optional-section">
             <summary>
-              Experiment notes{' '}
-              <span>
-                {setup.instructions
-                  ? 'View instructions'
-                  : 'Add notes for this experiment'}
-              </span>
+               {uiText("Experiment notes")}{' '}
+              <span>{setup.instructions
+                  ? uiText("View instructions")
+                  : uiText("Add notes for this experiment")}</span>
             </summary>
             <label style={{ ...fieldStyle, maxWidth: 800 }}>
-              Instructions / experiment notes
-              <Textarea
+               {uiText("Instructions / experiment notes")} <Textarea
                 resize="vertical"
                 disabled={running}
                 rows={2}
@@ -497,12 +468,10 @@ export function SimulationSheet({
           <div className="simulation-setup-tables">
             <details className="simulation-optional-section">
               <summary>
-                Parameters{' '}
-                <span>
-                  {Object.keys(setup.parameters).length
-                    ? `${Object.keys(setup.parameters).length} defined`
-                    : 'Reuse named values in your circuit'}
-                </span>
+                 {uiText("Parameters")}{' '}
+                <span>{Object.keys(setup.parameters).length
+                    ? uiText("{{value0}} defined", { value0: (Object.keys(setup.parameters).length) })
+                    : uiText("Reuse named values in your circuit")}</span>
               </summary>
               <SimulationParameters
                 parameters={setup.parameters}
@@ -512,23 +481,21 @@ export function SimulationSheet({
             </details>
             <details className="simulation-optional-section">
               <summary>
-                SPICE models{' '}
-                <span>
-                  {Object.keys(setup.models).length
-                    ? `${Object.keys(setup.models).length} attached`
-                    : 'Attach a device model when needed'}
-                </span>
+                 {uiText("SPICE models")}{' '}
+                <span>{Object.keys(setup.models).length
+                    ? uiText("{{value0}} attached", { value0: (Object.keys(setup.models).length) })
+                    : uiText("Attach a device model when needed")}</span>
               </summary>
               <section
                 className="simulation-models"
-                aria-label="Attached SPICE models"
+                aria-label={uiText("Attached SPICE models")}
               >
-                <h3>Attached SPICE models</h3>
+                <h3>{uiText("Attached SPICE models")}</h3>
                 <table className="simulation-model-table">
                   <thead>
                     <tr>
-                      <th>Filename</th>
-                      <th>Size</th>
+                      <th>{uiText("Filename")}</th>
+                      <th>{uiText("Size")}</th>
                       <th>
                         <Button
                           size="small"
@@ -539,14 +506,11 @@ export function SimulationSheet({
                             setModelName('device.lib');
                             setModelText('');
                           }}
-                        >
-                          Add model
-                        </Button>
+                        >{uiText("Add model")}</Button>
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {Object.entries(setup.models).map(([name, text]) => (
+                  <tbody>{Object.entries(setup.models).map(([name, text]) => (
                       <tr key={name}>
                         <td>
                           <Button
@@ -564,14 +528,13 @@ export function SimulationSheet({
                           {new TextEncoder()
                             .encode(text)
                             .length.toLocaleString()}{' '}
-                          bytes
-                        </td>
+                           {uiText("bytes")} </td>
                         <td>
                           <Button
                             size="small"
                             appearance="subtle"
                             icon={<DeleteRegular />}
-                            aria-label={'Remove ' + name}
+                            aria-label={uiText("Remove ") + name}
                             disabled={running}
                             onClick={() => {
                               const next = { ...setup.models };
@@ -581,22 +544,19 @@ export function SimulationSheet({
                           />
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
+                    ))}</tbody>
                 </table>
                 <div className="simulation-model-editor">
                   <fieldset disabled={running}>
                     <label style={fieldStyle}>
-                      Filename
-                      <Input
+                       {uiText("Filename")} <Input
                         size="small"
                         value={modelName}
                         onChange={(e) => setModelName(e.target.value)}
                       />
                     </label>
                     <label style={fieldStyle}>
-                      Model text
-                      <Textarea
+                       {uiText("Model text")} <Textarea
                         resize="vertical"
                         rows={4}
                         value={modelText}
@@ -605,14 +565,14 @@ export function SimulationSheet({
                     </label>
                     <div className="simulation-model-actions">
                       <input
-                        aria-label="Attach SPICE model file"
+                        aria-label={uiText("Attach SPICE model file")}
                         type="file"
                         accept=".lib,.cir,.mod"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
                           if (file.size > 8 * 1024 * 1024) {
-                            setError('Model exceeds 8 MiB.');
+                            setError(uiText("Model exceeds 8 MiB."));
                             return;
                           }
                           setModelName(file.name);
@@ -623,9 +583,7 @@ export function SimulationSheet({
                         size="small"
                         disabled={running || !modelText}
                         onClick={addModel}
-                      >
-                        Save model
-                      </Button>
+                      >{uiText("Save model")}</Button>
                     </div>
                   </fieldset>
                 </div>
@@ -658,32 +616,27 @@ export function SimulationSheet({
           <div>
             {plots.length > 1 && (
               <label>
-                Result plot{' '}
+                 {uiText("Result plot")}{' '}
                 <select
                   value={plotIndex}
                   onChange={(e) => setPlotIndex(Number(e.target.value))}
-                >
-                  {plots.map((plot, i) => (
+                >{plots.map((plot, i) => (
                     <option key={i} value={i}>
                       {plot.scale
-                        ? 'Spectrum / sweep'
-                        : 'Integrated / scalar results'}{' '}
+                        ? uiText("Spectrum / sweep")
+                        : uiText("Integrated / scalar results")}{' '}
                       ({i + 1})
                     </option>
-                  ))}
-                </select>
+                  ))}</select>
               </label>
             )}
             {!data?.vectors.length ? (
-              <p>No numerical results yet. Configure the circuit and Run.</p>
+              <p>{uiText("No numerical results yet. Configure the circuit and Run.")}</p>
             ) : (
               <>
                 <details open style={{ margin: '12px 0' }}>
-                  <summary>Signals / probes</summary>
-                  <p>
-                    Select outputs to display. Current direction follows the
-                    device’s SPICE pin order. Empty selection shows all signals.
-                  </p>
+                  <summary>{uiText("Signals / probes")}</summary>
+                  <p>{uiText("Select outputs to display. Current direction follows the device’s SPICE pin order. Empty selection shows all signals.")}</p>
                   <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                     {data.vectors
                       .filter((v) => v.name !== data.scale)
@@ -719,21 +672,17 @@ export function SimulationSheet({
                 ))}
                 {activeTab === 'measurements' && (
                   <>
-                    <p>
-                      Statistics over the real component of all accepted samples
-                      (sample-weighted mean/RMS, not an AC RMS voltage
-                      measurement). Transient samples may be nonuniform.
-                    </p>
+                    <p>{uiText("Statistics over the real component of all accepted samples (sample-weighted mean/RMS, not an AC RMS voltage measurement). Transient samples may be nonuniform.")}</p>
                     <table>
                       <thead>
                         <tr>
-                          <th>Signal</th>
-                          <th>Minimum</th>
-                          <th>Maximum</th>
-                          <th>Mean</th>
+                          <th>{uiText("Signal")}</th>
+                          <th>{uiText("Minimum")}</th>
+                          <th>{uiText("Maximum")}</th>
+                          <th>{uiText("Mean")}</th>
                           <th>RMS</th>
-                          <th>Peak–peak</th>
-                          <th>Unit</th>
+                          <th>{uiText("Peak–peak")}</th>
+                          <th>{uiText("Unit")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -763,7 +712,7 @@ export function SimulationSheet({
                               .map((v) => ({
                                 signal: v.name,
                                 unit: v.unit,
-                                interval: 'all accepted samples',
+                                interval: uiText("all accepted samples"),
                                 weighting: 'sample',
                                 ...measurements(v.real),
                               })),
@@ -773,26 +722,21 @@ export function SimulationSheet({
                           'application/json',
                         )
                       }
-                    >
-                      Export measurements
-                    </Button>
+                    >{uiText("Export measurements")}</Button>
                   </>
                 )}
                 {activeTab === 'data' && (
                   <>
                     <p>
                       {(data.vectors[0]?.real.length ?? 0).toLocaleString()}{' '}
-                      samples
-                    </p>
+                       {uiText("samples")} </p>
                     <div style={rowStyle}>
                       <Button
                         disabled={row === 0}
                         onClick={() => setRow(Math.max(0, row - 100))}
-                      >
-                        Previous 100
-                      </Button>
+                      >{uiText("Previous 100")}</Button>
                       <span>
-                        Rows {row + 1}–
+                         {uiText("Rows")} {row + 1}–
                         {Math.min(row + 100, data.vectors[0]?.real.length || 0)}
                       </span>
                       <Button
@@ -800,15 +744,13 @@ export function SimulationSheet({
                           row + 100 >= (data.vectors[0]?.real.length || 0)
                         }
                         onClick={() => setRow(row + 100)}
-                      >
-                        Next 100
-                      </Button>
+                      >{uiText("Next 100")}</Button>
                     </div>
                     <div style={{ overflow: 'auto' }}>
                       <table>
                         <thead>
                           <tr>
-                            <th>Sample</th>
+                            <th>{uiText("Sample")}</th>
                             {data.vectors.map((v) => (
                               <th key={v.name}>
                                 {v.name} [{v.unit}]
@@ -816,8 +758,7 @@ export function SimulationSheet({
                             ))}
                           </tr>
                         </thead>
-                        <tbody>
-                          {Array.from(
+                        <tbody>{Array.from(
                             {
                               length: Math.max(
                                 0,
@@ -834,30 +775,25 @@ export function SimulationSheet({
                                   <td key={v.name}>
                                     {v.real[row + i]?.toPrecision(8)}
                                     {v.imaginary?.[row + i]
-                                      ? ` + j${v.imaginary[row + i].toPrecision(
+                                      ? " + j" + String((v.imaginary[row + i].toPrecision(
                                           8,
-                                        )}`
+                                        )))
                                       : ''}
                                   </td>
                                 ))}
                               </tr>
                             ),
-                          )}
-                        </tbody>
+                          )}</tbody>
                       </table>
                     </div>
                   </>
                 )}
                 {!running && run && (
                   <div style={rowStyle}>
-                    <Button onClick={() => exportResult(run, data, 'csv')}>
-                      Export CSV
-                    </Button>
+                    <Button onClick={() => exportResult(run, data, 'csv')}>{uiText("Export CSV")}</Button>
                     <Button
                       onClick={() => exportResult(run, originalData, 'json')}
-                    >
-                      Export JSON
-                    </Button>
+                    >{uiText("Export JSON")}</Button>
                     <Button
                       onClick={() =>
                         exportResult(
@@ -869,9 +805,7 @@ export function SimulationSheet({
                           'raw',
                         )
                       }
-                    >
-                      Export SPICE raw
-                    </Button>
+                    >{uiText("Export SPICE raw")}</Button>
                   </div>
                 )}
               </>
@@ -880,25 +814,21 @@ export function SimulationSheet({
         )}
         {activeTab === 'history' && (
           <div>
-            <p>
-              Each run records its own settings and solver identity. Pin a
-              compatible run to overlay as a dashed baseline.
-            </p>
+            <p>{uiText("Each run records its own settings and solver identity. Pin a compatible run to overlay as a dashed baseline.")}</p>
             {setup.runs.length === 0 ? (
-              <p>No runs yet.</p>
+              <p>{uiText("No runs yet.")}</p>
             ) : (
               <table>
                 <thead>
                   <tr>
-                    <th>Acquisition</th>
-                    <th>Analysis</th>
-                    <th>State</th>
-                    <th>Data</th>
-                    <th>Actions</th>
+                    <th>{uiText("Acquisition")}</th>
+                    <th>{uiText("Analysis")}</th>
+                    <th>{uiText("State")}</th>
+                    <th>{uiText("Data")}</th>
+                    <th>{uiText("Actions")}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {[...setup.runs].reverse().map((r) => (
+                <tbody>{[...setup.runs].reverse().map((r) => (
                     <tr key={r.id}>
                       <th>
                         <Button
@@ -920,8 +850,7 @@ export function SimulationSheet({
                       </th>
                       <td>{r.analysis.kind}</td>
                       <td>
-                        {r.state} · {r.samples} samples
-                      </td>
+                        {r.state} · {r.samples}  {uiText("samples")} </td>
                       <td>{r.dataState}</td>
                       <td>
                         <Button
@@ -934,9 +863,7 @@ export function SimulationSheet({
                               })),
                             })
                           }
-                        >
-                          {r.pinned ? 'Unpin' : 'Pin baseline'}
-                        </Button>
+                        >{r.pinned ? uiText("Unpin") : uiText("Pin baseline")}</Button>
                         <Button
                           disabled={running}
                           onClick={() =>
@@ -945,9 +872,7 @@ export function SimulationSheet({
                               parameters: { ...r.parameters },
                             })
                           }
-                        >
-                          Restore settings
-                        </Button>
+                        >{uiText("Restore settings")}</Button>
                         <Button
                           disabled={r.dataState !== 'available'}
                           onClick={() =>
@@ -956,13 +881,10 @@ export function SimulationSheet({
                               ids: [r.id],
                             })
                           }
-                        >
-                          Remove data
-                        </Button>
+                        >{uiText("Remove data")}</Button>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
+                  ))}</tbody>
               </table>
             )}
           </div>
@@ -971,33 +893,24 @@ export function SimulationSheet({
           <div>
             {run && (
               <p>
-                Solver: {run.backend} · {run.buildId}
+                 {uiText("Solver:")} {run.backend} · {run.buildId}
               </p>
             )}
-            <p>
-              Browser: isolated WebAssembly worker, analogue models. Electron:
-              isolated native process with bundled XSPICE modules. Stop
-              terminates the isolated solver and preserves accepted samples;
-              pause and live controls are not exposed by these builds.
-            </p>
-            <Button onClick={showDeck}>Generate circuit text</Button>
+            <p>{uiText("Browser: isolated WebAssembly worker, analogue models. Electron: isolated native process with bundled XSPICE modules. Stop terminates the isolated solver and preserves accepted samples; pause and live controls are not exposed by these builds.")}</p>
+            <Button onClick={showDeck}>{uiText("Generate circuit text")}</Button>
             {deck && (
               <>
                 <Button
                   onClick={() => download('simulation.cir', deck, 'text/plain')}
-                >
-                  Export circuit
-                </Button>
+                >{uiText("Export circuit")}</Button>
                 <pre style={{ whiteSpace: 'pre-wrap' }}>{deck}</pre>
               </>
             )}
-            <h3>Solver log</h3>
-            <pre style={{ whiteSpace: 'pre-wrap' }}>
-              {originalData?.log ||
+            <h3>{uiText("Solver log")}</h3>
+            <pre style={{ whiteSpace: 'pre-wrap' }}>{originalData?.log ||
                 run?.diagnosticLog ||
                 run?.error ||
-                'No solver log for this acquisition.'}
-            </pre>
+                uiText("No solver log for this acquisition.")}</pre>
           </div>
         )}
       </div>

@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import {
   desktopSecret,
   isElectron,
@@ -152,6 +154,7 @@ export const ChatPanel: React.FC<{
   onClose: () => void;
   project?: ChatProject;
 }> = ({ open, onClose, project }) => {
+  useUiTextLanguage();
   const store = useStore<docDrawing>();
   const [settings, setSettings] = useState(loadSettings);
   const [connection, setConnection] = useState<ChatConnection>();
@@ -206,7 +209,7 @@ export const ChatPanel: React.FC<{
       setModels([]);
       setConfigure(false);
       setError(
-        'The Google account changed or signed out. Reconnect Gemini to continue.',
+        uiText("The Google account changed or signed out. Reconnect Gemini to continue."),
       );
     });
   }, [geminiGoogle]);
@@ -262,7 +265,7 @@ export const ChatPanel: React.FC<{
           setError(
             e instanceof Error
               ? e.message
-              : 'Could not restore the AI connection.',
+              : uiText("Could not restore the AI connection."),
           );
       } finally {
         if (active) setRestoring(false);
@@ -300,7 +303,7 @@ export const ChatPanel: React.FC<{
     reset();
     if (!remoteRevoked)
       setError(
-        'Signed out locally, but remote sign-out was not confirmed. Disconnect TinyCAD in ChatGPT Settings.',
+        uiText("Signed out locally, but remote sign-out was not confirmed. Disconnect TinyCAD in ChatGPT Settings."),
       );
     setConnection(undefined);
     setModels([]);
@@ -379,7 +382,7 @@ export const ChatPanel: React.FC<{
     )
       return;
     if (settings.provider === 'openai' && !isChatGptModel(settings.model)) {
-      setError('Choose a Sol, Luna or Astra model.');
+      setError(uiText("Choose a Sol, Luna or Astra model."));
       return;
     }
     setBusy(true);
@@ -518,10 +521,10 @@ export const ChatPanel: React.FC<{
     } catch (e) {
       setError(
         abort.signal.aborted
-          ? 'Stopped. Completed edits remain in the drawing and can be undone.'
+          ? uiText("Stopped. Completed edits remain in the drawing and can be undone.")
           : e instanceof Error
           ? e.message
-          : 'Chat failed.',
+          : uiText("Chat failed."),
       );
     } finally {
       controller.current = undefined;
@@ -534,17 +537,17 @@ export const ChatPanel: React.FC<{
       <aside
         id="tinycad-chat"
         className="chat-panel"
-        aria-label="TinyCAD AI assistant"
+        aria-label={uiText("TinyCAD AI assistant")}
         hidden={!open}
       >
         <header>
-          <strong>TinyCAD assistant</strong>
+          <strong>{uiText("TinyCAD assistant")}</strong>
           <div>
             <button
               type="button"
               className="chat-icon-button"
-              aria-label="AI settings"
-              title="AI settings"
+              aria-label={uiText("AI settings")}
+              title={uiText("AI settings")}
               aria-haspopup="dialog"
               disabled={busy || savingConnection || restoring}
               onClick={() => setConfigure(true)}
@@ -566,8 +569,8 @@ export const ChatPanel: React.FC<{
             <button
               type="button"
               className="chat-icon-button"
-              aria-label="New chat"
-              title="New chat"
+              aria-label={uiText("New chat")}
+              title={uiText("New chat")}
               disabled={busy}
               onClick={() => {
                 reset();
@@ -591,7 +594,7 @@ export const ChatPanel: React.FC<{
                 <path d="m15 3 6 6M10 14l1-5L18 2a2.1 2.1 0 0 1 3 3l-7 7-4 2z" />
               </svg>
             </button>
-            <button type="button" aria-label="Close chat" onClick={onClose}>
+            <button type="button" aria-label={uiText("Close chat")} onClick={onClose}>
               ×
             </button>
           </div>
@@ -621,7 +624,7 @@ export const ChatPanel: React.FC<{
           ref={transcript}
           className={`chat-transcript${
             !authenticated && !messages.length
-              ? ' chat-transcript-signed-out'
+              ? " chat-transcript-signed-out"
               : ''
           }`}
           role="log"
@@ -634,22 +637,16 @@ export const ChatPanel: React.FC<{
               className="chat-sign-in"
               disabled={restoring}
               onClick={() => setConfigure(true)}
-            >
-              {chatGPTSignInAvailable
-                ? 'Click here to Sign in to use AI'
-                : 'Click here to connect AI'}
-            </button>
+            >{chatGPTSignInAvailable
+                ? uiText("Click here to Sign in to use AI")
+                : uiText("Click here to connect AI")}</button>
           )}
           {authenticated && !messages.length && (
-            <p>
-              Describe a circuit, ask about your drawing, or attach a datasheet
-              or circuit image. The assistant can read and edit the open
-              circuit. Use Undo to revert an edit.
-            </p>
+            <p>{uiText("Describe a circuit, ask about your drawing, or attach a datasheet or circuit image. The assistant can read and edit the open circuit. Use Undo to revert an edit.")}</p>
           )}
           <ChatTranscript messages={messages} />
           {downloads.length > 0 && (
-            <section aria-label="Chat files" className="chat-files">
+            <section aria-label={uiText("Chat files")} className="chat-files">
               {downloads.map((file, i) => (
                 <div key={i}>
                   <a href={file.url} download={file.name}>
@@ -661,30 +658,26 @@ export const ChatPanel: React.FC<{
           )}
         </div>
         {error && (
-          <div className="chat-error" role="alert">
-            {error}
-          </div>
+          <div className="chat-error" role="alert">{uiText(error)}</div>
         )}
         {welcome && <ChatGPTPlanWelcome onClose={() => setWelcome(false)} />}
         <form onSubmit={submit} className="chat-compose">
           {chatGPT?.sharing && (
             <div className="chat-plan-indicator">
               <span>
-                Using ChatGPT{settings.model && ' '}
+                 {uiText("Using ChatGPT")}{settings.model && ' '}
                 {modelLabel(settings.model).replace(
                   /^GPT-(\d+(?:\.\d+)?) (Sol|Luna|Astra)/i,
                   '$2 $1',
                 )}
               </span>
-              <button type="button" onClick={openChatGPTUsage}>
-                Manage usage
-              </button>
+              <button type="button" onClick={openChatGPTUsage}>{uiText("Manage usage")}</button>
             </div>
           )}
           {geminiGoogle && (
             <div className="chat-plan-indicator">
               <span>
-                Using Google account · {geminiGoogle.email} ·{' '}
+                 {uiText("Using Google account ·")} {geminiGoogle.email} ·{' '}
                 {geminiGoogle.projectId}
               </span>
             </div>
@@ -694,14 +687,11 @@ export const ChatPanel: React.FC<{
               id="chat-model-hint"
               className="chat-model-hint"
               role="status"
-            >
-              Choose a model using the model icon before sending. You can write
-              your message now.
-            </small>
+            >{uiText("Choose a model using the model icon before sending. You can write your message now.")}</small>
           )}
           <textarea
             id="chat-prompt"
-            aria-label="Message"
+            aria-label={uiText("Message")}
             ref={inputRef}
             value={input}
             disabled={busy || !authenticated}
@@ -709,7 +699,7 @@ export const ChatPanel: React.FC<{
               authenticated && !settings.model ? 'chat-model-hint' : undefined
             }
             rows={3}
-            placeholder="Add a 555 timer circuit, or explain this net…"
+            placeholder={uiText("Add a 555 timer circuit, or explain this net…")}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -718,25 +708,23 @@ export const ChatPanel: React.FC<{
               }
             }}
           />
-          <div className="chat-attachment-status" role="status">
-            {preparingAttachments ? 'Preparing attachments…' : ''}
-          </div>
+          <div className="chat-attachment-status" role="status">{preparingAttachments ? uiText("Preparing attachments…") : ''}</div>
           {project?.active && (
             <small className="chat-model-hint">
-              Active reference when sending: {project.active.name}
+               {uiText("Active reference when sending:")} {project.active.name}
             </small>
           )}
           {files.map((f, i) => (
             <div key={i} className="chat-attachment">
               <span>
                 {f.name}{' '}
-                <small>({Math.max(1, Math.ceil(f.size / 1024))} KiB)</small>
+                <small>({Math.max(1, Math.ceil(f.size / 1024))}  {uiText("KiB)")}</small>
               </span>
               <button
                 type="button"
                 disabled={busy || !authenticated || !settings.model}
-                aria-label={`Remove ${f.name}`}
-                title={`Remove ${f.name}`}
+                aria-label={uiText("Remove {{value0}}", { value0: (f.name) })}
+                title={uiText("Remove {{value0}}", { value0: (f.name) })}
                 onClick={() =>
                   setFiles((previous) => previous.filter((_, j) => i !== j))
                 }
@@ -760,8 +748,7 @@ export const ChatPanel: React.FC<{
           {files.some((f) => f.type === 'application/pdf') &&
             ['compatible', 'ollama'].includes(settings.provider) && (
               <label>
-                PDF pages (up to 20; blank = all)
-                <input
+                 {uiText("PDF pages (up to 20; blank = all)")} <input
                   value={pdfPages}
                   disabled={busy || !authenticated || !settings.model}
                   placeholder="1-4,12"
@@ -781,15 +768,14 @@ export const ChatPanel: React.FC<{
               aria-disabled={busy || !authenticated || !settings.model}
               title={
                 !authenticated
-                  ? 'Connect AI before attaching files.'
+                  ? uiText("Connect AI before attaching files.")
                   : !settings.model
-                  ? 'Choose a model before attaching files.'
-                  : 'Attach up to six PDF or image files, totaling at most 10 MiB.'
+                  ? uiText("Choose a model before attaching files.")
+                  : uiText("Attach up to six PDF or image files, totaling at most 10 MiB.")
               }
             >
-              Import PDF/image
-              <input
-                aria-label="Attach PDF or image"
+               {uiText("Import PDF/image")} <input
+                aria-label={uiText("Attach PDF or image")}
                 type="file"
                 multiple
                 accept="application/pdf,image/png,image/jpeg,image/webp"
@@ -807,16 +793,14 @@ export const ChatPanel: React.FC<{
                     setError(
                       e instanceof Error
                         ? e.message
-                        : 'Could not attach files.',
+                        : uiText("Could not attach files."),
                     );
                   }
                 }}
               />
             </label>
             {busy ? (
-              <button type="button" onClick={() => controller.current?.abort()}>
-                Stop
-              </button>
+              <button type="button" onClick={() => controller.current?.abort()}>{uiText("Stop")}</button>
             ) : (
               <button
                 type="submit"
@@ -825,9 +809,7 @@ export const ChatPanel: React.FC<{
                   !settings.model ||
                   (!input.trim() && !files.length)
                 }
-              >
-                Send
-              </button>
+              >{uiText("Send")}</button>
             )}
           </div>
         </form>

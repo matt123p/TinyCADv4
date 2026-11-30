@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useSyncExternalStore } from 'react';
 import { useDispatch, useStore } from 'react-redux';
 import { docDrawing } from '../../state/undo/undo';
@@ -25,6 +27,7 @@ import {
 } from '../../simulation/session';
 
 export function SimulationFailureDialog() {
+  useUiTextLanguage();
   const dispatch = useDispatch(),
     store = useStore<docDrawing>();
   const failure = useSyncExternalStore(subscribeSession, getSimulationFailure);
@@ -59,17 +62,13 @@ export function SimulationFailureDialog() {
     >
       <DialogSurface>
         <DialogBody>
-          <DialogTitle>Simulation failed</DialogTitle>
+          <DialogTitle>{uiText("Simulation failed")}</DialogTitle>
           <DialogContent style={{ color: tokens.colorPaletteRedForeground1 }}>
             {failure}
           </DialogContent>
           <DialogActions>
-            <Button onClick={dismissSimulationFailure}>
-              OK
-            </Button>
-            <Button appearance="primary" onClick={viewDiagnostics}>
-              View diagnostics
-            </Button>
+            <Button onClick={dismissSimulationFailure}>{uiText("OK")}</Button>
+            <Button appearance="primary" onClick={viewDiagnostics}>{uiText("View diagnostics")}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

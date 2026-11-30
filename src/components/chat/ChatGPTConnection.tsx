@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { isElectron } from '../../io/apiServer';
 import {
@@ -15,6 +17,7 @@ export function ChatGPTConnection({
   onConnected: (account: ChatGPTAccount, models: string[]) => void;
   onDisconnected: (account: ChatGPTAccount) => void;
 }) {
+  useUiTextLanguage();
   const [account, setAccount] = useState<ChatGPTAccount>();
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
@@ -52,7 +55,7 @@ export function ChatGPTConnection({
     setConnecting(true);
     const popup = !isElectron ? window.open('about:blank', '_blank') : null;
     if (!isElectron && !popup) {
-      setError('Allow the sign-in popup, then try again.');
+      setError(uiText("Allow the sign-in popup, then try again."));
       setConnecting(false);
       return;
     }
@@ -96,7 +99,7 @@ export function ChatGPTConnection({
           if (active.current) {
             setConnecting(false);
             setError(
-              e instanceof Error ? e.message : 'ChatGPT sign-in failed.',
+              e instanceof Error ? e.message : uiText("ChatGPT sign-in failed."),
             );
           }
         }
@@ -110,7 +113,7 @@ export function ChatGPTConnection({
         );
       pendingId.current = undefined;
       setConnecting(false);
-      setError(e instanceof Error ? e.message : 'ChatGPT sign-in failed.');
+      setError(e instanceof Error ? e.message : uiText("ChatGPT sign-in failed."));
     }
   };
   const cancel = async () => {
@@ -123,33 +126,23 @@ export function ChatGPTConnection({
   return (
     <section
       className="chat-chatgpt-connection"
-      aria-label="Sign in with ChatGPT"
+      aria-label={uiText("Sign in with ChatGPT")}
     >
-      <strong>Use your ChatGPT account</strong>
-      <small>
-        Sign in with ChatGPT requires an eligible paid ChatGPT subscription.
-        Running AI requests in TinyCAD uses your ChatGPT allowance and counts
-        towards your plan limits. This option does not require an API key.
-      </small>
+      <strong>{uiText("Use your ChatGPT account")}</strong>
+      <small>{uiText("Sign in with ChatGPT requires an eligible paid ChatGPT subscription. Running AI requests in TinyCAD uses your ChatGPT allowance and counts towards your plan limits. This option does not require an API key.")}</small>
       {account?.memoryOnly && (
-        <p role="status">
-          Secure storage is unavailable. Your ChatGPT sign-in will stay in
-          memory for this session only.
-        </p>
+        <p role="status">{uiText("Secure storage is unavailable. Your ChatGPT sign-in will stay in memory for this session only.")}</p>
       )}
       {account?.identity?.email && (
         <strong className="chat-account-email">{account.identity.email}</strong>
       )}
       {connecting ? (
         <div role="status">
-          <span>Complete sign-in in your browser…</span>{' '}
-          <button type="button" onClick={cancel}>
-            Cancel sign-in
-          </button>
+          <span>{uiText("Complete sign-in in your browser…")}</span>{' '}
+          <button type="button" onClick={cancel}>{uiText("Cancel sign-in")}</button>
         </div>
       ) : (
-        <div className="chat-chatgpt-actions">
-          {account?.identity?.email ? (
+        <div className="chat-chatgpt-actions">{account?.identity?.email ? (
             <>
               <button
                 type="button"
@@ -166,22 +159,20 @@ export function ChatGPTConnection({
                     await useAccount(account);
                   } catch (e) {
                     setError(
-                      e instanceof Error ? e.message : 'Could not connect.',
+                      e instanceof Error ? e.message : uiText("Could not connect."),
                     );
                   } finally {
                     if (active.current) setConnecting(false);
                   }
                 }}
               >
-                Continue as {account.identity.email}
+                 {uiText("Continue as")} {account.identity.email}
               </button>
               <button
                 type="button"
                 disabled={disabled || !account.available}
                 onClick={() => start(true)}
-              >
-                Sign in with a different account
-              </button>
+              >{uiText("Sign in with a different account")}</button>
             </>
           ) : (
             <button
@@ -189,28 +180,17 @@ export function ChatGPTConnection({
               data-oai-siwc-button=""
               disabled={disabled || !account?.available}
               onClick={() => start()}
-            >
-              Sign in with ChatGPT
-            </button>
-          )}
-        </div>
+            >{uiText("Sign in with ChatGPT")}</button>
+          )}</div>
       )}
       {account?.available === false && (
-        <small>
-          Account sign-in is available in TinyCAD Desktop and locally hosted
-          TinyCAD. You can use an API key on this host.
-        </small>
+        <small>{uiText("Account sign-in is available in TinyCAD Desktop and locally hosted TinyCAD. You can use an API key on this host.")}</small>
       )}
       {account?.connected && !account.sharing && (
-        <small>
-          ChatGPT plan usage is not enabled. Continue with this account to grant
-          access, or select Use API Key.
-        </small>
+        <small>{uiText("ChatGPT plan usage is not enabled. Continue with this account to grant access, or select Use API Key.")}</small>
       )}
       {error && (
-        <p role="alert" className="chat-account-error">
-          {error}
-        </p>
+        <p role="alert" className="chat-account-error">{uiText(error)}</p>
       )}
     </section>
   );

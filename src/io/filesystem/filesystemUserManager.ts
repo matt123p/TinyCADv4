@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import { drawingFileName, isCompressedDrawing, isDrawingFile, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
 import { Dispatch } from 'redux';
@@ -114,8 +115,8 @@ export class FileSystemUserManager implements UserManager {
 
       const [selected] = await window.showOpenFilePicker({
         types: [
-          { description: 'TinyCAD drawings', accept: { 'application/octet-stream': ['.dsn', '.dzn'] } },
-          { description: 'TinyCAD libraries', accept: { 'application/binary': ['.tclib'] } },
+          { description: uiText("TinyCAD drawings"), accept: { 'application/octet-stream': ['.dsn', '.dzn'] } },
+          { description: uiText("TinyCAD libraries"), accept: { 'application/binary': ['.tclib'] } },
         ],
         excludeAcceptAllOption: true,
       });
@@ -181,7 +182,7 @@ export class FileSystemUserManager implements UserManager {
       const pickerOpts: SaveFilePickerOptions = {
         types: [
           {
-            description: 'TinyCAD libraries',
+            description: uiText("TinyCAD libraries"),
             accept: {
               'application/binary': ['.tclib'],
             },

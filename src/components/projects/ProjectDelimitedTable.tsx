@@ -1,16 +1,18 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useMemo, useState } from 'react';
 import { Button, Select } from '@fluentui/react-components';
 import Papa from 'papaparse';
 
 const separators = [
-  { value: ',', label: 'Comma (,)' },
-  { value: ';', label: 'Semicolon (;)' },
-  { value: '|', label: 'Pipe (|)' },
-  { value: '\t', label: 'Tab' },
-  { value: '^', label: 'Caret (^)' },
-  { value: ':', label: 'Colon (:)' },
-  { value: '\x1e', label: 'Record separator' },
-  { value: '\x1f', label: 'Unit separator' },
+  { value: ',', get label() { return uiText("Comma (,)"); } },
+  { value: ';', get label() { return uiText("Semicolon (;)"); } },
+  { value: '|', get label() { return uiText("Pipe (|)"); } },
+  { value: '\t', get label() { return uiText("Tab"); } },
+  { value: '^', get label() { return uiText("Caret (^)"); } },
+  { value: ':', get label() { return uiText("Colon (:)"); } },
+  { value: '\x1e', get label() { return uiText("Record separator"); } },
+  { value: '\x1f', get label() { return uiText("Unit separator"); } },
 ];
 const delimitersToGuess = separators.map(({ value }) => value);
 const previewRows = 50_000;
@@ -79,6 +81,7 @@ export default function ProjectDelimitedTable({
   text: string;
   name: string;
 }) {
+  useUiTextLanguage();
   const [separator, setSeparator] = useState('');
   const [page, setPage] = useState(0);
   const result = useMemo(
@@ -92,11 +95,9 @@ export default function ProjectDelimitedTable({
   if (!active) return null;
   if (!result)
     return (
-      <p>
-        This file is too large for table preview. Open Text to see the contents.
-      </p>
+      <p>{uiText("This file is too large for table preview. Open Text to see the contents.")}</p>
     );
-  if (!result.rows.length) return <p>This file has no rows.</p>;
+  if (!result.rows.length) return <p>{uiText("This file has no rows.")}</p>;
 
   const automatic =
     !separator && result.detected
@@ -111,7 +112,7 @@ export default function ProjectDelimitedTable({
     <div className="project-table-preview">
       <div className="project-preview-actions project-table-controls">
         <label>
-          Separator{' '}
+           {uiText("Separator")}{' '}
           <Select
             value={separator}
             onChange={(_, { value }) => {
@@ -119,9 +120,7 @@ export default function ProjectDelimitedTable({
               setPage(0);
             }}
           >
-            <option value="">
-              {automatic ? `Auto (${automatic})` : 'Auto'}
-            </option>
+            <option value="">{automatic ? uiText("Auto ({{value0}})", { value0: (automatic) }) : uiText("Auto")}</option>
             {separators.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
@@ -135,36 +134,32 @@ export default function ProjectDelimitedTable({
               size="small"
               disabled={!currentPage}
               onClick={() => setPage(currentPage - 1)}
-            >
-              Previous
-            </Button>
+            >{uiText("Previous")}</Button>
             <span aria-live="polite">
-              Rows {start + 1}–{end} of {result.rows.length}
+               {uiText("Rows")} {start + 1}–{end}  {uiText("of")} {result.rows.length}
             </span>
             <Button
               size="small"
               disabled={currentPage === lastPage}
               onClick={() => setPage(currentPage + 1)}
-            >
-              Next
-            </Button>
+            >{uiText("Next")}</Button>
           </>
         )}
       </div>
       {!result.detected && (
-        <p>No separator detected. Choose one to split the text into columns.</p>
+        <p>{uiText("No separator detected. Choose one to split the text into columns.")}</p>
       )}
       {result.invalidQuotes && (
-        <p>Some fields have invalid quotes. Check the Text tab for details.</p>
+        <p>{uiText("Some fields have invalid quotes. Check the Text tab for details.")}</p>
       )}
       {result.limited && (
-        <p>Showing the first {previewRows.toLocaleString()} rows.</p>
+        <p>{uiText("Showing the first")} {previewRows.toLocaleString()}  {uiText("rows.")}</p>
       )}
       <div
         className="project-table-scroll"
         tabIndex={0}
         role="region"
-        aria-label="Delimited data"
+        aria-label={uiText("Delimited data")}
       >
         <table aria-label={name}>
           <tbody>

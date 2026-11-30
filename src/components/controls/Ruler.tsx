@@ -109,7 +109,7 @@ export const Ruler: React.FC<RulerProps> = (props) => {
         ctx.fillStyle = 'black';
         ctx.strokeStyle = 'black';
         ctx.lineWidth = 1;
-        ctx.font = '10px sans-serif';
+        ctx.font = "10px sans-serif";
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
 

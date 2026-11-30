@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React from 'react';
 import type { GitCommit, GitSnapshot } from '../../io/projectGit';
 
@@ -37,7 +39,7 @@ function graphRows(commits: GitCommit[]) {
 export default function ProjectGitGraph({
   commits,
   snapshot,
-  label = 'Commit graph',
+  label = uiText("Commit graph"),
   collapsible = true,
 }: {
   commits: GitCommit[];
@@ -45,6 +47,7 @@ export default function ProjectGitGraph({
   label?: string;
   collapsible?: boolean;
 }) {
+  useUiTextLanguage();
   const rows = graphRows(commits);
   const width = x(
     rows.reduce(
@@ -68,7 +71,7 @@ export default function ProjectGitGraph({
   );
   const graph = (
     <>
-      {!rows.length && <p>No commits yet.</p>}
+      {!rows.length && <p>{uiText("No commits yet.")}</p>}
       <ol className="project-git-graph" aria-label={label}>
         {rows.map(({ commit, before, after, current, node, parents }) => (
           <li key={commit.id}>
@@ -115,7 +118,7 @@ export default function ProjectGitGraph({
   );
   return collapsible ? (
     <details className="project-git-group" open>
-      <summary>Commit Graph</summary>
+      <summary>{uiText("Commit Graph")}</summary>
       {graph}
     </details>
   ) : graph;

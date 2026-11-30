@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useState } from 'react';
 import { Attachment, ChatMessage, ToolCall } from '../../chat/types';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -23,13 +25,12 @@ function Disclosure({
   );
 }
 function ViewedImage({ file }: { file: Attachment }) {
+  useUiTextLanguage();
   const src = `data:${file.mime};base64,${file.data}`;
   return (
-    <Disclosure className="chat-viewed-image" title="Model viewed an image">
-      <img src={src} alt={`Image viewed by the model: ${file.name}`} />
-      <a href={src} download={file.name}>
-        Save image
-      </a>
+    <Disclosure className="chat-viewed-image" title={uiText("Model viewed an image")}>
+      <img src={src} alt={uiText("Image viewed by the model: {{value0}}", { value0: (file.name) })} />
+      <a href={src} download={file.name}>{uiText("Save image")}</a>
     </Disclosure>
   );
 }
@@ -42,13 +43,14 @@ function ToolActivity({
   result?: ChatMessage['result'];
   working: boolean;
 }) {
+  useUiTextLanguage();
   const state = result
     ? result.error
-      ? 'Failed'
-      : 'Completed'
+      ? uiText("Failed")
+      : uiText("Completed")
     : working
-    ? 'Running'
-    : 'Not completed';
+    ? uiText("Running")
+    : uiText("Not completed");
   return (
     <Disclosure
       className="chat-tool"
@@ -57,22 +59,20 @@ function ToolActivity({
           {state}: {call.name}
         </>
       }
-    >
-      {() => (
+    >{() => (
         <>
           <div className="chat-tool-section">
-            <strong>Arguments</strong>
+            <strong>{uiText("Arguments")}</strong>
             <pre>{JSON.stringify(call.arguments, null, 2)}</pre>
           </div>
           {result && (
             <div className="chat-tool-section">
-              <strong>Result</strong>
+              <strong>{uiText("Result")}</strong>
               <pre>{JSON.stringify(result.data, null, 2)}</pre>
             </div>
           )}
         </>
-      )}
-    </Disclosure>
+      )}</Disclosure>
   );
 }
 function isImage(file: Attachment) {
@@ -88,6 +88,7 @@ function Turn({
   user: ChatMessage;
   messages: ChatMessage[];
 }) {
+  useUiTextLanguage();
   const working = user.status === 'working';
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -138,20 +139,20 @@ function Turn({
         <Disclosure
           key={search.id}
           className="chat-tool"
-          title="Searched the web"
+          title={uiText("Searched the web")}
         >
           <pre>{JSON.stringify(search.action, null, 2)}</pre>
         </Disclosure>
       ))}
       {message.reasoning && (
-        <Disclosure className="chat-reasoning" title="Thinking">
+        <Disclosure className="chat-reasoning" title={uiText("Thinking")}>
           <ChatMarkdown text={message.reasoning} />
         </Disclosure>
       )}
       {!!message.calls?.length && (
         <>
           {message.text && (
-            <Disclosure className="chat-progress" title="Progress update">
+            <Disclosure className="chat-progress" title={uiText("Progress update")}>
               <ChatMarkdown text={message.text} />
             </Disclosure>
           )}
@@ -175,18 +176,18 @@ function Turn({
     </React.Fragment>
   ));
   const state = working
-    ? 'Working…'
+    ? uiText("Working…")
     : user.status === 'error'
-    ? 'Stopped with an issue'
+    ? uiText("Stopped with an issue")
     : user.status === 'stopped'
-    ? 'Stopped'
-    : 'Worked';
+    ? uiText("Stopped")
+    : uiText("Worked");
   return (
     <>
-      <article className="chat-message chat-user" aria-label="Your message">
+      <article className="chat-message chat-user" aria-label={uiText("Your message")}>
         <div className="chat-text">{user.text}</div>
         {user.attachments?.map((file, i) => (
-          <small key={i}>Attached: {file.name}</small>
+          <small key={i}>{uiText("Attached:")} {file.name}</small>
         ))}
       </article>
       {hasActivity && (
@@ -197,7 +198,7 @@ function Turn({
               <span
                 className={
                   working
-                    ? 'chat-activity-state chat-activity-working'
+                    ? "chat-activity-state chat-activity-working"
                     : 'chat-activity-state'
                 }
               >
@@ -212,7 +213,7 @@ function Turn({
               {tools.length > 0 && (
                 <span>
                   {' '}
-                  · {tools.length} tool {tools.length === 1 ? 'call' : 'calls'}
+                  · {tools.length}  {uiText("tool")} {tools.length === 1 ? uiText("call") : uiText("calls")}
                 </span>
               )}
               {imageCount > 0 && (
@@ -220,8 +221,8 @@ function Turn({
                   {' '}
                   ·{' '}
                   {imageCount === 1
-                    ? 'Model viewed an image'
-                    : `Model viewed ${imageCount} images`}
+                    ? uiText("Model viewed an image")
+                    : uiText("Model viewed {{value0}} images", { value0: (imageCount) })}
                 </span>
               )}
             </>
@@ -249,7 +250,7 @@ function Turn({
               <Disclosure
                 className="chat-progress"
                 key={i}
-                title="Retrying reply"
+                title={uiText("Retrying reply")}
               >
                 <p>{event.text}</p>
               </Disclosure>
@@ -263,13 +264,12 @@ function Turn({
           {activity}
           {working && (
             <p className="chat-activity-pending">
-              {user.currentActivity || 'Preparing the request'} ·{' '}
+              {user.currentActivity || uiText("Preparing the request")} ·{' '}
               {Math.max(
                 0,
                 Math.floor((now - (user.activityStarted || now)) / 1000),
               )}
-              s elapsed
-              {user.liveReasoning && (
+               {uiText("s elapsed")} {user.liveReasoning && (
                 <span className="chat-live-progress">
                   {user.liveReasoning.slice(-6000)}
                 </span>

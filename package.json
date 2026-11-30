@@ -36,6 +36,7 @@
     "drawing-server-bundle": "node scripts/build-drawing-server-bundle.mjs",
     "test:drawing-server": "npm run drawing-server-bundle && node --test scripts/tests/drawing-server.test.mjs",
     "check:i18n": "node scripts/check-translations.mjs",
+    "test:i18n": "node --test scripts/tests/i18n.test.mjs",
     "typecheck:server": "tsc --noEmit -p renderer/tsconfig.json",
     "dev": "concurrently -k \"npm run start:electron\" \"npm:electron\"",
     "dist": "rimraf dist release && node scripts/dist.mjs",

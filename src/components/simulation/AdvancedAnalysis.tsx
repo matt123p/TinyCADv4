@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
@@ -54,10 +56,10 @@ const newStudy = (kind: StudyDefinition['kind']): StudyDefinition => ({
   id: uid(),
   name:
     kind === 'monteCarlo'
-      ? 'Tolerance study'
+      ? uiText("Tolerance study")
       : kind === 'corners'
-      ? 'Corner search'
-      : 'Test suite',
+      ? uiText("Corner search")
+      : uiText("Test suite"),
   kind,
   seed: 1,
   count: 20,
@@ -97,6 +99,7 @@ export function AdvancedAnalysis({
   fresh: boolean;
   onAcquisition?: (id: string) => void;
 }) {
+  useUiTextLanguage();
   const setup = sheet.simulation,
     dispatch = useDispatch(),
     store = useStore<docDrawing>();
@@ -408,7 +411,7 @@ export function AdvancedAnalysis({
           },
           {
             id: 'guided_corner',
-            name: response === 'bandpass' ? 'Half-power bandwidth' : 'Cutoff',
+            name: response === 'bandpass' ? uiText("Half-power bandwidth") : 'Cutoff',
             kind: response === 'bandpass' ? 'bandwidth' : 'cutoff',
             source: output,
             reference: input,
@@ -469,7 +472,7 @@ export function AdvancedAnalysis({
               right: input,
             },
           ],
-      signals: tf ? ['Transfer_function'] : ['Lab gain'],
+      signals: tf ? ['Transfer_function'] : [uiText("Lab gain")],
     };
     if (update(next)) void execute(next);
   };
@@ -500,13 +503,13 @@ export function AdvancedAnalysis({
   return (
     <div>
       {select(
-        'Workflow',
+        uiText("Workflow"),
         workflow,
         [
-          { value: 'frequency', label: 'Frequency / amplifier response' },
-          { value: 'variation', label: 'Tolerance / Monte Carlo / corners' },
-          { value: 'tests', label: 'Test cases and conditions' },
-          { value: 'power', label: 'Power / efficiency / stress' },
+          { value: 'frequency', label: uiText("Frequency / amplifier response") },
+          { value: 'variation', label: uiText("Tolerance / Monte Carlo / corners") },
+          { value: 'tests', label: uiText("Test cases and conditions") },
+          { value: 'power', label: uiText("Power / efficiency / stress") },
         ],
         (value) => {
           setWorkflow(value);
@@ -517,27 +520,27 @@ export function AdvancedAnalysis({
         <>
           <div style={row}>
             <Text
-              label="Input voltage signal"
+              label={uiText("Input voltage signal")}
               value={input}
               change={setInput}
             />
             <Text
-              label="Output voltage signal"
+              label={uiText("Output voltage signal")}
               value={output}
               change={setOutput}
             />
           </div>
           <div style={row}>
-            <Text label="Start frequency" value={start} change={setStart} />
-            <Text label="Stop frequency" value={stop} change={setStop} />
+            <Text label={uiText("Start frequency")} value={start} change={setStart} />
+            <Text label={uiText("Stop frequency")} value={stop} change={setStop} />
             <Text
-              label="Readout frequency"
+              label={uiText("Readout frequency")}
               value={frequency}
               change={setFrequency}
             />
           </div>
           {select(
-            'Response assumption',
+            uiText("Response assumption"),
             response,
             ['lowpass', 'highpass', 'bandpass'].map((value) => ({
               value,
@@ -545,20 +548,14 @@ export function AdvancedAnalysis({
             })),
             setResponse,
           )}
-          <p>
-            AC is a small-signal linearisation. Cutoff uses unity reference
-            gain; edit the named metric for another reference. Q is provided
-            only for the explicitly chosen band-pass definition.
-          </p>
+          <p>{uiText("AC is a small-signal linearisation. Cutoff uses unity reference gain; edit the named metric for another reference. Q is provided only for the explicitly chosen band-pass definition.")}</p>
           <Button
             size="small"
             disabled={busy || !!getSession()}
             onClick={() => configureFrequency()}
-          >
-            Configure and run AC
-          </Button>
+          >{uiText("Configure and run AC")}</Button>
           <Text
-            label="Independent input source for .tf"
+            label={uiText("Independent input source for .tf")}
             value={source}
             change={setSource}
           />
@@ -566,15 +563,8 @@ export function AdvancedAnalysis({
             size="small"
             disabled={busy || !!getSession()}
             onClick={() => configureFrequency(true)}
-          >
-            Run amplifier gain / input / output resistance
-          </Button>
-          <p>
-            Port impedance needs a dedicated stimulus and current into the port.
-            Add an impedance metric using port voltage and a series current
-            probe. Arbitrary net ratios do not establish input impedance or
-            stability margins.
-          </p>
+          >{uiText("Run amplifier gain / input / output resistance")}</Button>
+          <p>{uiText("Port impedance needs a dedicated stimulus and current into the port. Add an impedance metric using port voltage and a series current probe. Arbitrary net ratios do not establish input impedance or stability margins.")}</p>
           {fresh &&
             data?.scale === 'frequency' &&
             (() => {
@@ -591,13 +581,13 @@ export function AdvancedAnalysis({
                   <Waveform
                     compact
                     data={gain}
-                    signals={['Lab gain']}
+                    signals={["Lab gain"]}
                     initialMode="db"
                   />
                   <Waveform
                     compact
                     data={gain}
-                    signals={['Lab gain']}
+                    signals={["Lab gain"]}
                     initialMode="phase"
                   />
                 </>
@@ -609,7 +599,7 @@ export function AdvancedAnalysis({
               <div key={m.id}>
                 {run.explorer.definitions.find((d) => d.id === m.id)?.name}:{' '}
                 {m.state === 'valid'
-                  ? `${show(m.value)} ${m.unit}`
+                  ? String((show(m.value))) + " " + String((m.unit))
                   : m.explanation}
               </div>
             ))}
@@ -618,21 +608,21 @@ export function AdvancedAnalysis({
       {workflow === 'variation' && (
         <>
           {select(
-            'Study kind',
+            uiText("Study kind"),
             study.kind,
             [
-              { value: 'monteCarlo', label: 'Seeded Monte Carlo' },
-              { value: 'corners', label: 'Bounded corner search' },
+              { value: 'monteCarlo', label: uiText("Seeded Monte Carlo") },
+              { value: 'corners', label: uiText("Bounded corner search") },
             ],
             (kind) => setStudy({ ...study, kind: kind as any }),
           )}
           <div style={row}>
             <Text
-              label="Study name"
+              label={uiText("Study name")}
               value={study.name}
               change={(name) => setStudy({ ...study, name })}
             />
-            <Field label="Seed" size="small">
+            <Field label={uiText("Seed")} size="small">
               <Input
                 type="number"
                 value={String(study.seed)}
@@ -643,7 +633,7 @@ export function AdvancedAnalysis({
                 }}
               />
             </Field>
-            <Field label="Samples (2–100)" size="small">
+            <Field label={uiText("Samples (2–100)")} size="small">
               <Input
                 type="number"
                 value={String(study.count)}
@@ -658,18 +648,16 @@ export function AdvancedAnalysis({
           {study.variations.map((v, i) => (
             <div
               key={i}
-              style={{ borderBottom: '1px solid #ccc', padding: '8px 0' }}
+              style={{ borderBottom: "1px solid #ccc", padding: '8px 0' }}
             >
-              <b>
-                {setup.bindings?.find((b) => b.id === v.binding)?.name ||
-                  'Missing binding'}
-              </b>
+              <b>{setup.bindings?.find((b) => b.id === v.binding)?.name ||
+                  uiText("Missing binding")}</b>
               <div style={row}>
                 <Text
                   label={
                     v.distribution === 'normal'
-                      ? 'Standard deviation (%)'
-                      : '± tolerance (%)'
+                      ? uiText("Standard deviation (%)")
+                      : uiText("± tolerance (%)")
                   }
                   value={v.percent}
                   change={(percent) =>
@@ -682,7 +670,7 @@ export function AdvancedAnalysis({
                   }
                 />
                 {select(
-                  'Distribution',
+                  uiText("Distribution"),
                   v.distribution,
                   ['uniform', 'normal'].map((value) => ({
                     value,
@@ -699,7 +687,7 @@ export function AdvancedAnalysis({
                     }),
                 )}
                 <Text
-                  label="Correlated group (blank = independent)"
+                  label={uiText("Correlated group (blank = independent)")}
                   value={v.group}
                   change={(group) =>
                     setStudy({
@@ -718,15 +706,13 @@ export function AdvancedAnalysis({
                       variations: study.variations.filter((_, j) => j !== i),
                     })
                   }
-                >
-                  Remove
-                </Button>
+                >{uiText("Remove")}</Button>
               </div>
             </div>
           ))}
           <div style={row}>
             {select(
-              'Parameter binding',
+              uiText("Parameter binding"),
               binding || setup.bindings?.[0]?.id || '',
               (setup.bindings || []).map((b) => ({
                 value: b.id,
@@ -753,24 +739,16 @@ export function AdvancedAnalysis({
                     ],
                   });
               }}
-            >
-              Add variation
-            </Button>
+            >{uiText("Add variation")}</Button>
           </div>
-          <p>
-            Create parameter bindings in Tune / sweep. Uniform means bounded ±
-            tolerance; normal means unbounded standard deviation. A named group
-            shares the same standardised random draw (full positive
-            correlation). Corner search uses independent ± bounds and reports
-            worst observed, not a proven global worst case.
-          </p>
+          <p>{uiText("Create parameter bindings in Tune / sweep. Uniform means bounded ± tolerance; normal means unbounded standard deviation. A named group shares the same standardised random draw (full positive correlation). Corner search uses independent ± bounds and reports worst observed, not a proven global worst case.")}</p>
         </>
       )}
       {workflow === 'tests' && (
         <>
           <div style={row}>
             <Text
-              label="New test case name"
+              label={uiText("New test case name")}
               value={caseName}
               change={setCaseName}
             />
@@ -795,9 +773,7 @@ export function AdvancedAnalysis({
                   ],
                 })
               }
-            >
-              Capture current setup
-            </Button>
+            >{uiText("Capture current setup")}</Button>
           </div>
           {(setup.testCases || []).map((test) => {
             const edit = (patch: Partial<TestCase>) =>
@@ -813,12 +789,12 @@ export function AdvancedAnalysis({
                   {test.analysis.temperature} °C
                 </summary>
                 <Text
-                  label="Name"
+                  label={uiText("Name")}
                   value={test.name}
                   change={(name) => edit({ name })}
                 />
                 <Text
-                  label="Temperature (°C)"
+                  label={uiText("Temperature (°C)")}
                   value={test.analysis.temperature}
                   change={(temperature) =>
                     edit({ analysis: { ...test.analysis, temperature } })
@@ -827,7 +803,7 @@ export function AdvancedAnalysis({
                 {Object.entries(test.parameters).map(([name, value]) => (
                   <Text
                     key={name}
-                    label={`Parameter ${name}`}
+                    label={uiText("Parameter {{value0}}", { value0: (name) })}
                     value={value}
                     change={(value) =>
                       edit({
@@ -839,7 +815,7 @@ export function AdvancedAnalysis({
                 {(test.bindings || []).map((b) => (
                   <Text
                     key={b.id}
-                    label={`${b.name} override (blank = document)`}
+                    label={uiText("{{value0}} override (blank = document)", { value0: (b.name) })}
                     value={test.overrides[b.id] || ''}
                     change={(value) => {
                       const overrides = { ...test.overrides };
@@ -850,11 +826,8 @@ export function AdvancedAnalysis({
                   />
                 ))}
                 <p>
-                  {test.measurements.length} captured metrics ·{' '}
-                  {test.requirements.length} requirements. Configure another
-                  analysis on the Simulation sheet before capturing another
-                  case.
-                </p>
+                  {test.measurements.length}  {uiText("captured metrics ·")}{' '}
+                  {test.requirements.length}  {uiText("requirements. Configure another analysis on the Simulation sheet before capturing another case.")} </p>
                 <Button
                   size="small"
                   onClick={() =>
@@ -864,31 +837,24 @@ export function AdvancedAnalysis({
                       ),
                     })
                   }
-                >
-                  Remove test case
-                </Button>
+                >{uiText("Remove test case")}</Button>
               </details>
             );
           })}
-          <p>
-            Run all captured cases with their own conditions and metric
-            definitions. Models and schematic come from the current drawing;
-            each run records its exact input hash. Reports include prior study
-            history for comparison.
-          </p>
+          <p>{uiText("Run all captured cases with their own conditions and metric definitions. Models and schematic come from the current drawing; each run records its exact input hash. Reports include prior study history for comparison.")}</p>
         </>
       )}
       {workflow === 'power' && (
         <>
           <div style={row}>
             {select(
-              'Rated component / useful load',
+              uiText("Rated component / useful load"),
               chosenComponent?.key || '',
               components.map((c) => ({ value: c.key, label: c.name })),
               setComponent,
             )}
             {select(
-              'Rating',
+              uiText("Rating"),
               rating,
               ['power', 'voltage', 'current'].map((value) => ({
                 value,
@@ -897,7 +863,7 @@ export function AdvancedAnalysis({
               setRating,
             )}
             <Text
-              label="Absolute peak limit (with units)"
+              label={uiText("Absolute peak limit (with units)")}
               value={limit}
               change={setLimit}
             />
@@ -937,12 +903,10 @@ export function AdvancedAnalysis({
                 ],
               });
             }}
-          >
-            Add stress measurement / limit
-          </Button>
+          >{uiText("Add stress measurement / limit")}</Button>
           <div style={row}>
             {select(
-              'Supplying input power boundary',
+              uiText("Supplying input power boundary"),
               chosenBoundary?.key || '',
               components.map((c) => ({ value: c.key, label: c.name })),
               setBoundary,
@@ -972,32 +936,21 @@ export function AdvancedAnalysis({
                   ],
                 })
               }
-            >
-              Add efficiency / loss
-            </Button>
+            >{uiText("Add efficiency / loss")}</Button>
           </div>
-          <p>
-            Use explicit signed power boundaries: the input supplies power
-            (negative consumed W); the useful load consumes it. Mean powers are
-            time weighted. Limits are user supplied and do not prove thermal or
-            pulse-rating compliance. Missing device current vectors produce
-            unavailable readings. Use named Mean/RMS/Integral metrics for
-            average power, current RMS or energy.
-          </p>
+          <p>{uiText("Use explicit signed power boundaries: the input supplies power (negative consumed W); the useful load consumes it. Mean powers are time weighted. Limits are user supplied and do not prove thermal or pulse-rating compliance. Missing device current vectors produce unavailable readings. Use named Mean/RMS/Integral metrics for average power, current RMS or energy.")}</p>
           <Button
             size="small"
             disabled={busy || !!getSession()}
             onClick={() => execute(setup)}
-          >
-            Run current analysis
-          </Button>
+          >{uiText("Run current analysis")}</Button>
         </>
       )}
       {['variation', 'tests'].includes(workflow) && (
         <>
           <div style={row}>
             {select(
-              'Saved study',
+              uiText("Saved study"),
               study.id,
               (setup.studies || []).map((s) => ({
                 value: s.id,
@@ -1012,9 +965,7 @@ export function AdvancedAnalysis({
               size="small"
               disabled={busy || !!getSession()}
               onClick={runStudy}
-            >
-              Run study
-            </Button>
+            >{uiText("Run study")}</Button>
             <Button
               size="small"
               onClick={() =>
@@ -1027,49 +978,42 @@ export function AdvancedAnalysis({
                   ],
                 })
               }
-            >
-              Save study
-            </Button>
+            >{uiText("Save study")}</Button>
           </div>
           {select(
-            'Study acquisition',
+            uiText("Study acquisition"),
             record?.id || '',
             records.map((r) => ({
               value: r.id,
-              label: `${r.created} · ${r.definition.name} · ${
-                r.state === 'running' && !busy ? 'interrupted' : r.state
-              }`,
+              label: String((r.created)) + " · " + String((r.definition.name)) + " · " + String((r.state === 'running' && !busy ? 'interrupted' : r.state)),
             })),
             setSelectedRecord,
           )}
           {record && (
             <>
               <p>
-                {record.state} · {record.points.length} recorded cases · seed{' '}
+                {record.state} · {record.points.length}  {uiText("recorded cases · seed")}{' '}
                 {record.definition.seed}
               </p>
               {select(
-                'Summary metric',
+                uiText("Summary metric"),
                 selectedMetric?.id || '',
                 definitions.map((d) => ({ value: d.id, label: d.name })),
                 setMetricId,
               )}
               <p>
-                Observed range: {show(stats.minimum)} to {show(stats.maximum)} ·
-                mean {show(stats.mean)} · sample σ{' '}
+                 {uiText("Observed range:")} {show(stats.minimum)}  {uiText("to")} {show(stats.maximum)}  {uiText("· mean")} {show(stats.mean)}  {uiText("· sample σ")}{' '}
                 {show(stats.standardDeviation)}
               </p>
               <p>
-                {stats.passed} pass · {stats.failed} fail · {stats.unavailable}{' '}
-                unavailable/solver failures.{' '}
+                {stats.passed}  {uiText("pass ·")} {stats.failed}  {uiText("fail ·")} {stats.unavailable}{' '}
+                 {uiText("unavailable/solver failures.")}{' '}
                 {record.state === 'complete' && stats.yield !== undefined
-                  ? `Illustrative yield: ${show(
+                  ? uiText("Illustrative yield: {{value0}}% of all cases.", { value0: (show(
                       100 * stats.yield,
-                    )}% of all cases.`
-                  : 'No yield estimate: incomplete study or no evaluable requirements.'}{' '}
-                Distribution/model assumptions apply; this is not manufacturing
-                assurance.
-              </p>
+                    )) })
+                  : uiText("No yield estimate: incomplete study or no evaluable requirements.")}{' '}
+                 {uiText("Distribution/model assumptions apply; this is not manufacturing assurance.")} </p>
               {stats.values.length > 0 && (
                 <StudyHistogram
                   values={stats.values}
@@ -1084,14 +1028,13 @@ export function AdvancedAnalysis({
                 <table>
                   <thead>
                     <tr>
-                      <th>Case</th>
-                      <th>Result</th>
-                      <th>Metric</th>
-                      <th>Values / error</th>
+                      <th>{uiText("Case")}</th>
+                      <th>{uiText("Result")}</th>
+                      <th>{uiText("Metric")}</th>
+                      <th>{uiText("Values / error")}</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {record.points.map((p, i) => {
+                  <tbody>{record.points.map((p, i) => {
                       const r = setup.runs.find((r) => r.id === p.runId),
                         m = r?.explorer?.measurements.find(
                           (m) => m.id === selectedMetric?.id,
@@ -1109,11 +1052,9 @@ export function AdvancedAnalysis({
                             </Button>
                           </td>
                           <td>{p.state}</td>
-                          <td>
-                            {m?.state === 'valid'
-                              ? `${show(m.value)} ${m.unit}`
-                              : m?.explanation || 'unavailable'}
-                          </td>
+                          <td>{m?.state === 'valid'
+                              ? String((show(m.value))) + " " + String((m.unit))
+                              : m?.explanation || 'unavailable'}</td>
                           <td>
                             {p.error ||
                               Object.entries(p.overrides)
@@ -1128,8 +1069,7 @@ export function AdvancedAnalysis({
                           </td>
                         </tr>
                       );
-                    })}
-                  </tbody>
+                    })}</tbody>
                 </table>
               </div>
               {curves.length > 0 && (
@@ -1162,19 +1102,15 @@ export function AdvancedAnalysis({
                     'application/json',
                   )
                 }
-              >
-                Export study / test report
-              </Button>
+              >{uiText("Export study / test report")}</Button>
             </>
           )}
         </>
       )}
       {busy && (
-        <Button size="small" onClick={() => controller.current?.abort()}>
-          Cancel acquisition
-        </Button>
+        <Button size="small" onClick={() => controller.current?.abort()}>{uiText("Cancel acquisition")}</Button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{uiText(error)}</p>}
     </div>
   );
 }

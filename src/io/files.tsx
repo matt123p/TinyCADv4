@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
@@ -769,7 +770,7 @@ function mergeImportedSymbolsIntoLibrary(
 
   for (const symbol of imported) {
     const normalizedSymbolData = offsetImportedSymbolDataToPage(symbol.symbolData);
-    let symbolName = symbol.name.Name || 'Imported Symbol';
+    let symbolName = symbol.name.Name || uiText("Imported Symbol");
     let suffix = 2;
     while (usedNames.has(symbolName.toLowerCase())) {
       symbolName = `${symbol.name.Name} ${suffix}`;
@@ -807,7 +808,7 @@ export function importSelectedSymbolsToCurrentLibrary(selectedSymbols: ImportedS
     if (!selectedSymbols || selectedSymbols.length === 0) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: 'No symbols were selected for import.',
+          message: uiText("No symbols were selected for import."),
         }),
       );
       return;
@@ -818,7 +819,7 @@ export function importSelectedSymbolsToCurrentLibrary(selectedSymbols: ImportedS
     if (!editLibrary) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: 'No library is currently open for editing.',
+          message: uiText("No library is currently open for editing."),
         }),
       );
       return;
@@ -876,7 +877,7 @@ export function importSymbolsFromFile() {
       if (!importer) {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'No importer is available for this file type.',
+            message: uiText("No importer is available for this file type."),
           }),
         );
         return;
@@ -891,7 +892,7 @@ export function importSymbolsFromFile() {
       if (importedSymbols.length === 0) {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'No symbols were found in the selected file.',
+            message: uiText("No symbols were found in the selected file."),
           }),
         );
         return;
@@ -916,7 +917,7 @@ export function importSymbolsFromFile() {
     } catch (error) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: `Failed to import symbols: ${error}`,
+          message: uiText("Failed to import symbols: {{value0}}", { value0: (error) }),
         }),
       );
     }
@@ -1069,7 +1070,7 @@ export function importImageFromFile() {
       } catch {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'Could not open the image file.',
+            message: uiText("Could not open the image file."),
           }),
         );
       }
@@ -1105,7 +1106,7 @@ export function imageFile(
       dispatch(
         actionSelectDialog('io_failure', {
           message:
-            'Could not read the image. Select an image format supported by your browser.',
+            uiText("Could not read the image. Select an image format supported by your browser."),
         }),
       );
     const reader = new FileReader();

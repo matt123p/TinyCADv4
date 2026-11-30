@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { useState, useMemo, useCallback, useRef, useEffect, Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -149,21 +150,21 @@ interface PinItem {
 }
 
 const shapeOptions = [
-  { key: 0, text: 'Normal' },
-  { key: 1, text: 'Dot' },
-  { key: 2, text: 'Clock' },
-  { key: 3, text: 'Dot Clock' },
-  { key: 4, text: 'Power' },
-  { key: 5, text: 'Hidden' },
-  { key: 6, text: 'Cross' },
+  { key: 0, get text() { return uiText("Normal"); } },
+  { key: 1, get text() { return uiText("Dot"); } },
+  { key: 2, get text() { return uiText("Clock"); } },
+  { key: 3, get text() { return uiText("Dot Clock"); } },
+  { key: 4, get text() { return uiText("Power"); } },
+  { key: 5, get text() { return uiText("Hidden"); } },
+  { key: 6, get text() { return uiText("Cross"); } },
 ];
 
 const elecOptions = [
-  { key: 0, text: 'Input' },
-  { key: 1, text: 'Output' },
-  { key: 2, text: 'Tristate' },
-  { key: 3, text: 'Open Coll.' },
-  { key: 4, text: 'Passive' },
+  { key: 0, get text() { return uiText("Input"); } },
+  { key: 1, get text() { return uiText("Output"); } },
+  { key: 2, get text() { return uiText("Tristate"); } },
+  { key: 3, get text() { return uiText("Open Coll."); } },
+  { key: 4, get text() { return uiText("Passive"); } },
   { key: 5, text: 'I/O' },
   { key: 6, text: 'N/C' },
 ];
@@ -330,7 +331,7 @@ export const PinTable: React.FC<PinTableProps> = ({
       const cellId = `pin-cell-${focusedCell.row}-${focusedCell.col}`;
       const cell = document.getElementById(cellId);
       if (cell) {
-        const focusable = cell.querySelector('input, select') as HTMLElement;
+        const focusable = cell.querySelector("input, select") as HTMLElement;
         if (focusable) {
           focusable.focus();
           if ((focusable as HTMLInputElement).select) {

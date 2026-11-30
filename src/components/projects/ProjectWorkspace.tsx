@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
 import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -481,7 +482,7 @@ export default function ProjectWorkspace({
   }
 
   function leave() {
-    if (!root || !canReplace('Close the project and discard unsaved changes?'))
+    if (!root || !canReplace(uiText("Close the project and discard unsaved changes?")))
       return;
     opening.current++;
     documents.clear();
@@ -820,7 +821,7 @@ export default function ProjectWorkspace({
         editHistory(event.detail);
     };
     const onConfirmClose = (event: Event) => {
-      if (root && !canReplace('Quit and discard unsaved project changes?'))
+      if (root && !canReplace(uiText("Quit and discard unsaved project changes?")))
         event.preventDefault();
     };
     window.addEventListener(projectFolderOpened, onOpen);
@@ -910,7 +911,7 @@ export default function ProjectWorkspace({
     const closing = new Set(keys);
     const dirty = tabs.filter((tab) => closing.has(tab.key) && tab.dirty);
     if (dirty.length && !window.confirm(
-      `Discard unsaved changes in ${dirty.map(({ name }) => name).join(', ')}?`,
+      uiText("Discard unsaved changes in {{value0}}?", { value0: (dirty.map(({ name }) => name).join(', ')) }),
     )) return;
     const index = tabs.findIndex(({ key }) => key === selection);
     const next = closing.has(selection)
@@ -1149,7 +1150,7 @@ export default function ProjectWorkspace({
     if (projectRoot.current !== root || transition.current || saveLock.current ||
         current.altStore.saveInProgress || activeSchematicTabKey(current) !== activeKey ||
         current.docStore.present.drawing.sheets.some((part) => part.hierarchicalSymbol)) return;
-    dispatch(actionSheetAdd('Hierarchical Symbol', true));
+    dispatch(actionSheetAdd(uiText("Hierarchical Symbol"), true));
   }
 
   async function insertHierarchy(fileId: string, point?: Coordinate) {
@@ -1220,7 +1221,7 @@ export default function ProjectWorkspace({
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
-            title={gitCount ? `Git (${gitCount} changes)` : 'Git'}
+            title={gitCount ? uiText("Git ({{value0}} changes)", { value0: (gitCount) }) : 'Git'}
             aria-controls={sidebarId}
             aria-pressed={showSidebar && panel === 'git'}
             onClick={() => selectPanel('git')}
@@ -1345,11 +1346,9 @@ export default function ProjectWorkspace({
       ),
     },
     status: error ? (
-      <p className="project-error" role="alert">
-        {error}
-      </p>
+      <p className="project-error" role="alert">{uiText(error)}</p>
     ) : restoring ? (
-      <p role="status">Restoring project tabs…</p>
+      <p role="status">{uiText("Restoring project tabs…")}</p>
     ) : unresolvedLink ? (
       <p className="project-error" role="status">
         {unresolvedLink.hierarchicalFile} · {unresolvedLink._hierarchicalError}
@@ -1385,15 +1384,15 @@ export default function ProjectWorkspace({
         <EditorToolbarDivider />
         <ToolbarButton
           icon={<ArrowUndoRegular />}
-          aria-label="Undo"
-          title="Undo"
+          aria-label={uiText("Undo")}
+          title={uiText("Undo")}
           disabled={!textEditor?.canUndo}
           onClick={() => editHistory('undo')}
         />
         <ToolbarButton
           icon={<ArrowRedoRegular />}
-          aria-label="Redo"
-          title="Redo"
+          aria-label={uiText("Redo")}
+          title={uiText("Redo")}
           disabled={!textEditor?.canRedo}
           onClick={() => editHistory('redo')}
         />
@@ -1401,7 +1400,7 @@ export default function ProjectWorkspace({
     ),
     document: root && (documents.files.length > 0 || !tabs.length) && (
       <div className="project-document-area" hidden={!openDocument && !!tabs.length}>
-        {!tabs.length && <p className="project-empty-editor">Open a project file to get started.</p>}
+        {!tabs.length && <p className="project-empty-editor">{uiText("Open a project file to get started.")}</p>}
         {documents.files.map((file) => (
           <ProjectDocumentEditor
             key={file.id}

@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 ﻿import React, { Dispatch, useEffect, useState } from 'react';
 import {
   Button,
@@ -77,6 +79,7 @@ export function SpiceControlPanel({
   drawing: dsnDrawing;
   dispatch: Dispatch<any>;
 }) {
+  useUiTextLanguage();
   const selectedControl = readControl(symbol);
   const config =
     selectedControl?.kind === 'instrument' ? undefined : selectedControl;
@@ -110,7 +113,7 @@ export function SpiceControlPanel({
       : undefined;
   const field = (key: keyof SourceConfig, label: string) =>
     config.kind === 'source' && (
-      <Field key={key} label={label} size="small">
+      <Field key={key} label={uiText(label)} size="small">
         <Input
           size="small"
           value={String(config[key])}
@@ -135,19 +138,17 @@ export function SpiceControlPanel({
         <strong>
           {ref} —{' '}
           {config.kind === 'probe'
-            ? 'Probe'
+            ? uiText("Probe")
             : config.kind === 'controlled'
-            ? 'Controlled source'
-            : 'Source settings'}
+            ? uiText("Controlled source")
+            : uiText("Source settings")}
         </strong>
         {symbol._symbol.uid?.endsWith('-v1') && (
           <Button
             size="small"
             style={{ marginLeft: 12 }}
             onClick={() => dispatch({ type: 'simulation/compact-control' })}
-          >
-            Use compact symbol
-          </Button>
+          >{uiText("Use compact symbol")}</Button>
         )}
         <div
           style={{
@@ -157,7 +158,7 @@ export function SpiceControlPanel({
             marginTop: 8,
           }}
         >
-          <Field label="Reference" size="small">
+          <Field label={uiText("Reference")} size="small">
             <Input
               size="small"
               value={ref}
@@ -171,7 +172,7 @@ export function SpiceControlPanel({
           </Field>
           {config.kind === 'source' && (
             <>
-              <Field label="Source type" size="small">
+              <Field label={uiText("Source type")} size="small">
                 <Select
                   size="small"
                   value={config.type}
@@ -179,11 +180,11 @@ export function SpiceControlPanel({
                     change({ type: d.value as SourceConfig['type'] })
                   }
                 >
-                  <option value="voltage">Voltage (V)</option>
-                  <option value="current">Current (A)</option>
+                  <option value="voltage">{uiText("Voltage (V)")}</option>
+                  <option value="current">{uiText("Current (A)")}</option>
                 </Select>
               </Field>
-              <Field label="Signal type" size="small">
+              <Field label={uiText("Signal type")} size="small">
                 <Select
                   size="small"
                   value={config.waveform}
@@ -191,13 +192,13 @@ export function SpiceControlPanel({
                     change({ waveform: d.value as SourceConfig['waveform'] })
                   }
                 >
-                  <option value="dc">DC / constant</option>
-                  <option value="sine">Sine</option>
-                  <option value="pulse">Square / pulse</option>
-                  <option value="triangle">Triangle</option>
-                  <option value="pwl">Piecewise linear</option>
-                  <option value="exponential">Exponential</option>
-                  <option value="fm">Frequency modulation</option>
+                  <option value="dc">{uiText("DC / constant")}</option>
+                  <option value="sine">{uiText("Sine")}</option>
+                  <option value="pulse">{uiText("Square / pulse")}</option>
+                  <option value="triangle">{uiText("Triangle")}</option>
+                  <option value="pwl">{uiText("Piecewise linear")}</option>
+                  <option value="exponential">{uiText("Exponential")}</option>
+                  <option value="fm">{uiText("Frequency modulation")}</option>
                 </Select>
               </Field>
               {field(
@@ -209,9 +210,7 @@ export function SpiceControlPanel({
               )}
               {config.waveform === 'pwl' && (
                 <Field
-                  label={`Time (s) / level (${
-                    config.type === 'voltage' ? 'V' : 'A'
-                  }), one pair per line`}
+                  label={uiText("Time (s) / level ({{value0}}), one pair per line", { value0: (config.type === 'voltage' ? 'V' : 'A') })}
                   size="small"
                   style={{ gridColumn: '1 / -1' }}
                 >
@@ -223,13 +222,13 @@ export function SpiceControlPanel({
                   />
                 </Field>
               )}
-              {field('acMagnitude', 'AC amplitude')}
-              {field('acPhase', 'AC phase (°)')}
+              {field('acMagnitude', uiText("AC amplitude"))}
+              {field('acPhase', uiText("AC phase (°)"))}
             </>
           )}
           {config.kind === 'controlled' && (
             <>
-              <Field label="Type" size="small">
+              <Field label={uiText("Type")} size="small">
                 <Select
                   size="small"
                   value={config.type}
@@ -237,19 +236,15 @@ export function SpiceControlPanel({
                     change({ type: d.value as 'voltage' | 'current' })
                   }
                 >
-                  <option value="voltage">
-                    Voltage-controlled voltage (E)
-                  </option>
-                  <option value="current">
-                    Voltage-controlled current (G)
-                  </option>
+                  <option value="voltage">{uiText("Voltage-controlled voltage (E)")}</option>
+                  <option value="current">{uiText("Voltage-controlled current (G)")}</option>
                 </Select>
               </Field>
               <Field
                 label={
                   config.type === 'voltage'
-                    ? 'Gain (V/V)'
-                    : 'Transconductance (A/V)'
+                    ? uiText("Gain (V/V)")
+                    : uiText("Transconductance (A/V)")
                 }
                 size="small"
               >
@@ -263,7 +258,7 @@ export function SpiceControlPanel({
           )}
           {config.kind === 'probe' && (
             <>
-              <Field label="Measure" size="small">
+              <Field label={uiText("Measure")} size="small">
                 <Select
                   size="small"
                   value={config.mode}
@@ -273,18 +268,18 @@ export function SpiceControlPanel({
                     })
                   }
                 >
-                  <option value="voltage">Voltage to ground</option>
-                  <option value="differential">Differential voltage</option>
-                  <option value="current">Series current</option>
+                  <option value="voltage">{uiText("Voltage to ground")}</option>
+                  <option value="differential">{uiText("Differential voltage")}</option>
+                  <option value="current">{uiText("Series current")}</option>
                 </Select>
               </Field>
               <Checkbox
-                label="Reverse polarity"
+                label={uiText("Reverse polarity")}
                 checked={config.invert}
                 onChange={(_, d) => change({ invert: !!d.checked })}
               />
               <Field
-                label="Simulation result"
+                label={uiText("Simulation result")}
                 size="small"
                 style={{ gridColumn: '1 / -1' }}
               >
@@ -294,7 +289,7 @@ export function SpiceControlPanel({
                   onChange={(_, d) => setSelectedRun(d.value)}
                 >
                   {!available.length && (
-                    <option value="">Run a simulation first</option>
+                    <option value="">{uiText("Run a simulation first")}</option>
                   )}
                   {available.map(({ sheet, run }) => (
                     <option key={run.id} value={run.id}>
@@ -308,34 +303,30 @@ export function SpiceControlPanel({
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        <p style={{ margin: '8px 0', fontSize: 12 }}>
-          {config.kind === 'source'
-            ? `Levels are in ${
-                config.type === 'voltage' ? 'volts' : 'amps'
-              }. Prefixes such as m, u and k are accepted. AC settings apply to frequency response; the preview shows the transient waveform.`
+        <p style={{ margin: '8px 0', fontSize: 12 }}>{config.kind === 'source'
+            ? uiText("Levels are in {{value0}}. Prefixes such as m, u and k are accepted. AC settings apply to frequency response; the preview shows the transient waveform.", { value0: (config.type === 'voltage' ? 'volts' : 'amps') })
             : config.kind === 'controlled'
-            ? 'Output + / −: pins 1 / 2. Control C+ / C−: pins 3 / 4. Connect all four pins.'
+            ? uiText("Output + / −: pins 1 / 2. Control C+ / C−: pins 3 / 4. Connect all four pins.")
             : config.mode === 'current'
-            ? 'Insert in series. Positive current flows from + to −. This probe is an ideal 0 V sensing source.'
+            ? uiText("Insert in series. Positive current flows from + to −. This probe is an ideal 0 V sensing source.")
             : config.mode === 'differential'
-            ? 'Connect + and − to the two nets to compare. This probe draws no current.'
-            : 'Connect the probe tip to the net to measure. The reference is node 0. This probe draws no current.'}
-        </p>
+            ? uiText("Connect + and − to the two nets to compare. This probe draws no current.")
+            : uiText("Connect the probe tip to the net to measure. The reference is node 0. This probe draws no current.")}</p>
       </section>
       <section style={{ flex: '1.5 1 360px', minWidth: 280 }}>
         {preview && (
           <>
-            <strong>Source waveform preview</strong>
+            <strong>{uiText("Source waveform preview")}</strong>
             <Waveform data={preview} signals={['Source']} compact />
           </>
         )}
         {config.kind === 'controlled' && !error && (
           <>
-            <strong>Transfer characteristic</strong>
+            <strong>{uiText("Transfer characteristic")}</strong>
             <Waveform
               compact
               data={{
-                scale: 'Control voltage',
+                scale: "Control voltage",
                 log: '',
                 vectors: [
                   { name: 'Control voltage', unit: 'V', real: [-1, 0, 1] },
@@ -358,7 +349,7 @@ export function SpiceControlPanel({
           <>
             {data ? (
               <>
-                <strong>Probe output</strong>
+                <strong>{uiText("Probe output")}</strong>
                 {!data.scale && (
                   <p>
                     {data.vectors.at(-1)?.real[0]?.toPrecision(7)}{' '}
@@ -373,15 +364,13 @@ export function SpiceControlPanel({
                 />
               </>
             ) : (
-              <p role="status">
-                {!chosen
-                  ? 'Run a simulation to see the probe output here.'
+              <p role="status">{!chosen
+                  ? uiText("Run a simulation to see the probe output here.")
                   : checking
-                  ? 'Checking result…'
+                  ? uiText("Checking result…")
                   : !fresh
-                  ? 'The circuit has changed since this result. Run the simulation again.'
-                  : 'No matching signal. Check probe connections and select a result containing the measured voltage or current.'}
-              </p>
+                  ? uiText("The circuit has changed since this result. Run the simulation again.")
+                  : uiText("No matching signal. Check probe connections and select a result containing the measured voltage or current.")}</p>
             )}
           </>
         )}

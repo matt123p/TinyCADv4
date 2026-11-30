@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { Dispatch } from 'redux';
 import { Coordinate } from '../../model/dsnItem';
 import {
@@ -41,6 +43,7 @@ export function error(dispatch: Dispatch, message: string) {
 }
 
 export function Search(key: string) {
+  useUiTextLanguage();
   return new Promise<SearchResult>((resolve) => {
     let page = 1;
     let orderBy = 'N';
@@ -70,7 +73,7 @@ export function Search(key: string) {
         )
         .catch((e) => {
           resolve({
-            error: `Problem talking to server: ${e} - please try again later`,
+            error: uiText("Problem talking to server: {{value0}} - please try again later", { value0: (e) }),
             total: 0,
             pageSize: 0,
             symbols: [],

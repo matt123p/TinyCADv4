@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 ﻿import React, {
   useCallback,
   useEffect,
@@ -90,6 +92,7 @@ function WorkspaceChartView({
   update: (chart: WorkspaceChart) => void;
   remove: () => void;
 }) {
+  useUiTextLanguage();
   const [popup, setPopup] = useState<ChartPopup>();
   const [error, setError] = useState('');
   const [preferences, setPreferences] = useState<Partial<WaveformPreferences>>(
@@ -138,7 +141,7 @@ function WorkspaceChartView({
   );
   const content = (
     <section
-      aria-label="Chart"
+      aria-label={uiText("Chart")}
       style={{
         padding: 12,
         borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
@@ -165,16 +168,14 @@ function WorkspaceChartView({
               size="small"
               appearance="subtle"
               icon={<DataLineRegular />}
-              aria-label="Signals"
-            >
-              Signals
-            </Button>
+              aria-label={uiText("Signals")}
+            >{uiText("Signals")}</Button>
           </MenuTrigger>
           <MenuPopover
             style={{ minWidth: 260, maxWidth: 'calc(100vw - 48px)' }}
           >
             <MenuList
-              aria-label="Chart signals"
+              aria-label={uiText("Chart signals")}
               style={{ maxHeight: 300, overflowY: 'auto', overflowX: 'hidden' }}
             >
               {choices.map((v) => (
@@ -187,7 +188,7 @@ function WorkspaceChartView({
                   {signalLabels[v.name]} ({v.unit})
                 </MenuItemCheckbox>
               ))}
-              {!available.length && <p>Run a simulation to choose signals.</p>}
+              {!available.length && <p>{uiText("Run a simulation to choose signals.")}</p>}
             </MenuList>
           </MenuPopover>
         </Menu>
@@ -197,15 +198,15 @@ function WorkspaceChartView({
               size="small"
               appearance="subtle"
               icon={<OpenRegular />}
-              aria-label="Pop out chart"
-              title="Pop out chart"
+              aria-label={uiText("Pop out chart")}
+              title={uiText("Pop out chart")}
               onClick={() => {
-                const opened = openChartPopup('Simulation chart');
+                const opened = openChartPopup(uiText("Simulation chart"));
                 if (!opened)
                   setError(
                     process.env.TARGET_SYSTEM === 'electron'
-                      ? 'The chart window could not be opened.'
-                      : 'The chart window could not be opened. Allow pop-ups for TinyCAD and try again.',
+                      ? uiText("The chart window could not be opened.")
+                      : uiText("The chart window could not be opened. Allow pop-ups for TinyCAD and try again."),
                   );
                 else {
                   setError('');
@@ -218,13 +219,13 @@ function WorkspaceChartView({
             size="small"
             appearance="subtle"
             icon={<DismissRegular />}
-            aria-label={popup ? 'Close chart window' : 'Remove chart'}
-            title={popup ? 'Close chart window' : 'Remove chart'}
+            aria-label={popup ? uiText("Close chart window") : uiText("Remove chart")}
+            title={popup ? uiText("Close chart window") : uiText("Remove chart")}
             onClick={popup ? returnToPanel : remove}
           />
         </div>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{uiText(error)}</p>}
       {result && available.length ? (
         <>
           <Waveform
@@ -240,7 +241,7 @@ function WorkspaceChartView({
             fillHeight={!!popup}
           />
           {!chart.signals.length && (
-            <p>Choose signals to display on this chart.</p>
+            <p>{uiText("Choose signals to display on this chart.")}</p>
           )}
           {!result.scale &&
             available
@@ -252,9 +253,7 @@ function WorkspaceChartView({
               ))}
         </>
       ) : (
-        <p role="status">
-          {message || 'No matching signals in this acquisition.'}
-        </p>
+        <p role="status">{message || uiText("No matching signals in this acquisition.")}</p>
       )}
     </section>
   );
@@ -274,6 +273,7 @@ export function ChartWorkspace() {
   return <DocumentCharts key={drawing.documentId} drawing={drawing} />;
 }
 function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
+  useUiTextLanguage();
   const dispatch = useDispatch(),
     store = useStore<docDrawing>();
   const visible = useSelector(
@@ -483,17 +483,17 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
     return () => setOperatingPoint(undefined);
   }, [drawing, net, data, run, fresh, running]);
   const message = !net
-    ? 'Check schematic component references and pin definitions before plotting.'
+    ? uiText("Check schematic component references and pin definitions before plotting.")
     : !selected
-    ? 'Add a Simulation sheet to configure an analysis.'
+    ? uiText("Add a Simulation sheet to configure an analysis.")
     : !raw?.vectors.length
     ? running
       ? session.status
-      : 'Run a simulation to see results'
+      : uiText("Run a simulation to see results")
     : verified?.drawing !== drawing || verified.key !== acquisitionKey
-    ? 'Checking acquisition…'
+    ? uiText("Checking acquisition…")
     : !fresh
-    ? 'The circuit has changed since this acquisition. Run again to update the charts.'
+    ? uiText("The circuit has changed since this acquisition. Run again to update the charts.")
     : '';
   const execute = async () => {
     if (!selected) return;
@@ -548,7 +548,7 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
     return null;
   return (
     <aside
-      aria-label="Simulation charts"
+      aria-label={uiText("Simulation charts")}
       style={{
         position: 'relative',
         display: visible ? 'flex' : 'none',
@@ -584,26 +584,26 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
             }}
           >
             <div style={row}>
-              <strong style={{ flex: 1 }}>Simulation charts</strong>
+              <strong style={{ flex: 1 }}>{uiText("Simulation charts")}</strong>
               <Button
                 size="small"
                 appearance="subtle"
                 icon={<DismissRegular />}
-                title="Hide chart panel"
-                aria-label="Hide chart panel"
+                title={uiText("Hide chart panel")}
+                aria-label={uiText("Hide chart panel")}
                 onClick={() => setVisible(false)}
               />
             </div>
             <div style={{ ...row, marginTop: 8 }}>
               <Select
                 size="small"
-                aria-label="Simulation setup"
+                aria-label={uiText("Simulation setup")}
                 value={selected?.id || ''}
                 disabled={!!session}
                 style={{ flex: 1, minWidth: 0 }}
                 onChange={(_, d) => setSimulationId(d.value)}
               >
-                {!selected && <option value="">No simulation setup</option>}
+                {!selected && <option value="">{uiText("No simulation setup")}</option>}
                 {simulations.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -615,17 +615,13 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
                 icon={<PlayRegular />}
                 disabled={!selected || !!session}
                 onClick={execute}
-              >
-                Run
-              </Button>
+              >{uiText("Run")}</Button>
               <Button
                 size="small"
                 icon={<StopRegular />}
                 disabled={!session}
                 onClick={stopSimulation}
-              >
-                Stop
-              </Button>
+              >{uiText("Stop")}</Button>
             </div>
             {!selected && (
               <Button
@@ -634,11 +630,9 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
                 onClick={() =>
                   dispatch({ type: 'simulation/add', name: 'Simulation' })
                 }
-              >
-                Add simulation setup
-              </Button>
+              >{uiText("Add simulation setup")}</Button>
             )}
-            <Field label="Acquisition" size="small" style={{ marginTop: 8 }}>
+            <Field label={uiText("Acquisition")} size="small" style={{ marginTop: 8 }}>
               <Select
                 size="small"
                 value={runId}
@@ -648,9 +642,7 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
                   setPlotIndex(0);
                 }}
               >
-                <option value="latest">
-                  {running ? 'Live acquisition' : 'Latest available'}
-                </option>
+                <option value="latest">{running ? uiText("Live acquisition") : uiText("Latest available")}</option>
                 {runs.map((r) => (
                   <option key={r.id} value={r.id}>
                     {new Date(r.created).toLocaleString()} / {r.analysis.kind}
@@ -661,17 +653,15 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
             {plots.length > 1 && (
               <Select
                 size="small"
-                aria-label="Result plot"
+                aria-label={uiText("Result plot")}
                 value={String(plotIndex)}
                 onChange={(_, d) => setPlotIndex(Number(d.value))}
-              >
-                {plots.map((p, i) => (
+              >{plots.map((p, i) => (
                   <option key={i} value={i}>
-                    {p.scale ? 'Spectrum / sweep' : 'Integrated / scalar'} (
+                    {p.scale ? uiText("Spectrum / sweep") : uiText("Integrated / scalar")} (
                     {i + 1})
                   </option>
-                ))}
-              </Select>
+                ))}</Select>
             )}
             <div style={{ ...row, marginTop: 8 }}>
               <Button
@@ -698,11 +688,9 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
                     ];
                   });
                 }}
-              >
-                Add chart
-              </Button>
+              >{uiText("Add chart")}</Button>
             </div>
-            {error && <p role="alert">{error}</p>}
+            {error && <p role="alert">{uiText(error)}</p>}
           </header>
         </>
       )}
@@ -728,7 +716,7 @@ function DocumentCharts({ drawing }: { drawing: dsnDrawing }) {
           }
         />
         {!charts.length && (
-          <p style={{ padding: 12 }}>Add a chart, then choose its signals.</p>
+          <p style={{ padding: 12 }}>{uiText("Add a chart, then choose its signals.")}</p>
         )}
         {charts.map((chart) => (
           <WorkspaceChartView
