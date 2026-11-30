@@ -1,5 +1,6 @@
 import i18n from '../../i18n';
 import { rememberBrowserDrawing } from '../recentBrowserDrawings';
+import { isFileInProject } from './projectMembership';
 import { workspaceParent } from './workspacePaths';
 import { openCurrentAppUrl } from '../../util/navigation';
 import { loadWorkspaceStartupMode } from '../projectMode';
@@ -46,11 +47,16 @@ export async function openWorkspaceFile(
           mode: 'open',
           provider,
           title: i18n.t('browserStorage.openFile'),
-          start: project,
-          boundary: project,
+          start: process.env.TARGET_SYSTEM === 'web' &&
+            (provider ?? 'google') !== (providerOf(project) ?? 'google') ? undefined : project,
           accept: (name) => isDrawingFile(name) || libraryName(name),
         });
-  if (!selected || !beforeOpen()) return;
+  if (!selected) return;
+  if (project && !isFileInProject(project, selected.id)) {
+    openCurrentAppUrl(new URLSearchParams({ [libraryName(selected.name) ? 'library' : 'file']: selected.id }));
+    return;
+  }
+  if (!beforeOpen()) return;
   if (libraryName(selected.name)) {
     if (newLibraryTab) {
       openCurrentAppUrl(new URLSearchParams({ library: selected.id }));

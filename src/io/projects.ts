@@ -1,7 +1,7 @@
+import { withCloudActivity } from './cloud/cloudActivity';
 import { relativeWorkspacePath, workspaceParent } from './workspace/workspacePaths';
 import { userManager } from './files';
 import { connectedStorage, connectStorage, providerOf, providerPath, requestProvider, storagePath, storagePaths, type BrowserStorageProvider } from './cloud/storageProvider';
-import { chooseProjectProvider } from './browserFileLocation';
 import { readWorkspaceLibrary } from './workspace/workspaceFiles';
 import { serverStorage } from './workspace/serverStorage';
 import { browserProjectSelection, downloadWorkspaceFile } from './workspace/browserWorkspace';
@@ -31,25 +31,17 @@ export const supportsProjects = process.env.TARGET_SYSTEM === 'electron' || brow
 async function installBrowserProjectExample(
   request: Extract<ProjectStorageRequest, { operation: 'install-project-example' }>,
 ) {
-  let provider: BrowserStorageProvider | undefined;
-  if (process.env.TARGET_SYSTEM === 'web') {
-    provider = await chooseProjectProvider();
-    if (!provider) return null;
-    const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
-    if (!connection) return null;
-  }
-
   const { exampleResources } = await import('./examples');
   const example = await exampleResources.entry(request.groupId, request.exampleId);
   if (!example.project) throw new Error(i18n.t('browserStorage.unknownExample'));
-  const files = provider ? await Promise.all([example.path, ...example.project.files].map(async (resource) => ({
+  const files = process.env.TARGET_SYSTEM === 'web' ? await Promise.all([example.path, ...example.project.files].map(async (resource) => ({
     name: resource.split('/').pop(),
     data: await exampleResources.read(resource),
   }))) : [];
   const { pickWorkspaceProject } = await import('./workspace/projectPicker');
-  return pickWorkspaceProject(undefined, provider, {
+  return pickWorkspaceProject(undefined, undefined, {
     name: example.project.folder,
-    async install(folder) {
+    async install(folder, provider) {
       if (process.env.TARGET_SYSTEM === 'workspace') {
         const destination = { ...request, selection: folder.id };
         return serverStorage(destination);
@@ -140,7 +132,9 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
 }
 
 export function projectRequest<T extends ProjectStorageRequest>(request: T, provider?: BrowserStorageProvider): Promise<ProjectStorageResult[T['operation']]> {
-  const response = browserProjectHost ? browserProjectRequest(request, provider) : window.electronAPI.projectFiles(request);
+  const task = () => browserProjectRequest(request, provider);
+  const choosing = request.operation.startsWith('choose') || request.operation === 'install-project-example';
+  const response = browserProjectHost ? (choosing ? task() : withCloudActivity(task)) : window.electronAPI.projectFiles(request);
   return response as Promise<ProjectStorageResult[T['operation']]>;
 }
 
@@ -255,9 +249,8 @@ export function activateProjectFolder(root: ProjectOpenLocation) {
 export async function openProjectFolder(getState: () => docDrawing, recentId?: string) {
   assertProjectCanOpen(getState());
   let provider: BrowserStorageProvider | undefined;
-  if (process.env.TARGET_SYSTEM === 'web') {
-    provider = recentId ? providerOf(recentId) ?? 'google' : await chooseProjectProvider();
-    if (!provider) return false;
+  if (process.env.TARGET_SYSTEM === 'web' && recentId) {
+    provider = providerOf(recentId) ?? 'google';
     const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
     if (!connection) return false;
     assertProjectCanOpen(getState());

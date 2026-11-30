@@ -1,5 +1,8 @@
 const common = {
   cloudStorage: {
+    storageProvider: "ストレージプロバイダー",
+    useProvider: "{{provider}} を使用",
+    working: "クラウドストレージで処理中…",
     connectionFailed: "{{provider}} に接続できませんでした。もう一度お試しください。",
     connect: "{{provider}} に接続",
     signIn: "ログイン",

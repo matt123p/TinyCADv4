@@ -1,5 +1,8 @@
 const common = {
   cloudStorage: {
+    storageProvider: "Speicheranbieter",
+    useProvider: "{{provider}} verwenden",
+    working: "Cloudspeicher wird verarbeitet…",
     connectionFailed: "Verbindung mit {{provider}} fehlgeschlagen. Versuchen Sie es erneut.",
     connect: "Mit {{provider}} verbinden",
     signIn: "Anmelden",

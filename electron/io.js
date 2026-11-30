@@ -8,12 +8,23 @@ import Store from 'electron-store';
 
 const store = new Store();
 
-export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode = false) {
+export function isFileInsideProject(project, file) {
+    if (!project) return false;
+    try {
+        const relative = path.relative(fs.realpathSync(project), fs.realpathSync(file));
+        return relative !== '' && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    } catch {
+        // Unknown or unavailable paths must never replace an active project's drawing.
+        return false;
+    }
+}
+
+export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode = false, projectRoot) {
     if (typeof file === 'string') {
-        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode);
+        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else if (file?.id) {
-        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject, projectMode);
+        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else {
         dialog.showOpenDialog({
@@ -26,13 +37,17 @@ export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openPro
         }).then(result => {
             if (!result.canceled && result.filePaths.length > 0) {
                 const currentFilePath = result.filePaths[0];
-                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject, projectMode);
+                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
             }
         });
     }
 }
 
-function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject, projectMode) {
+function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot) {
+    if (projectMode && !isFileInsideProject(projectRoot, filePath)) {
+        openNewWindow(filePath);
+        return;
+    }
     if (isProjectFile(filePath) && openProject) {
         openProject(filePath);
         return;

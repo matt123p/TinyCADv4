@@ -1,3 +1,4 @@
+import { CloudActivityIndicator } from '../cloud/CloudActivityIndicator';
 import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { tinycadUrl } from '../../io/apiServer';
 import {
@@ -98,13 +99,12 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   let login;
   if (process.env.TARGET_SYSTEM === 'web') {
-    if (projectRoot || !file.id || typeof file.id === 'string') {
       login = (
         <div className="topbar-cloud-account">
+          <CloudActivityIndicator />
           <CloudAccountBadge location={projectRoot ?? (typeof file.id === 'string' ? file.id : undefined)} />
         </div>
       );
-    }
   } else if (user?.name) {
     login = (
       <ul className="menu">

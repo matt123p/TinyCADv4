@@ -4,6 +4,7 @@ import {
 } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { withCloudActivity } from './cloudActivity';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import { showWorkspaceDialog } from '../workspace/browserWorkspace';
 
@@ -22,7 +23,7 @@ type CloudSession = { account: CurrentUser; installation: boolean };
 const backend = process.env.NODE_ENV === 'development'
   ? process.env.TINYCAD_CLOUD_API_DEV || window.location.origin
   : 'https://www.tinycad.net';
-const api = new URL('/api/cloud-storage/', backend);
+const api = process.env.TARGET_SYSTEM === 'web' ? new URL('/api/cloud-storage/', backend) : undefined;
 const requests = new Map<RemoteProvider, Promise<CloudSession | undefined>>();
 
 function connectionError(provider: RemoteProvider) {
@@ -30,6 +31,7 @@ function connectionError(provider: RemoteProvider) {
 }
 
 function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}) {
+  if (process.env.TARGET_SYSTEM !== 'web') throw connectionError(provider);
   const url = new URL(provider + '/' + path, api);
   if (url.origin !== api.origin || !url.pathname.startsWith(api.pathname))
     throw connectionError(provider);
@@ -39,7 +41,7 @@ function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit
 }
 
 export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit) {
-  return cloudFetch(provider, 'files/' + path, options);
+  return withCloudActivity(() => cloudFetch(provider, 'files/' + path, options));
 }
 
 export function googleFileFetch(url: string, options?: RequestInit) {
@@ -50,6 +52,7 @@ export function googleFileFetch(url: string, options?: RequestInit) {
 }
 
 export async function cloudSession(provider: RemoteProvider): Promise<CloudSession | undefined> {
+  if (process.env.TARGET_SYSTEM !== 'web') return;
   const response = await cloudFetch(provider, 'session', { method: 'POST' });
   if (response.status === 401) return;
   if (!response.ok) throw connectionError(provider);
@@ -58,7 +61,7 @@ export async function cloudSession(provider: RemoteProvider): Promise<CloudSessi
 
 export async function disconnectCloud(provider: RemoteProvider) {
   const response = await cloudFetch(provider, 'disconnect', { method: 'POST' });
-  if (!response.ok) throw connectionError(provider);
+  if (!response.ok && response.status !== 404) throw connectionError(provider);
 }
 
 async function signIn(provider: RemoteProvider, popup: Window, install: boolean, signal: AbortSignal) {
@@ -131,7 +134,25 @@ function ConnectDialog({ provider, install, finish }: {
   );
 }
 
+let connecting: RemoteProvider | undefined;
+
+export async function selectOnlyProvider(provider: RemoteProvider, session?: CloudSession) {
+  if (!session) return;
+  const [{ disconnectGoogleDrive }, { disconnectStorage }] = await Promise.all([
+    import('../google/driveConnection'), import('./storageProvider'),
+  ]);
+  for (const other of remoteProviders) {
+    if (other === provider) continue;
+    if (other === 'google') await disconnectGoogleDrive();
+    else await disconnectStorage(other);
+  }
+  return session;
+}
+
 export function connectCloud(provider: RemoteProvider, install = false) {
+  if (process.env.TARGET_SYSTEM !== 'web') return Promise.resolve(undefined);
+  if (connecting && connecting !== provider) return Promise.reject(connectionError(provider));
+  connecting = provider;
   const pending = requests.get(provider);
   if (pending) return pending;
   const request = cloudSession(provider).then((session) => {
@@ -139,7 +160,10 @@ export function connectCloud(provider: RemoteProvider, install = false) {
     return showWorkspaceDialog<CloudSession>((finish) => (
       <ConnectDialog provider={provider} install={install} finish={finish} />
     ));
-  }).finally(() => requests.delete(provider));
+  }).then(session => selectOnlyProvider(provider, session)).finally(() => {
+    requests.delete(provider);
+    connecting = undefined;
+  });
   requests.set(provider, request);
   return request;
 }

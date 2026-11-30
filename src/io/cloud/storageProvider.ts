@@ -1,4 +1,4 @@
-import { cloudSession, connectCloud, disconnectCloud } from './cloudSession';
+import { cloudSession, connectCloud, disconnectCloud, selectOnlyProvider } from './cloudSession';
 import { rememberCloudProvider, storageConnectionChanged } from './cloudPreferences';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import type { DriveWorkspace } from '../google/driveWorkspace';
@@ -29,6 +29,7 @@ export const storageAccountId = (provider: AdditionalProvider) => storageAccount
 export const connectedStorage = (provider: AdditionalProvider) => stores.get(provider)?.storage;
 
 export async function disconnectStorage(provider: AdditionalProvider) {
+  if (process.env.TARGET_SYSTEM !== 'web') return;
   revisions.set(provider, (revisions.get(provider) ?? 0) + 1);
   await disconnectCloud(provider);
   stores.delete(provider);
@@ -51,13 +52,15 @@ async function setStorageAccount(provider: AdditionalProvider, account: CurrentU
 }
 
 export async function restoreStorage(provider: AdditionalProvider) {
+  if (process.env.TARGET_SYSTEM !== 'web') return;
   const storage = connectedStorage(provider);
   if (storage) return storage;
   const revision = revisions.get(provider);
-  return setStorageAccount(provider, (await cloudSession(provider))?.account, revision);
+  return setStorageAccount(provider, (await selectOnlyProvider(provider, await cloudSession(provider)))?.account, revision);
 }
 
 export async function connectStorage(provider: AdditionalProvider) {
+  if (process.env.TARGET_SYSTEM !== 'web') return;
   const revision = revisions.get(provider);
   const session = await connectCloud(provider);
   const storage = await setStorageAccount(provider, session?.account, revision);

@@ -1,10 +1,10 @@
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
-import { assertProjectCanOpen, browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { browserProjectHost, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
-import { closeProjectMode, newProjectDesign, startupMode } from './projectMode';
+import { newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
@@ -52,7 +52,7 @@ import { updateFactory } from '../manipulators/updateFactory';
 import { connectGoogleDrive, connectedDrive, driveConnected, restoreGoogleDrive } from './google/driveConnection';
 import { chooseBrowserFileLocation, type BrowserFileLocation } from './browserFileLocation';
 import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
-import { connectStorage, providerOf, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
+import { connectStorage, connectedStorage, providerOf, providerPath, storagePath, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
 import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
@@ -113,15 +113,15 @@ export function initialise() {
     return Promise.resolve(userManager.initialize(dispatch)).then(async () => {
       if (browserProjectHost) publishRecentBrowserDrawings(dispatch);
       if (process.env.TARGET_SYSTEM === 'web') {
-        for (const provider of rememberedCloudProviders()) {
+        for (const provider of [...rememberedCloudProviders()].slice(0, 1)) {
           const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
           void restore.catch((): void => {});
         }
       }
       const launch = new URLSearchParams(window.location.search);
-      if (process.env.TARGET_SYSTEM === 'web' && (launch.has('state') || launch.has('library'))) {
+      if (process.env.TARGET_SYSTEM === 'web' && (launch.has('state') || launch.has('library') || launch.has('file'))) {
         try {
-          const library = launch.get('library');
+          const library = launch.get('file') ?? launch.get('library');
           const provider = providerOf(library);
           if (provider) {
             if (await connectStorage(provider)) await openWorkspaceFile(dispatch, {
@@ -129,7 +129,10 @@ export function initialise() {
             }, false, undefined, provider);
           } else {
             const drive = await connectGoogleDrive();
-            if (drive) await drive.loadFileOrNew(dispatch);
+            if (drive && launch.has('file')) await openWorkspaceFile(dispatch, {
+              id: library, name: library.split('/').pop(),
+            }, false, undefined, 'google');
+            else if (drive) await drive.loadFileOrNew(dispatch);
           }
         } catch (error) {
           dispatch(actionSelectDialog('io_failure', { message: String(error) }));
@@ -146,7 +149,7 @@ export function initialise() {
         !altStore.file.id &&
         !altStore.show_dialogue &&
         !docStore.present.editLibrary &&
-        !['about', 'file', 'library', 'action', 'state', 'project'].some((key) => launch.has(key))
+        !['about', 'file', 'library', 'action', 'state', 'project', 'local-file'].some((key) => launch.has(key))
       ) {
         dispatch(actionSelectDialog('open_example', null));
       }
@@ -229,23 +232,22 @@ async function openBrowserFile(
     ? (typeof file.id === 'string' ? fileProvider ?? 'drive' : 'local')
     : projectProvider ?? await chooseBrowserFileLocation('open');
   if (!location) return;
-  const closeProject = () => {
-    if (!getState().schematicTabs?.projectRoot) return true;
-    assertProjectCanOpen(getState());
-    window.dispatchEvent(new Event(closeProjectMode));
-    return !getState().schematicTabs?.projectRoot;
-  };
-  if (project && projectProvider !== location) assertProjectCanOpen(getState());
   if (location === 'local') {
-    await (userManager as FileSystemUserManager).fileOpen(dispatch, file, undefined, closeProject);
+    await (userManager as FileSystemUserManager).fileOpen(dispatch, file, project);
     return;
   }
   const provider = location === 'drive' ? 'google' : location;
   const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
   if (!connection) return;
-  const sameProject = project && projectProvider === location;
-  await openWorkspaceFile(dispatch, file, !!sameProject,
-    sameProject ? project : undefined, provider, sameProject ? undefined : closeProject);
+  if (project && typeof file?.id === 'string') {
+    const nativeId = providerPath(file.id);
+    if (!nativeId.startsWith('/')) {
+      const storage = provider === 'google' ? connectedDrive()?.workspace : connectedStorage(provider);
+      const path = await storage?.pathFor(nativeId);
+      if (path) file = { ...file, id: provider === 'google' ? path : storagePath(provider, path) };
+    }
+  }
+  await openWorkspaceFile(dispatch, file, !!project, project, provider);
 }
 
 export function fileOpen(file?: CurrentFile, location?: BrowserFileLocation) {
@@ -267,11 +269,6 @@ export function fileOpen(file?: CurrentFile, location?: BrowserFileLocation) {
 export function openRecentDrawing(file: CurrentFile) {
   return (dispatch: Dispatch, getState: () => docDrawing) => {
     try {
-      if (getState().schematicTabs?.projectRoot) {
-        assertProjectCanOpen(getState());
-        window.dispatchEvent(new Event(closeProjectMode));
-        if (getState().schematicTabs?.projectRoot) return;
-      }
       dispatch(fileOpen(file) as any);
     } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));

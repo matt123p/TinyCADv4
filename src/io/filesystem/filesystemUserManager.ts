@@ -32,7 +32,12 @@ export class FileSystemUserManager implements UserManager {
     );
   }
 
-  private async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean) {
+  private async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean, project?: string) {
+    if (project) {
+      const { openLocalFileWindow } = await import('./localFileWindow');
+      await openLocalFileWindow(file, handle);
+      return;
+    }
     const bytes = await file.arrayBuffer();
     if (isDrawingFile(file.name)) {
       const drawing = await decodeDrawing(bytes);
@@ -61,7 +66,7 @@ export class FileSystemUserManager implements UserManager {
     dispatch(actionSetFileData('tCad1.dsn', null, null, 0));
   }
 
-  public initialize(dispatch: Dispatch): Promise<void> {
+  public async initialize(dispatch: Dispatch): Promise<void> {
     // Create a new file
     dispatch(
       userLoginOK({
@@ -71,8 +76,17 @@ export class FileSystemUserManager implements UserManager {
         imageUrl: null,
       }),
     );
-    this.loadFileOrNew(dispatch);
     this.dispatch = dispatch;
+    const ticket = new URLSearchParams(window.location.search).get('local-file');
+    if (ticket) {
+      try {
+        const { takeLocalFileWindow } = await import('./localFileWindow');
+        const { file, handle } = await takeLocalFileWindow(ticket);
+        await this.openLocalFile(file, handle, dispatch, () => true);
+      } catch (error) {
+        dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+      }
+    } else this.loadFileOrNew(dispatch);
     if (supportsLocalFileAccess())
       void readRecentDrawings().then((handles) => publishRecentBrowserDrawings(dispatch, handles));
     return Promise.resolve();
@@ -82,19 +96,19 @@ export class FileSystemUserManager implements UserManager {
     return Promise.resolve();
   }
 
-  public async fileOpen(dispatch: Dispatch, recent?: CurrentFile, _project?: string, beforeOpen = () => true) {
+  public async fileOpen(dispatch: Dispatch, recent?: CurrentFile, project?: string, beforeOpen = () => true) {
     const handle = recent?.id;
     try {
       if (!supportsLocalFileAccess()) {
         const { pickDroppedLocalFile } = await import('./localFileDrop');
         const file = await pickDroppedLocalFile();
-        if (file) await this.openLocalFile(file, null, dispatch, beforeOpen);
+        if (file) await this.openLocalFile(file, null, dispatch, beforeOpen, project);
         return;
       }
 
       if (handle && typeof handle !== 'string') {
         if (await handle.requestPermission({ mode: 'read' }) === 'granted')
-          await this.openLocalFile(await handle.getFile(), handle, dispatch, beforeOpen);
+          await this.openLocalFile(await handle.getFile(), handle, dispatch, beforeOpen, project);
         return;
       }
 
@@ -105,7 +119,7 @@ export class FileSystemUserManager implements UserManager {
         ],
         excludeAcceptAllOption: true,
       });
-      if (selected) await this.openLocalFile(await selected.getFile(), selected, dispatch, beforeOpen);
+      if (selected) await this.openLocalFile(await selected.getFile(), selected, dispatch, beforeOpen, project);
     } catch (error) {
       if (error instanceof DOMException) {
         if (error.name === 'AbortError') return;

@@ -500,7 +500,7 @@ function createWindow({ openAbout = false } = {}) {
         return;
       }
 
-      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow, queueProjectOpen, editorMenuState.project);
+      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow, queueProjectOpen, editorMenuState.project, file?.project);
     });
 
     ipcMain.on('save-file', (event, data) => {

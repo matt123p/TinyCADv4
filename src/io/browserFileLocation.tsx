@@ -1,4 +1,5 @@
 import React from 'react';
+import { CloudProviderIcon } from '../components/cloud/CloudProviderIcon';
 import { useTranslation } from 'react-i18next';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
@@ -29,7 +30,7 @@ function FileLocationDialog({ mode, finish }: {
           <DialogContent style={{ display: 'grid', gap: 8 }}>
             {mode !== 'project' && <Button onClick={() => finish('local')}>{t('browserStorage.localFile')}</Button>}
             {fileProviders.map((provider) => (
-              <Button key={provider} onClick={() => finish(provider)}>
+              <Button key={provider} icon={<CloudProviderIcon provider={provider === 'drive' ? 'google' : provider} />} title={fileProviderName(provider)} onClick={() => finish(provider)}>
                 {fileProviderName(provider)}
               </Button>
             ))}

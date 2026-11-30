@@ -109,8 +109,14 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  max-width: min(240px, 40vw);
+  max-width: min(360px, 40vw);
   padding-inline: 8px;
+  gap: 8px;
+
+  > .fui-Button {
+    color: white;
+    &:hover, &:active { color: white; background: #ffffff18; }
+  }
 }
 
 .topbar-user-icon {

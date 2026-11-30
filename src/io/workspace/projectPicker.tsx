@@ -27,14 +27,17 @@ import {
 import type { ProjectLocation, ProjectOpenLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
-import { providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
-import { providerName } from '../cloud/cloudSession';
+import { connectStorage, restoreStorage, providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { providerName, remoteProviders } from '../cloud/cloudSession';
+import { lastCloudProvider } from '../cloud/cloudPreferences';
+import { connectGoogleDrive, restoreGoogleDrive } from '../google/driveConnection';
+import { CloudProviderIcon } from '../../components/cloud/CloudProviderIcon';
 import { showWorkspaceDialog } from './browserWorkspace';
 
 const useStyles = makeStyles({
   surface: {
     width: 'min(560px, calc(100vw - 32px))',
-    height: 'min(490px, calc(100dvh - 32px))',
+    height: 'min(620px, calc(100dvh - 32px))',
     maxWidth: '100%',
     overflow: 'hidden',
   },
@@ -48,7 +51,7 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     gap: '12px',
-    overflow: 'hidden',
+    overflowY: 'auto',
   },
   intro: { margin: 0, color: tokens.colorNeutralForeground2 },
   toolbar: {
@@ -63,7 +66,7 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusMedium,
     flex: '1 1 0',
-    minHeight: 0,
+    minHeight: '112px',
     overflowY: 'auto',
     overflowWrap: 'anywhere',
   },
@@ -103,12 +106,12 @@ const useStyles = makeStyles({
 
 type ExampleDestination = {
   name: string;
-  install(folder: ProjectLocation): Promise<ProjectOpenLocation>;
+  install(folder: ProjectLocation, provider?: BrowserStorageProvider): Promise<ProjectOpenLocation>;
 };
 
 function ProjectPicker({
   activeProject,
-  provider,
+  provider: initialProvider,
   example,
   finish,
 }: {
@@ -120,6 +123,10 @@ function ProjectPicker({
   const styles = useStyles();
   const { t } = useTranslation();
   const formId = useId();
+  const web = process.env.TARGET_SYSTEM === 'web';
+  const [provider, setProvider] = useState<BrowserStorageProvider>(initialProvider ?? (web ? lastCloudProvider() : undefined) ?? 'google');
+  const [connectedProvider, setConnectedProvider] = useState<BrowserStorageProvider>();
+  const connected = !web || connectedProvider === provider;
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
   const [mode, setMode] = useState<'create' | 'delete'>(example ? 'create' : undefined);
@@ -132,7 +139,7 @@ function ProjectPicker({
   const project = folders.find(({ id }) => id === selected);
 
   useEffect(() => {
-    if (example) return;
+    if (web && !connected || example) return;
     let current = true;
     setLoading(true);
     void projectRequest({ operation: 'list', folder: '/', tree: true }, provider)
@@ -158,7 +165,30 @@ function ProjectPicker({
     return () => {
       current = false;
     };
-  }, [example, provider, revision]);
+  }, [example, provider, connected, revision]);
+
+  useEffect(() => {
+    if (!web) return;
+    let current = true;
+    setConnectedProvider(undefined);
+    setFolders([]);
+    setSelected(undefined);
+    setError('');
+    setLoading(true);
+    const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
+    void restore.then(connection => {
+      if (current) setConnectedProvider(connection ? provider : undefined);
+    }).catch(error => { if (current) setError(String(error)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [provider, web]);
+
+  async function connect() {
+    await run(async () => {
+      const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
+      if (connection) setConnectedProvider(provider);
+    });
+  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -193,7 +223,7 @@ function ProjectPicker({
         name: trimmed,
       }, provider);
       if (example) {
-        const installed = await example.install(folder);
+        const installed = await example.install(folder, web ? provider : undefined);
         window.dispatchEvent(new Event(projectFilesChanged));
         finish(installed);
       } else {
@@ -249,8 +279,25 @@ function ProjectPicker({
     >
       <DialogSurface className={styles.surface}>
         <DialogBody className={styles.body}>
-          <DialogTitle>{t(example ? 'browserStorage.newProject' : 'browserStorage.openProject')}</DialogTitle>
+          <DialogTitle>{t(example || mode === 'create' ? 'browserStorage.newProject' : 'browserStorage.openProject')}</DialogTitle>
           <DialogContent className={styles.content}>
+            {web && <Field label={t('cloudStorage.storageProvider')}>
+              <div role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {remoteProviders.map(next => <Button key={next}
+                  icon={<CloudProviderIcon provider={next} />}
+                  title={t('cloudStorage.useProvider', { provider: providerName(next) })}
+                  aria-pressed={provider === next}
+                  appearance="secondary"
+                  style={provider === next ? { borderColor: tokens.colorBrandStroke1, background: tokens.colorBrandBackground2 } : undefined}
+                  disabled={busy}
+                  onClick={() => setProvider(next)}>{providerName(next)}</Button>)}
+              </div>
+            </Field>}
+            {web && !connected && <Button disabled={busy || loading}
+              onClick={() => { void connect(); }}>
+              {t('cloudStorage.connect', { provider: providerName(provider) })}
+            </Button>}
+            {busy && <Spinner size="tiny" label={t('cloudStorage.working')} />}
             <p className={styles.intro}>
               {example
                 ? t('examples.projectDestination')
@@ -406,7 +453,7 @@ function ProjectPicker({
                 form={formId}
                 appearance="primary"
                 disabled={
-                  busy ||
+                  busy || (web && !connected) ||
                   (mode === 'create'
                     ? !validWorkspaceName(name.trim())
                     : !project || name !== project.name)
@@ -420,7 +467,7 @@ function ProjectPicker({
               <Button
                 icon={<FolderOpenRegular />}
                 appearance="primary"
-                disabled={busy || loading || !project}
+                disabled={busy || loading || !project || (web && !connected)}
                 onClick={() => {
                   void run(() => open(project.id));
                 }}

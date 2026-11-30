@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { RecentStorageIcon } from '../cloud/CloudProviderIcon';
+import { CloudProviderIcon, RecentStorageIcon } from '../cloud/CloudProviderIcon';
 import { RecentDrawingMenu } from './recentDrawingMenu';
 import { useRecentProjects } from '../../io/useRecentProjects';
 import React from 'react';
@@ -23,8 +23,6 @@ import { fileNew, fileOpen } from '../../io/files';
 import { setWorkspaceStartupMode } from '../../io/projectMode';
 import { openProjectFolder } from '../../io/projects';
 import { fileProviderName, fileProviders } from '../../io/browserFileLocation';
-import { connectGoogleDrive, disconnectGoogleDrive } from '../../io/google/driveConnection';
-import { disconnectStorage } from '../../io/cloud/storageProvider';
 
 export function WorkspaceFileItems({
   showNewDesign = false,
@@ -37,7 +35,6 @@ export function WorkspaceFileItems({
   );
   const { dispatch, getState } = store;
   const recentProjects = useRecentProjects();
-  const showOpen = !project || process.env.TARGET_SYSTEM === 'electron';
   const { t } = useTranslation();
   const run = (task: () => Promise<unknown>) => {
     void Promise.resolve()
@@ -49,7 +46,7 @@ export function WorkspaceFileItems({
 
   return (
     <>
-      {showOpen && (process.env.TARGET_SYSTEM === 'web' ? (
+      {process.env.TARGET_SYSTEM === 'web' ? (
         <Menu>
           <MenuTrigger disableButtonEnhancement>
             <MenuItem icon={<FolderOpenRegular />}>{t('toolbar.open')}</MenuItem>
@@ -58,7 +55,7 @@ export function WorkspaceFileItems({
             <MenuList>
               <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>{t('browserStorage.localFile')}</MenuItem>
               {fileProviders.map((provider) => (
-                <MenuItem key={provider} onClick={() => dispatch(fileOpen(undefined, provider) as any)}>
+                <MenuItem key={provider} icon={<CloudProviderIcon provider={provider === 'drive' ? 'google' : provider} />} onClick={() => dispatch(fileOpen(undefined, provider) as any)}>
                   {fileProviderName(provider)}
                 </MenuItem>
               ))}
@@ -69,7 +66,7 @@ export function WorkspaceFileItems({
         <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
           {t('examples.openFile')}
         </MenuItem>
-      ))}
+      )}
       <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
 {t('browserStorage.openProjectMenu')}
       </MenuItem>
@@ -95,24 +92,6 @@ export function WorkspaceFileItems({
           </MenuList>
         </MenuPopover>
       </Menu>
-      {process.env.TARGET_SYSTEM === 'web' && (
-        <Menu>
-          <MenuTrigger disableButtonEnhancement>
-            <MenuItem>{t('cloudStorage.connections')}</MenuItem>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuItem onClick={() => run(() => connectGoogleDrive(true))}>{t('cloudStorage.installDrive')}</MenuItem>
-              {(['drive', 'onedrive', 'dropbox'] as const).map((provider) => (
-                <MenuItem key={provider} onClick={() => run(() => provider === 'drive'
-                  ? disconnectGoogleDrive() : disconnectStorage(provider))}>
-                  {t('cloudStorage.disconnect', { provider: fileProviderName(provider) })}
-                </MenuItem>
-              ))}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-      )}
       {project && showNewDesign && (
         <MenuItem onClick={() => dispatch(fileNew() as any)}>
           {t('toolbar.newDesign')}

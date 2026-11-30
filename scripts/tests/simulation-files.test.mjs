@@ -16,6 +16,7 @@ const filesystem = {
 };
 const drive = {
   ...shared,
+  '../cloud/cloudSession': { googleFileFetch: (...args) => globalThis.fetch(...args) },
   './driveWorkspace': {
     DriveWorkspace: class {
       async driveId(id) { return id; }
@@ -45,6 +46,7 @@ test('filesystem Save suggests .dzn on compression and preserves the original .d
     }),
   };
   globalThis.window = {
+    showOpenFilePicker: async () => [],
     showSaveFilePicker: async (opts) => {
       options = opts;
       return selected;
@@ -95,6 +97,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
       ['renamed.dzn', xml],
     ]) {
       globalThis.window = {
+        showSaveFilePicker: async () => null,
         showOpenFilePicker: async (opts) => {
           options = opts;
           return [
@@ -132,32 +135,21 @@ test('Drive uploads update the extension and MIME with content while preserving 
     requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
-    return requests.length % 2
-      ? new Response(null, {
-          status: 200,
-          headers: {
-            Location:
-              'https://www.googleapis.com/upload/drive/v3/files/existing?upload_id=test',
-          },
-        })
-      : new Response(JSON.stringify({ id: 'existing' }), { status: 200 });
+    return Response.json({ id: 'existing' });
   };
+  const metadata = async body => JSON.parse((await body.text()).match(/\r\n\r\n({[^\r\n]*})\r\n/)[1]);
   try {
     const zipped = await manager.saveFile(zip, {
       name: 'lesson.dsn',
       id: 'existing',
     });
     assert.equal(requests[0].options.method, 'PATCH');
-    assert.match(requests[0].url, /existing\?uploadType=resumable/);
-    assert.deepEqual(JSON.parse(requests[0].options.body), {
+    assert.match(requests[0].url, /existing\?uploadType=multipart/);
+    assert.deepEqual(await metadata(requests[0].options.body), {
       name: 'lesson.dzn',
       mimeType: formats.COMPRESSED_DRAWING_MIME,
     });
-    assert.equal(requests[1].options.method, 'PUT');
-    assert.deepEqual(
-      new Uint8Array(await requests[1].options.body.arrayBuffer()),
-      zip,
-    );
+    assert.ok(Buffer.from(await requests[0].options.body.arrayBuffer()).includes(Buffer.from(zip)));
     assert.equal(zipped.id, 'existing');
     assert.equal(zipped.name, 'lesson.dzn');
     const plain = await manager.saveFile(xml, {
@@ -165,7 +157,7 @@ test('Drive uploads update the extension and MIME with content while preserving 
       id: 'existing',
     });
     assert.equal(plain.name, 'lesson.dsn');
-    assert.deepEqual(JSON.parse(requests[2].options.body), {
+    assert.deepEqual(await metadata(requests[1].options.body), {
       name: 'lesson.dsn',
       mimeType: 'application/xml',
     });
@@ -194,9 +186,9 @@ test('Drive export Save As selects a writable folder and Save updates the same f
           { id: 'readonly', name: 'Read only', capabilities: { canAddChildren: false } },
         ],
       });
-    if (options.method === 'PUT') return Response.json({ id: 'export-id', name: 'Materials.csv' });
-    uploads.push({ path: url.pathname, method: options.method, metadata: JSON.parse(options.body) });
-    return new Response(null, { headers: { Location: 'https://www.googleapis.com/upload/test' } });
+    const metadata = JSON.parse((await options.body.text()).match(/\r\n\r\n({[^\r\n]*})\r\n/)[1]);
+    uploads.push({ path: url.pathname, method: options.method, metadata });
+    return Response.json({ id: 'export-id', name: 'Materials.csv' });
   };
   try {
     const { folders, preferred } = await manager.exportFolders('drawing');
@@ -310,7 +302,7 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
     await standalone;
     assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dsn', 'lesson.dzn']);
     const project = new Promise((resolve) => { loaded = resolve; });
-    io.loadFile(window, original, false, () => {}, null, true);
+    io.loadFile(window, original, false, () => {}, null, true, directory);
     await project;
     assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
     const projectSave = new Promise((resolve) => { completed = resolve; });

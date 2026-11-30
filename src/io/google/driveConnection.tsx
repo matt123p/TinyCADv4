@@ -1,4 +1,4 @@
-import { cloudSession, connectCloud, disconnectCloud } from '../cloud/cloudSession';
+import { cloudSession, connectCloud, disconnectCloud, selectOnlyProvider } from '../cloud/cloudSession';
 import { rememberCloudProvider } from '../cloud/cloudPreferences';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import type { GoogleUserManager } from './googleUserManager';
@@ -32,7 +32,7 @@ async function setDriveAccount(account: CurrentUser, revision: number) {
 export async function restoreGoogleDrive() {
   if (!loadGoogleManager || manager) return manager;
   const revision = connectionRevision;
-  return setDriveAccount((await cloudSession('google'))?.account, revision);
+  return setDriveAccount((await selectOnlyProvider('google', await cloudSession('google')))?.account, revision);
 }
 
 export async function connectGoogleDrive(install = false) {
@@ -45,6 +45,7 @@ export async function connectGoogleDrive(install = false) {
 }
 
 export async function disconnectGoogleDrive() {
+  if (!loadGoogleManager) return;
   connectionRevision++;
   await disconnectCloud('google');
   manager = undefined;

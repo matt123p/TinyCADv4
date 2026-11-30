@@ -1,26 +1,24 @@
 import React from 'react';
 import {
-  BoxRegular,
   CloudRegular,
   DocumentRegular,
   FolderOpenRegular,
-  TriangleRegular,
 } from '@fluentui/react-icons';
 import { providerName, type RemoteProvider } from '../../io/cloud/cloudSession';
 import { providerOf } from '../../io/cloud/storageProvider';
 
-const icons = {
-  google: TriangleRegular,
-  onedrive: CloudRegular,
-  dropbox: BoxRegular,
-};
+import googleDriveLogo from 'url:./brand-images/google-drive.png';
+import dropboxLogo from 'url:./brand-images/dropbox.png';
+const logos = { google: googleDriveLogo, dropbox: dropboxLogo };
 
 export function CloudProviderIcon({ provider, className }: {
   provider: RemoteProvider;
   className?: string;
 }) {
-  const Icon = icons[provider];
-  return <Icon className={className} aria-hidden="true" />;
+  return provider === 'onedrive'
+    ? <CloudRegular className={className} aria-hidden="true" />
+    : <img src={logos[provider]} className={className} alt="" aria-hidden="true"
+        width="20" height="20" style={{ objectFit: 'contain', flexShrink: 0 }} />;
 }
 
 export function RecentStorageIcon({ id, project = false }: {

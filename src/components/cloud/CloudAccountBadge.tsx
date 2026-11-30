@@ -1,10 +1,11 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CloudProviderIcon } from './CloudProviderIcon';
-import { makeStyles, tokens } from '@fluentui/react-components';
+import { Button, Menu, MenuTrigger, MenuPopover, MenuList, MenuItem, makeStyles, tokens } from '@fluentui/react-components';
 import { providerName, remoteProviders, type RemoteProvider } from '../../io/cloud/cloudSession';
 import { lastCloudProvider, storageConnectionChanged } from '../../io/cloud/cloudPreferences';
-import { providerOf, storageAccount } from '../../io/cloud/storageProvider';
-import { connectedDrive, driveConnected } from '../../io/google/driveConnection';
+import { connectStorage, disconnectStorage, storageAccount } from '../../io/cloud/storageProvider';
+import { connectGoogleDrive, disconnectGoogleDrive, connectedDrive, driveConnected } from '../../io/google/driveConnection';
 
 const useStyles = makeStyles({
   badge: {
@@ -42,17 +43,42 @@ function activeProvider() {
 
 export function CloudAccountBadge({ location }: { location?: string }) {
   const styles = useStyles();
+  const { t } = useTranslation();
+  const [error, setError] = useState('');
   const provider = useSyncExternalStore(subscribe, () =>
-    location ? providerOf(location) ?? 'google' : activeProvider(),
+    activeProvider(),
   );
   const account = useSyncExternalStore(subscribe, () => provider && accountFor(provider));
-  if (!provider) return null;
   const name = account?.name || account?.email;
-  const label = name ? `${providerName(provider)} · ${name}` : providerName(provider);
+  const label = provider ? (name ? `${providerName(provider)} · ${name}` : providerName(provider)) : t('cloudStorage.connections');
+  const run = (task: () => Promise<unknown>) => {
+    setError('');
+    void task().catch(error => setError(String(error)));
+  };
   return (
-    <span className={styles.badge} title={label}>
-      <CloudProviderIcon provider={provider} className={styles.icon} />
-      <span className={styles.label}>{label}</span>
-    </span>
+    <>
+      <Menu>
+        <MenuTrigger disableButtonEnhancement>
+          <Button appearance="subtle" className={styles.badge} title={label}>
+            {provider && <CloudProviderIcon provider={provider} className={styles.icon} />}
+            <span className={styles.label}>{label}</span>
+          </Button>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            {remoteProviders.map(next => <MenuItem key={next}
+              icon={<CloudProviderIcon provider={next} />}
+              onClick={() => run(() => next === 'google' ? connectGoogleDrive() : connectStorage(next))}>
+              {t('cloudStorage.connect', { provider: providerName(next) })}
+            </MenuItem>)}
+            {provider === 'google' && <MenuItem onClick={() => run(() => connectGoogleDrive(true))}>{t('cloudStorage.installDrive')}</MenuItem>}
+            {provider && <MenuItem onClick={() => run(() => provider === 'google' ? disconnectGoogleDrive() : disconnectStorage(provider))}>
+              {t('cloudStorage.disconnect', { provider: providerName(provider) })}
+            </MenuItem>}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+      {error && <span role="alert" title={error}>{error}</span>}
+    </>
   );
 }
