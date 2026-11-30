@@ -20,7 +20,7 @@ export function providerName(provider: RemoteProvider) {
 
 type CloudSession = { account: CurrentUser; installation: boolean };
 const backend = process.env.NODE_ENV === 'development'
-  ? process.env.TINYCAD_CLOUD_API_DEV || 'https://localhost:5001'
+  ? process.env.TINYCAD_CLOUD_API_DEV || window.location.origin
   : 'https://www.tinycad.net';
 const api = new URL('/api/cloud-storage/', backend);
 const requests = new Map<RemoteProvider, Promise<CloudSession | undefined>>();

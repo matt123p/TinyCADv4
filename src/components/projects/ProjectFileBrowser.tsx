@@ -1,3 +1,4 @@
+import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { downloadWorkspaceFile } from '../../io/workspace/browserWorkspace';
 import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useRef, useState } from 'react';
@@ -222,9 +223,12 @@ export default function ProjectFileBrowser({
   useEffect(() => {
     const unsubscribe = onProjectFoldersChanged(invalidate);
     window.addEventListener(projectFilesChanged, invalidate);
+    if (process.env.TARGET_SYSTEM === 'web')
+      window.addEventListener('focus', invalidate);
     return () => {
       unsubscribe();
       window.removeEventListener(projectFilesChanged, invalidate);
+      window.removeEventListener('focus', invalidate);
     };
   }, []);
 
@@ -826,6 +830,11 @@ export default function ProjectFileBrowser({
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
       </div>
+      {process.env.TARGET_SYSTEM === 'web' && (
+        <div className="project-cloud-account">
+          <CloudAccountBadge location={root.id} />
+        </div>
+      )}
       <div
         ref={treeRef}
         className="project-tree-body"

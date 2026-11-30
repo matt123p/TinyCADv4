@@ -43,6 +43,9 @@ export async function serverStorage(request: {
       case 'PROJECT_NAME_MISMATCH':
         message = i18n.t('browserStorage.confirmExactName');
         break;
+      case 'PROJECT_FOLDER_NOT_EMPTY':
+        message = i18n.t('examples.emptyProjectRequired');
+        break;
       case 'PROJECT_FOLDER_CHANGED':
         message = i18n.t('browserStorage.folderChanged');
         break;

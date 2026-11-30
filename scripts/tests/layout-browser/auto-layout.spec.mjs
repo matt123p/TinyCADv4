@@ -342,8 +342,10 @@ async function openStorageMenu(page, name) {
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-test('OneDrive opens a project from the provider selector', async ({ page }) => {
+test('OneDrive shows account details, hides project-mode Open and restores recents after reload', async ({ page }) => {
   const folder = { id: 'folder-id', name: 'Remote project', folder: {}, eTag: 'folder-v1' };
+  let uploaded = false;
+  const file = { id: 'uploaded-id', name: 'Uploaded.txt', file: { mimeType: 'text/plain' } };
   const root = { id: 'root', name: 'OneDrive', folder: {}, eTag: 'root-v1' };
   await page.route('**/api/cloud-storage/onedrive/**', async (route) => {
     const request = route.request();
@@ -356,7 +358,7 @@ test('OneDrive opens a project from the provider selector', async ({ page }) => 
       'files/me/drive/root': root,
       'files/me/drive/root/children': { value: [folder] },
       'files/me/drive/items/folder-id': folder,
-      'files/me/drive/items/folder-id/children': { value: [] },
+      'files/me/drive/items/folder-id/children': { value: uploaded ? [file] : [] },
     }[suffix];
     return route.fulfill({ status: payload ? 200 : 404, headers, json: payload ?? {} });
   });
@@ -368,7 +370,31 @@ test('OneDrive opens a project from the provider selector', async ({ page }) => 
   await picker.getByRole('button', { name: 'Remote project', exact: true }).click();
   await picker.getByRole('button', { name: 'Open Project', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Project views' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Project Files' })).toContainText('Remote project');
+  const explorer = page.getByRole('region', { name: 'Project Files' });
+  await expect(explorer).toContainText('Remote project');
+  await expect(explorer.getByText(file.name, { exact: true })).toHaveCount(0);
+  uploaded = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(explorer.getByText(file.name, { exact: true })).toBeVisible();
+  await expect(explorer.getByText('Microsoft OneDrive · Test', { exact: true })).toBeVisible();
+  const topbar = page.locator('.top-bar-right');
+  await expect(topbar.getByText('Microsoft OneDrive · Test', { exact: true })).toBeVisible();
+
+  const fileMenu = page.getByRole('button', { name: 'File', exact: true });
+  await fileMenu.click();
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Open project…', exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(topbar.getByText('Microsoft OneDrive · Test', { exact: true })).toBeVisible();
+  await fileMenu.click();
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Recent projects', exact: true }).hover();
+  const recentProject = page.getByRole('menuitem', { name: folder.name, exact: true });
+  await expect(recentProject.getByTitle('Microsoft OneDrive', { exact: true })).toBeVisible();
+  await recentProject.click();
+  await expect(explorer.getByText(folder.name, { exact: true })).toBeVisible();
+  await expect(explorer.getByText(file.name, { exact: true })).toBeVisible();
 });
 
 test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => {
@@ -400,7 +426,9 @@ test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => 
   });
   await openStorageMenu(page, 'Dropbox');
   const picker = page.getByRole('dialog', { name: 'Open File' });
-  await picker.getByRole('button', { name: 'Dropbox drawing.dsn', exact: true }).click();
+  await expect(picker.getByRole('navigation', { name: 'Current folder' })).toHaveText('Dropbox');
+  const files = picker.getByRole('list', { name: 'Files and folders' });
+  await files.getByRole('button', { name: 'Dropbox drawing.dsn', exact: true }).click();
   await picker.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByText('Dropbox drawing.dsn', { exact: true })).toBeVisible();
   await openDialog(page);
@@ -441,4 +469,145 @@ test('Google authorizes through the server popup and opens Drive without a brows
   await expect(page.getByRole('dialog', { name: 'Open File' })).toBeVisible();
   expect(authorized && started).toBe(true);
   expect(legacyScripts).toBe(0);
+});
+
+
+test('Google Drive restores recents and shows provider icons in the welcome dialog and File menu', async ({ page }) => {
+  const project = {
+    id: 'google-project', name: 'Saved Drive project',
+    mimeType: 'application/vnd.google-apps.folder', parents: ['root'],
+  };
+  const drawing = { id: '/Saved drawing.dsn', name: 'Saved drawing.dsn' };
+  await page.evaluate(({ project, drawing }) => {
+    localStorage.setItem('tinycad.drive-project.drive-recent', JSON.stringify(['/' + project.name]));
+    localStorage.setItem('tinycad.recentDrawings.["google","drive-recent"]', JSON.stringify([drawing]));
+  }, { project, drawing });
+
+  let sessionRequests = 0;
+  await page.route('**/api/cloud-storage/google/**', async (route) => {
+    const request = route.request();
+    const headers = cloudTestHeaders(page);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/session')) {
+      sessionRequests++;
+      return route.fulfill({ headers, json: { account: { id: 'drive-recent', name: 'Drive User' } } });
+    }
+    expect(url.pathname).toContain('/files/drive/v3/files');
+    return route.fulfill({ headers, json: {
+      files: url.searchParams.get('q')?.includes("'root' in parents") ? [project] : [],
+    } });
+  });
+
+  await page.reload();
+  await expect(page.locator('.top-bar-right').getByText('Google Drive · Drive User')).toBeVisible();
+  await page.getByRole('button', { name: 'Open Example', exact: true }).click();
+  const welcome = page.getByRole('dialog', { name: /TinyCAD/ });
+  await expect(welcome.getByRole('button', { name: 'Open project ' + project.name })
+    .getByTitle('Google Drive', { exact: true })).toBeVisible();
+  await expect(welcome.getByRole('button', { name: drawing.name, exact: true })
+    .getByTitle('Google Drive', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(welcome).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recent projects', exact: true }).hover();
+  await expect(page.getByRole('menuitem', { name: project.name, exact: true })
+    .getByTitle('Google Drive', { exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Open Recent', exact: true }).hover();
+  await expect(page.getByRole('menuitem', { name: drawing.name, exact: true })
+    .getByTitle('Google Drive', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Connect to Google Drive' })).toHaveCount(0);
+  expect(sessionRequests).toBe(1);
+});
+
+test('Amplifier waits for a provider and a new project folder before copying files', async ({ page }) => {
+  const exampleRoot = new URL('../../../bundled-examples/', import.meta.url);
+  const catalog = JSON.parse(await readFile(new URL('config.json', exampleRoot), 'utf8'));
+  const group = catalog.groups.find(({ id }) => id === 'electronics');
+  const example = group.examples.find(({ id }) => id === 'stereo-transistor-amplifier');
+  await page.route('**/bundled-examples/**', async (route) => {
+    const resource = decodeURIComponent(new URL(route.request().url()).pathname.split('/bundled-examples/')[1]);
+    if (resource === 'config.json')
+      return route.fulfill({ json: { ...catalog, groups: [{ ...group, examples: [example] }] } });
+    return route.fulfill({ body: await readFile(new URL(resource, exampleRoot)) });
+  });
+
+  const existing = { id: 'existing', name: 'Taken', folder: {}, eTag: 'existing' };
+  const root = { id: 'root', name: 'OneDrive', folder: {}, eTag: 'root' };
+  const files = new Map();
+  let destination;
+  let cloudRequests = 0;
+  await page.route('**/api/cloud-storage/onedrive/**', async (route) => {
+    const request = route.request();
+    const headers = cloudTestHeaders(page);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    cloudRequests++;
+    const suffix = decodeURIComponent(new URL(request.url()).pathname.split('/onedrive/').pop());
+    if (suffix === 'session') return route.fulfill({ headers, json: { account: { id: 'amplifier-test', name: 'Example Tester' } } });
+    if (suffix === 'files/me/drive/root') return route.fulfill({ headers, json: root });
+    if (suffix === 'files/me/drive/root/children') {
+      if (request.method() === 'POST') {
+        destination = { id: 'destination', name: request.postDataJSON().name, folder: {}, eTag: 'destination' };
+        return route.fulfill({ headers, json: destination });
+      }
+      return route.fulfill({ headers, json: { value: destination ? [existing, destination] : [existing] } });
+    }
+    if (suffix === 'files/me/drive/items/destination/children')
+      return route.fulfill({ headers, json: { value: [...files.values()].map(({ entry }) => entry) } });
+    if (suffix.startsWith('files/me/drive/items/destination:/') && request.method() === 'PUT') {
+      const name = suffix.split(':/')[1];
+      const entry = { id: 'example-file-' + files.size, name, eTag: name, file: { mimeType: 'application/octet-stream' } };
+      const bytes = request.postDataBuffer();
+      entry.size = bytes.length;
+      files.set(entry.id, { entry, bytes });
+      return route.fulfill({ headers, json: entry });
+    }
+    const file = files.get(suffix.split('/')[4]);
+    if (file) {
+      if (suffix.endsWith('/content')) return route.fulfill({ headers, body: file.bytes });
+      return route.fulfill({ headers, json: file.entry });
+    }
+    return route.fulfill({ status: 404, headers });
+  });
+
+  await page.getByRole('button', { name: 'Open Example', exact: true }).click();
+  const welcome = page.getByRole('dialog', { name: /TinyCAD/ });
+  await welcome.getByRole('button', { name: group.title, exact: true }).click();
+  await welcome.getByRole('button', { name: example.title, exact: true }).click();
+  await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
+  const providerPicker = page.getByRole('dialog', { name: 'Open Project', exact: true });
+  await expect(providerPicker.getByRole('button', { name: 'Google Drive' })).toBeVisible();
+  await expect(providerPicker.getByRole('button', { name: 'Dropbox' })).toBeVisible();
+  expect(cloudRequests).toBe(0);
+  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
+
+  const newProject = page.getByRole('dialog', { name: 'New project', exact: true });
+  await newProject.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(welcome.getByRole('heading', { name: example.title, exact: true, level: 2 })).toBeVisible();
+  expect(destination).toBeUndefined();
+  expect(files.size).toBe(0);
+  await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
+  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
+
+  const name = newProject.getByRole('textbox', { name: 'New project name' });
+  await expect(name).toHaveValue('Amplifier Example');
+  expect(destination).toBeUndefined();
+  expect(files.size).toBe(0);
+  const create = newProject.getByRole('button', { name: 'Create and open' });
+  await name.fill(existing.name);
+  await create.click();
+  await expect(newProject.getByRole('alert')).toHaveText('A file or folder already has that name.');
+  expect(files.size).toBe(0);
+
+  await name.fill('My amplifier project');
+  await create.click();
+  const explorer = page.getByRole('region', { name: 'Project Files' });
+  await expect(explorer.getByText('My amplifier project', { exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Project views' })).toBeVisible();
+  await expect(explorer.getByText('Mono amplifier.dsn', { exact: true })).toBeVisible();
+  expect(destination.name).toBe('My amplifier project');
+  expect([...files.values()].map(({ entry }) => entry.name).sort()).toEqual(
+    [example.path, ...example.project.files].map((resource) => resource.split('/').at(-1)).sort(),
+  );
 });

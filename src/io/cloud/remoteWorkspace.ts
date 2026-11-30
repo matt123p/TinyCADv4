@@ -13,6 +13,14 @@ abstract class RemoteWorkspace extends DriveWorkspace {
     super(() => provider + ':' + account, emptyConfig, noGoogleTransport, providerName(provider));
   }
 
+  protected async rootFolder() {
+    return (await this.metadata('root')).entry;
+  }
+
+  protected async isRootChild(entry: DriveEntry, root: string) {
+    return entry.parents?.[0] === root;
+  }
+
   protected async requestFile(path: string, options?: RequestInit) {
     const response = await cloudFileFetch(this.provider, path, options);
     if (!response.ok) {

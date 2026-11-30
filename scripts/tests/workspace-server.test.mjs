@@ -358,13 +358,20 @@ test('development API starts without a renderer build and installs project examp
     examples.some(({ project }) => project),
   );
   const example = group.examples.find(({ project }) => project);
-  const installed = await request(url, {
+  const install = (selection) => request(url, {
     operation: 'install-project-example',
-    selection: '/',
+    selection,
     groupId: group.id,
     exampleId: example.id,
   });
+  assert.equal((await install('/')).status, 400);
+  await fs.mkdir(path.join(workspace, 'Chosen example folder'));
+  const installed = await install('/Chosen example folder');
   assert.equal(installed.status, 200);
+  assert.equal(installed.value.id, '/Chosen example folder');
+  const repeated = await install('/Chosen example folder');
+  assert.equal(repeated.status, 409);
+  assert.equal(repeated.value.code, 'PROJECT_FOLDER_NOT_EMPTY');
   assert.ok(
     installed.value.initialDrawing.id.startsWith(installed.value.id + '/'),
   );

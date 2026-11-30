@@ -55,6 +55,7 @@ import {
 import tinyCADIcon from 'url:../../../assets/TinyCAD.png';
 import { WelcomeCircuit } from './WelcomeCircuit';
 import { LanguageFlag } from '../controls/LanguageFlag';
+import { RecentStorageIcon } from '../cloud/CloudProviderIcon';
 
 const useStyles = makeStyles({
   surface: {
@@ -568,7 +569,7 @@ function WelcomeHero({
                     <Button
                       appearance="subtle"
                       className={styles.recentButton}
-                      icon={<FolderOpenRegular />}
+                      icon={<RecentStorageIcon id={id} project />}
                       title={id}
                       aria-label={t('browserStorage.openNamedProject', { name })}
                       onClick={() => onRecentProject(id)}
@@ -591,7 +592,7 @@ function WelcomeHero({
                     <Button
                       appearance="subtle"
                       className={styles.recentButton}
-                      icon={<DocumentRegular />}
+                      icon={<RecentStorageIcon id={file.id} />}
                       title={typeof file.id === 'string' ? file.id : file.name}
                       onClick={() => onRecent(file)}
                     >

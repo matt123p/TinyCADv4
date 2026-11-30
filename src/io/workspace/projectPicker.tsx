@@ -24,7 +24,7 @@ import {
   isWorkspaceProjectId,
   validWorkspaceName,
 } from '../../../shared/projectFiles';
-import type { ProjectLocation } from '../projectStorage';
+import type { ProjectLocation, ProjectOpenLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
 import { providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
@@ -101,23 +101,30 @@ const useStyles = makeStyles({
   },
 });
 
+type ExampleDestination = {
+  name: string;
+  install(folder: ProjectLocation): Promise<ProjectOpenLocation>;
+};
+
 function ProjectPicker({
   activeProject,
   provider,
+  example,
   finish,
 }: {
   activeProject?: string;
   provider?: BrowserStorageProvider;
-  finish(project?: ProjectLocation): void;
+  example?: ExampleDestination;
+  finish(project?: ProjectOpenLocation): void;
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
   const formId = useId();
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
-  const [mode, setMode] = useState<'create' | 'delete'>();
-  const [name, setName] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState<'create' | 'delete'>(example ? 'create' : undefined);
+  const [name, setName] = useState(example?.name ?? '');
+  const [loading, setLoading] = useState(!example);
   const [busy, setBusy] = useState(false);
   const [revision, refresh] = useState(0);
   const [error, setError] = useState('');
@@ -125,6 +132,7 @@ function ProjectPicker({
   const project = folders.find(({ id }) => id === selected);
 
   useEffect(() => {
+    if (example) return;
     let current = true;
     setLoading(true);
     void projectRequest({ operation: 'list', folder: '/', tree: true }, provider)
@@ -150,7 +158,7 @@ function ProjectPicker({
     return () => {
       current = false;
     };
-  }, [provider, revision]);
+  }, [example, provider, revision]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -184,9 +192,15 @@ function ProjectPicker({
         folder: '/',
         name: trimmed,
       }, provider);
-      window.dispatchEvent(new Event(projectFilesChanged));
-      refresh((n) => n + 1);
-      await open(folder.id);
+      if (example) {
+        const installed = await example.install(folder);
+        window.dispatchEvent(new Event(projectFilesChanged));
+        finish(installed);
+      } else {
+        window.dispatchEvent(new Event(projectFilesChanged));
+        refresh((n) => n + 1);
+        await open(folder.id);
+      }
     });
   }
 
@@ -235,16 +249,18 @@ function ProjectPicker({
     >
       <DialogSurface className={styles.surface}>
         <DialogBody className={styles.body}>
-          <DialogTitle>{t('browserStorage.openProject')}</DialogTitle>
+          <DialogTitle>{t(example ? 'browserStorage.newProject' : 'browserStorage.openProject')}</DialogTitle>
           <DialogContent className={styles.content}>
             <p className={styles.intro}>
-              {process.env.TARGET_SYSTEM === 'web'
+              {example
+                ? t('examples.projectDestination')
+                : process.env.TARGET_SYSTEM === 'web'
                 ? provider === 'google' || !provider
                   ? t('browserStorage.driveProjectsIntro')
                   : t('cloudStorage.projectLocation', { provider: providerName(provider) })
                 : t('browserStorage.workspaceProjectsIntro')}
             </p>
-            <div className={styles.toolbar}>
+            {!example && <div className={styles.toolbar}>
               <h3 className={styles.heading}>
                 {mode === 'create'
                   ? t('browserStorage.newProject')
@@ -261,7 +277,7 @@ function ProjectPicker({
 {t('browserStorage.newProject')}
                 </Button>
               )}
-            </div>
+            </div>}
             <div className={styles.panel}>
               {mode ? (
                 <form
@@ -380,9 +396,9 @@ function ProjectPicker({
           <DialogActions fluid className={styles.footer}>
             <Button
               disabled={busy}
-              onClick={() => (mode ? chooseMode() : finish())}
+              onClick={() => (!example && mode ? chooseMode() : finish())}
             >
-              {mode ? t('browserStorage.back') : t('common.cancel')}
+              {!example && mode ? t('browserStorage.back') : t('common.cancel')}
             </Button>
             {mode ? (
               <Button
@@ -396,7 +412,9 @@ function ProjectPicker({
                     : !project || name !== project.name)
                 }
               >
-                {mode === 'create' ? t('browserStorage.createAndOpen') : t('browserStorage.moveToTrash')}
+                {mode === 'create'
+                  ? t(example && busy ? 'examples.opening' : 'browserStorage.createAndOpen')
+                  : t('browserStorage.moveToTrash')}
               </Button>
             ) : (
               <Button
@@ -417,8 +435,12 @@ function ProjectPicker({
   );
 }
 
-export function pickWorkspaceProject(activeProject?: string, provider?: BrowserStorageProvider) {
-  return showWorkspaceDialog<ProjectLocation>((finish) => (
-    <ProjectPicker activeProject={activeProject} provider={provider} finish={finish} />
+export function pickWorkspaceProject(
+  activeProject?: string,
+  provider?: BrowserStorageProvider,
+  example?: ExampleDestination,
+) {
+  return showWorkspaceDialog<ProjectOpenLocation>((finish) => (
+    <ProjectPicker activeProject={activeProject} provider={provider} example={example} finish={finish} />
   ));
 }

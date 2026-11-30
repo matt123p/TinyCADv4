@@ -105,6 +105,14 @@
   color: white;
 }
 
+.topbar-cloud-account {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(240px, 40vw);
+  padding-inline: 8px;
+}
+
 .topbar-user-icon {
   padding-right: 1rem;
 }

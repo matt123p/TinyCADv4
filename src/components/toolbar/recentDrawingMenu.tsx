@@ -8,6 +8,7 @@ import {
 } from '@fluentui/react-components';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
+import { RecentStorageIcon } from '../cloud/CloudProviderIcon';
 import { openRecentDrawing } from '../../io/files';
 import type { docDrawing } from '../../state/undo/undo';
 
@@ -26,6 +27,7 @@ export function RecentDrawingMenu() {
             files.map((file, index) => (
               <MenuItem
                 key={typeof file.id === 'string' ? file.id : index}
+                icon={<RecentStorageIcon id={file.id} />}
                 title={typeof file.id === 'string' ? file.id : file.name}
                 onClick={() => dispatch(openRecentDrawing(file) as any)}
               >

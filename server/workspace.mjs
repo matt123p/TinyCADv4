@@ -302,6 +302,7 @@ export async function createWorkspaceServer({
     documents: root,
     store,
     regularEntriesOnly: true,
+    installIntoSelectedFolder: true,
     includeEntry: validWorkspaceName,
     exampleSources:
       exampleSources ??
@@ -437,17 +438,12 @@ export async function createWorkspaceServer({
       if (request.selection === undefined)
         throw new RequestError(400, 'Choose a workspace location.');
       if (
-        operation === 'choose-project-folder' &&
+        ['choose-project-folder', 'install-project-example'].includes(operation) &&
         !isWorkspaceProjectId(request.selection)
       )
         throw new RequestError(
           400,
           'Choose a folder directly inside the workspace.',
-        );
-      if (operation === 'install-project-example' && request.selection !== '/')
-        throw new RequestError(
-          400,
-          'Install project examples directly in the workspace.',
         );
       selection = await location(
         request.selection,
@@ -635,7 +631,7 @@ export async function createWorkspaceServer({
       if (status === 500) console.error(error);
       json(response, {
         message,
-        code: error instanceof RequestError || error.code === 'EEXIST'
+        code: error instanceof RequestError || ['EEXIST', 'PROJECT_FOLDER_NOT_EMPTY'].includes(error.code)
           ? error.code
           : undefined,
       });

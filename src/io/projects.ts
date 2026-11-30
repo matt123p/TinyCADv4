@@ -28,8 +28,59 @@ import type { MenuEditor } from '../state/actions/menuActions';
 export const browserProjectHost = process.env.TARGET_SYSTEM === 'workspace' || process.env.TARGET_SYSTEM === 'web';
 export const supportsProjects = process.env.TARGET_SYSTEM === 'electron' || browserProjectHost;
 
+async function installBrowserProjectExample(
+  request: Extract<ProjectStorageRequest, { operation: 'install-project-example' }>,
+) {
+  let provider: BrowserStorageProvider | undefined;
+  if (process.env.TARGET_SYSTEM === 'web') {
+    provider = await chooseProjectProvider();
+    if (!provider) return null;
+    const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
+    if (!connection) return null;
+  }
+
+  const { exampleResources } = await import('./examples');
+  const example = await exampleResources.entry(request.groupId, request.exampleId);
+  if (!example.project) throw new Error(i18n.t('browserStorage.unknownExample'));
+  const files = provider ? await Promise.all([example.path, ...example.project.files].map(async (resource) => ({
+    name: resource.split('/').pop(),
+    data: await exampleResources.read(resource),
+  }))) : [];
+  const { pickWorkspaceProject } = await import('./workspace/projectPicker');
+  return pickWorkspaceProject(undefined, provider, {
+    name: example.project.folder,
+    async install(folder) {
+      if (process.env.TARGET_SYSTEM === 'workspace') {
+        const destination = { ...request, selection: folder.id };
+        return serverStorage(destination);
+      }
+
+      if ((await projectRequest({ operation: 'list', folder: folder.id, tree: true }, provider)).length)
+        throw new Error(i18n.t('examples.emptyProjectRequired'));
+      const written: ProjectStorageResult['write'][] = [];
+      try {
+        for (const file of files)
+          written.push(await projectRequest({ operation: 'write', folder: folder.id, ...file }, provider));
+        const opened = await projectRequest({ operation: 'open-project-folder', id: folder.id }, provider);
+        const { id, name } = written[0];
+        return { ...opened, initialDrawing: { id, name } };
+      } catch (error) {
+        // Roll back only the files this install created and that still have the
+        // version it wrote. Other clients may be using the new folder already.
+        await Promise.allSettled(written.map(async ({ id, version }) => {
+          const current = await projectRequest({ operation: 'fingerprint', id }, provider);
+          if (current === version)
+            await projectRequest({ operation: 'trash', id, directory: false }, provider);
+        }));
+        throw error;
+      }
+    },
+  });
+}
+
 async function browserProjectRequest(request: ProjectStorageRequest, explicitProvider?: BrowserStorageProvider): Promise<unknown> {
   if (request.operation === 'watch-folders') return;
+  if (request.operation === 'install-project-example') return installBrowserProjectExample(request);
   const web = process.env.TARGET_SYSTEM === 'web';
   const background = request.operation === 'recent-project-folder' || request.operation === 'recent-project-folders';
   const provider = web ? explicitProvider ?? requestProvider(request) ?? 'google' : undefined;
@@ -39,7 +90,7 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
   const drive = google?.workspace ?? other;
   if (web && !drive) {
     if (background) return request.operation === 'recent-project-folders' ? [] : null;
-    if (['choose', 'choose-project-folder', 'install-project-example'].includes(request.operation)) return null;
+    if (['choose', 'choose-project-folder'].includes(request.operation)) return null;
     throw new Error(i18n.t('cloudStorage.sessionExpired'));
   }
   if (request.operation === 'edit-library') {
@@ -60,35 +111,13 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
     const { pickWorkspaceProject } = await import('./workspace/projectPicker');
     return pickWorkspaceProject(undefined, provider);
   }
-  const selectionRequired = ['choose', 'choose-hierarchical-drawing', 'choose-hierarchical-save', 'install-project-example'].includes(request.operation)
+  const selectionRequired = ['choose', 'choose-hierarchical-drawing', 'choose-hierarchical-save'].includes(request.operation)
     || (request.operation === 'choose-project-libraries' && !request.id);
   let input = request as ProjectStorageRequest & { selection?: string; expectedVersion?: string };
   if (selectionRequired) {
-    const choice = request.operation === 'install-project-example' ? { id: extra ? extra + ':/' : '/', version: undefined as undefined } : await browserProjectSelection(request, provider);
+    const choice = await browserProjectSelection(request, provider);
     if (!choice) return request.operation === 'choose-project-libraries' ? [] : null;
     if (request.operation === 'choose') return choice;
-    if (drive && request.operation === 'install-project-example') {
-      const { exampleResources } = await import('./examples');
-      const example = await exampleResources.entry(request.groupId, request.exampleId);
-      if (!example.project) throw new Error(i18n.t('browserStorage.unknownExample'));
-      const files = await Promise.all([example.path, ...example.project.files].map(async (path) =>
-        ({ name: path.split('/').pop(), data: await exampleResources.read(path) })));
-      const siblings = await projectRequest({ operation: 'list', folder: choice.id, tree: true });
-      const names = new Set(siblings.map(({ name }) => name));
-      let name = example.project.folder;
-      for (let n = 1; names.has(name); n++) name = example.project.folder + '.' + n;
-      const folder = await projectRequest({ operation: 'mkdir', folder: choice.id, name });
-      try {
-        for (const file of files) await projectRequest({ operation: 'write', folder: folder.id, ...file });
-        const opened = await projectRequest({ operation: 'open-project-folder', id: folder.id });
-        return { ...opened, initialDrawing: { id: folder.id + '/' + files[0].name, name: files[0].name } };
-      } catch (error) {
-        await projectRequest({ operation: 'folder-identity', id: folder.id }).then((identity) =>
-          projectRequest({ operation: 'delete-project-folder', id: folder.id, name: folder.name, identity }),
-        ).catch(() => {});
-        throw error;
-      }
-    }
     input = { ...request, selection: choice.id, expectedVersion: choice.version };
   }
   if (!drive && request.operation === 'read-hierarchical-drawing' && request.filename.startsWith('/')) {

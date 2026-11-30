@@ -97,9 +97,20 @@ export class DriveWorkspace {
     return entries;
   }
 
+  protected async rootFolder(): Promise<DriveEntry> {
+    // A drive.file session can list My Drive through the root alias without
+    // being able to read metadata for the root folder itself.
+    return { id: 'root', name: this.storageName, mimeType: folderMime, version: '' };
+  }
+
+  protected async isRootChild(entry: DriveEntry, root: string) {
+    if (entry.parents?.[0] === root) return true;
+    return (await this.children(root, entry.name)).some(({ id }) => id === entry.id);
+  }
+
   private async item(id: string) {
     if (!id.startsWith('/')) return (await this.metadata(id)).entry;
-    let entry = (await this.metadata('root')).entry;
+    let entry = await this.rootFolder();
     for (const part of id === '/' ? [] : id.slice(1).split('/')) {
       if (!validWorkspaceName(part) || entry.mimeType !== folderMime)
         throw new Error(i18n.t('browserStorage.fileUnavailable'));
@@ -128,6 +139,7 @@ export class DriveWorkspace {
       const { entry } = await this.metadata(id);
       if (!validWorkspaceName(entry.name)) return;
       parts.unshift(entry.name);
+      if (await this.isRootChild(entry, root)) return '/' + parts.join('/');
       id = entry.parents?.[0];
     }
     if (id === root) return '/' + parts.join('/');
@@ -269,9 +281,11 @@ export class DriveWorkspace {
     return this.edit(undefined, { name, mimeType: folderMime, parents: [parent] });
   }
 
-  protected moveEntry(item: DriveEntry, parent: string, name: string) {
+  protected async moveEntry(item: DriveEntry, parent: string, name: string) {
     const previous = item.parents?.[0];
-    const query = previous && previous !== parent
+    const sameParent = previous === parent ||
+      (parent === 'root' && await this.isRootChild(item, parent));
+    const query = previous && !sameParent
       ? '&addParents=' + encodeURIComponent(parent) + '&removeParents=' + encodeURIComponent(previous)
       : '';
     return this.edit(item.id, { name }, query);
@@ -713,7 +727,7 @@ export class DriveWorkspace {
         const item = await this.item(request.id);
         if (
           item.mimeType === folderMime &&
-          (await this.driveId('/')) === item.parents?.[0]
+          await this.isRootChild(item, await this.driveId('/'))
         )
           throw new Error(
             i18n.t('browserStorage.trashProjectFromPicker'),

@@ -14,8 +14,12 @@ import {
   Field,
   FluentProvider,
   Input,
+  Spinner,
+  makeStyles,
+  tokens,
   webLightTheme,
 } from '@fluentui/react-components';
+import { ArrowUpRegular, ChevronRightRegular, DocumentRegular, FolderAddRegular, FolderRegular } from '@fluentui/react-icons';
 import { saveAs } from 'file-saver';
 import { validWorkspaceName } from '../../../shared/projectFiles';
 import { drawingFileName, isDrawingFile } from '../../../shared/drawingFiles';
@@ -42,6 +46,58 @@ type Choice = ProjectLocation & {
   version?: string;
 };
 
+const usePickerStyles = makeStyles({
+  surface: {
+    width: 'min(560px, calc(100vw - 32px))',
+    height: 'min(490px, calc(100dvh - 32px))',
+    maxWidth: '100%',
+  },
+  body: {
+    height: '100%',
+    minHeight: 0,
+    gridTemplateRows: 'auto minmax(0, 1fr) auto',
+  },
+  content: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    minHeight: 0,
+  },
+  toolbar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+  },
+  path: {
+    display: 'flex',
+    flex: 1,
+    alignItems: 'center',
+    gap: '4px',
+    minWidth: 0,
+    overflowX: 'auto',
+    whiteSpace: 'nowrap',
+    color: tokens.colorNeutralForeground2,
+    '& > svg': { flexShrink: 0 },
+    '& > button': { flexShrink: 0 },
+  },
+  current: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold },
+  panel: {
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusMedium,
+    flex: '1 1 0',
+    minHeight: 0,
+    overflowY: 'auto',
+  },
+  list: { paddingBlock: '4px' },
+  row: {
+    '&:disabled': { color: tokens.colorNeutralForegroundDisabled },
+  },
+  form: { display: 'flex', gap: '8px', alignItems: 'end', '& > div': { flex: 1 } },
+  message: { margin: '12px', color: tokens.colorNeutralForeground2 },
+  error: { margin: 0, color: tokens.colorPaletteRedForeground1 },
+  footer: { gap: '8px', '& > button': { whiteSpace: 'nowrap' } },
+});
+
 function WorkspacePicker({
   options,
   initial,
@@ -52,6 +108,7 @@ function WorkspacePicker({
   finish(value?: Choice): void;
 }) {
   const { t } = useTranslation();
+  const styles = usePickerStyles();
   const start = options.start ?? initial.id;
   const boundary = options.boundary ?? initial.id;
   const [folder, setFolder] = useState(start);
@@ -70,7 +127,7 @@ function WorkspacePicker({
     setError('');
     setItems([]);
     setSelected(undefined);
-    void projectRequest({ operation: 'list', folder, tree: true })
+    void projectRequest({ operation: 'list', folder, tree: true }, options.provider)
       .then(
         (entries) => {
           if (current)
@@ -92,7 +149,7 @@ function WorkspacePicker({
     return () => {
       current = false;
     };
-  }, [folder, revision]);
+  }, [folder, options.provider, revision]);
 
   async function submit() {
     if (busy || creating) return;
@@ -125,7 +182,7 @@ function WorkspacePicker({
     setBusy(true);
     try {
       const version = existing
-        ? await projectRequest({ operation: 'fingerprint', id: existing.id })
+        ? await projectRequest({ operation: 'fingerprint', id: existing.id }, options.provider)
         : undefined;
       if (existing && !window.confirm(t('browserStorage.replaceFile', { name: filename }))) return;
       finish({
@@ -150,7 +207,7 @@ function WorkspacePicker({
         operation: 'mkdir',
         folder,
         name: newFolder.trim(),
-      });
+      }, options.provider);
       setCreating(false);
       setNewFolder('');
       setFolder(created.id);
@@ -161,128 +218,133 @@ function WorkspacePicker({
     }
   }
 
+  const location = (id: string) => {
+    if (id !== initial.id) return id.split('/').pop() || id;
+    if (id !== '/') return initial.name;
+    return process.env.TARGET_SYSTEM === 'web' ? t('browserStorage.myDrive') : t('browserStorage.workspace');
+  };
+  const path = [folder];
+  while (path[0] !== boundary && path[0] !== initial.id) {
+    const parent = workspaceParent(path[0]);
+    if (parent === path[0]) break;
+    path.unshift(parent);
+  }
+  const visible = items.filter((item) =>
+    item.folder || (options.mode !== 'folder' && (!options.accept || options.accept(item.name))),
+  );
+  const navigate = (id: string) => {
+    setCreating(false);
+    setNewFolder('');
+    setFolder(id);
+  };
   return (
-    <Dialog
-      open
-      onOpenChange={(_, data) => {
-        if (!data.open) finish();
-      }}
-    >
-      <DialogSurface>
-        <DialogBody>
+    <Dialog open onOpenChange={(_, data) => { if (!data.open) finish(); }}>
+      <DialogSurface className={styles.surface}>
+        <DialogBody className={styles.body}>
           <DialogTitle>{options.title}</DialogTitle>
-          <DialogContent style={{ display: 'grid', gap: 8 }}>
-            <div aria-label={t('browserStorage.currentFolder')}>
-              {folder === '/' ? (
-                process.env.TARGET_SYSTEM === 'web' ? t('browserStorage.myDrive') : t('browserStorage.workspace')
-              ) : folder === initial.id ? initial.name : folder}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+          <DialogContent className={styles.content}>
+            <div className={styles.toolbar}>
               <Button
+                appearance="subtle"
+                icon={<ArrowUpRegular />}
+                aria-label={t('browserStorage.upFolder')}
+                title={t('browserStorage.upFolder')}
                 disabled={folder === boundary}
-                onClick={() => setFolder(workspaceParent(folder))}
-              >
-{t('browserStorage.upFolder')}
-              </Button>
+                onClick={() => navigate(workspaceParent(folder))}
+              />
+              <nav className={styles.path} aria-label={t('browserStorage.currentFolder')}>
+                {path.map((id, index) => (
+                  <React.Fragment key={id}>
+                    {index > 0 && <ChevronRightRegular aria-hidden="true" />}
+                    {id === folder ? (
+                      <span className={styles.current} aria-current="location">{location(id)}</span>
+                    ) : (
+                      <Button appearance="subtle" size="small" onClick={() => navigate(id)}>
+                        {location(id)}
+                      </Button>
+                    )}
+                  </React.Fragment>
+                ))}
+              </nav>
               {options.mode !== 'open' && (
-                <Button disabled={busy} onClick={() => setCreating(!creating)}>
+                <Button icon={<FolderAddRegular />} disabled={busy} aria-expanded={creating}
+                  onClick={() => setCreating(!creating)}>
                   {t('library.newFolderDefault')}
                 </Button>
               )}
             </div>
             {creating && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void makeFolder();
-                }}
-              >
+              <form className={styles.form} onSubmit={(event) => {
+                event.preventDefault();
+                if (!busy && validWorkspaceName(newFolder.trim())) void makeFolder();
+              }}>
                 <Field label={t('library.folderNamePrompt')}>
-                  <Input
-                    value={newFolder}
-                    onChange={(_, data) => setNewFolder(data.value)}
-                  />
+                  <Input autoFocus value={newFolder} onChange={(_, data) => setNewFolder(data.value)} />
                 </Field>
-                <Button
-                  type="submit"
-                  disabled={busy || !validWorkspaceName(newFolder.trim())}
-                >
+                <Button type="submit" disabled={busy || !validWorkspaceName(newFolder.trim())}>
                   {t('library.createFolder')}
                 </Button>
               </form>
             )}
-            <div
-              aria-label={t('browserStorage.filesAndFolders')}
-              style={{
-                maxHeight: 250,
-                minHeight: 80,
-                overflow: 'auto',
-                display: 'grid',
-              }}
-            >
-              {busy && <div role="status">{t('browserStorage.loadingFiles')}</div>}
-              {items
-                .filter(
-                  (item) =>
-                    item.folder ||
-                    (options.mode !== 'folder' &&
-                      (!options.accept || options.accept(item.name))),
-                )
-                .map((item) => (
-                  <Button
-                    key={item.id}
-                    appearance={selected?.id === item.id ? 'primary' : 'subtle'}
-                    disabled={item.unsupported}
-                    style={{ justifyContent: 'start' }}
-                    onClick={() => {
-                      setError('');
-                      if (item.folder) setFolder(item.id);
-                      else {
-                        setSelected(item);
-                        if (options.mode === 'save') setName(item.name);
-                      }
-                    }}
-                    onDoubleClick={() => {
-                      if (!item.folder && options.mode === 'open')
-                        finish({ ...item, folder, existing: item });
-                    }}
-                  >
-                    {item.name}
-                    {item.folder ? '/' : ''}
-                  </Button>
-                ))}
+            <div className={styles.panel} aria-busy={busy}>
+              {busy ? (
+                <Spinner className={styles.message} size="small" label={t('browserStorage.loadingFiles')} />
+              ) : visible.length ? (
+                <ul className={`project-files ${styles.list}`} aria-label={t('browserStorage.filesAndFolders')}>
+                  {visible.map((item) => {
+                    const Icon = item.folder ? FolderRegular : DocumentRegular;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`project-file-row ${styles.row}`}
+                          aria-current={selected?.id === item.id || undefined}
+                          disabled={item.unsupported}
+                          title={item.name}
+                          onClick={() => {
+                            setError('');
+                            if (item.folder) navigate(item.id);
+                            else {
+                              setSelected(item);
+                              if (options.mode === 'save') setName(item.name);
+                            }
+                          }}
+                          onDoubleClick={() => {
+                            if (!item.folder && !item.unsupported && options.mode === 'open')
+                              finish({ ...item, folder, existing: item });
+                          }}
+                        >
+                          <Icon aria-hidden="true" />
+                          <span>{item.name}</span>
+                          {item.folder && <ChevronRightRegular aria-hidden="true" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : !error && (
+                <p className={styles.message}>{t('browserStorage.emptyFileList')}</p>
+              )}
             </div>
             {options.mode === 'save' && (
               <Field label={t('browserStorage.fileName')}>
-                <Input
-                  value={name}
-                  onChange={(_, data) => {
-                    setName(data.value);
-                    setError('');
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') submit();
-                  }}
-                />
+                <Input value={name} onChange={(_, data) => {
+                  setName(data.value);
+                  setError('');
+                }} onKeyDown={(event) => { if (event.key === 'Enter') void submit(); }} />
               </Field>
             )}
-            {error && <div role="alert">{error}</div>}
+            {error && <p className={styles.error} role="alert">{error}</p>}
           </DialogContent>
-          <DialogActions>
-            <Button
-              appearance="primary"
-              disabled={
-                busy || creating || (options.mode === 'open' && !selected)
-              }
-              onClick={submit}
-            >
-              {options.mode === 'save'
-                ? t('toolbar.save')
-                : options.mode === 'folder'
-                ? t('browserStorage.chooseFolder')
+          <DialogActions className={styles.footer}>
+            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
+            <Button appearance="primary"
+              disabled={busy || creating || (options.mode === 'open' && !selected)}
+              onClick={submit}>
+              {options.mode === 'save' ? t('toolbar.save')
+                : options.mode === 'folder' ? t('browserStorage.chooseFolder')
                 : t('toolbar.open')}
             </Button>
-            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

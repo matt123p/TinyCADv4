@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { RecentStorageIcon } from '../cloud/CloudProviderIcon';
 import { RecentDrawingMenu } from './recentDrawingMenu';
 import { useRecentProjects } from '../../io/useRecentProjects';
 import React from 'react';
@@ -36,6 +37,7 @@ export function WorkspaceFileItems({
   );
   const { dispatch, getState } = store;
   const recentProjects = useRecentProjects();
+  const showOpen = !project || process.env.TARGET_SYSTEM === 'electron';
   const { t } = useTranslation();
   const run = (task: () => Promise<unknown>) => {
     void Promise.resolve()
@@ -47,7 +49,7 @@ export function WorkspaceFileItems({
 
   return (
     <>
-      {process.env.TARGET_SYSTEM === 'web' ? (
+      {showOpen && (process.env.TARGET_SYSTEM === 'web' ? (
         <Menu>
           <MenuTrigger disableButtonEnhancement>
             <MenuItem icon={<FolderOpenRegular />}>{t('toolbar.open')}</MenuItem>
@@ -67,7 +69,7 @@ export function WorkspaceFileItems({
         <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
           {t('examples.openFile')}
         </MenuItem>
-      )}
+      ))}
       <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
 {t('browserStorage.openProjectMenu')}
       </MenuItem>
@@ -81,6 +83,7 @@ export function WorkspaceFileItems({
               recentProjects.map(({ id, name }) => (
                 <MenuItem
                   key={id}
+                  icon={<RecentStorageIcon id={id} project />}
                   onClick={() => run(() => openProjectFolder(getState, id))}
                 >
                   {name}

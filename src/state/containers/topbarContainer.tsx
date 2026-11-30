@@ -8,7 +8,7 @@ const mapStateToProps = (state: docDrawing) => {
     hasExampleExplanation: !!state.altStore.exampleExplanation && !state.docStore.present.editSymbol && !state.docStore.present.editLibrary,
     exampleExplanationVisible: state.altStore.exampleExplanationVisible,
     user: state.altStore.user,
-    projectOpen: !!state.schematicTabs?.projectRoot,
+    projectRoot: state.schematicTabs?.projectRoot,
     file: state.altStore.file,
     saveNeeded:
       state.docStore.present.drawingVersion !== state.altStore.savedVersion,

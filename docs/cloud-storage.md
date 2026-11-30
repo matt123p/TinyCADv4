@@ -19,7 +19,7 @@ Use separate registrations for development and production so their credentials, 
 3. Under **Data Access**, configure the Drive scopes `https://www.googleapis.com/auth/drive.file` and `https://www.googleapis.com/auth/drive.appdata`. The sign-in request also includes `openid`, `email`, and `profile` for the account identity. [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 4. Under **Clients**, create a **Web application** OAuth client. Enter the Google callback from the table under **Authorized redirect URIs**. Record the **Client ID** and **Client secret** for the API service.
 
-The `drive.file` scope gives TinyCAD access to files it creates or that the user opens with or grants to it. For the local test, create the drawing and project folder through TinyCAD so the development registration can see them. Refresh tokens issued by an External project in Testing mode with these scopes expire after seven days. [Drive file access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Google refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+The `drive.file` scope gives TinyCAD access to files it creates or that the user opens with or grants to it. For the local test, create the project folder through TinyCAD. To add a file from your computer, drop it into TinyCAD’s project explorer so TinyCAD uploads it. Uploading a file directly in Google Drive does not grant TinyCAD access to that file. Refresh tokens issued by an External project in Testing mode with these scopes expire after seven days. [Drive file access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Google refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
 #### Optional Google Drive “Open with” and “New” integration
 
@@ -71,7 +71,7 @@ For development, you can add this `CloudStorage` section to the service’s Git-
 
 The production editor at `https://online.tinycad.net/` calls `https://www.tinycad.net/api/cloud-storage`. Deploy the TinyCAD.net service with its OAuth settings before deploying the web editor. Set `CloudStorage__KeyRingPath` to a persistent, private ASP.NET Data Protection key directory outside the published site. Share the key directory across service instances and keep it across deployments so they can read existing sessions. The session has a 30-day maximum and can end earlier if the provider revokes access or its refresh token expires.
 
-The service defaults to the callback origins in the table. If the local API uses a different HTTPS port, set `CloudStorage__PublicOrigin`, update the callback registrations, and set `TINYCAD_CLOUD_API_DEV` in the editor’s `.env.local` to the same API origin. The built-in development allowlist expects the editor at `https://localhost:1234`.
+The service defaults to the callback origins in the table. Parcel proxies the editor’s `/api/cloud-storage/` requests to `https://localhost:5001`. OAuth providers send their callbacks directly to the service on port 5001, and both ports share the browser’s `localhost` cookies. If the local API uses a different HTTPS port, set `CloudStorage__PublicOrigin`, update the callback registrations, and set `TINYCAD_CLOUD_API_DEV` in the editor’s `.env.local` to call that API origin directly. The built-in development allowlist expects the editor at `https://localhost:1234`.
 
 ## Test locally with real accounts
 

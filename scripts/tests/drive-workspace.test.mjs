@@ -49,7 +49,7 @@ function mockDrive() {
   let next = 1;
   let changeBeforeUpload = false;
   const add = (name, parents, mimeType, data = Buffer.alloc(0)) => {
-    const id = name === 'My Drive' ? 'root' : 'entry' + next++;
+    const id = 'entry' + next++;
     const entry = {
       id,
       name,
@@ -63,6 +63,7 @@ function mockDrive() {
     return entry;
   };
   const root = add('My Drive', [], folderMime);
+  const resolveParent = (id) => id === 'root' ? root.id : id;
   const metadata = ({ data: _, ...entry }) => entry;
   const json = (data, options) => Response.json(data, options);
   const get = (id) => entries.get(id);
@@ -96,7 +97,7 @@ function mockDrive() {
           metadata(
             add(
               description.name,
-              description.parents,
+              description.parents?.map(resolveParent),
               description.mimeType,
               data,
             ),
@@ -127,7 +128,7 @@ function mockDrive() {
     }
     if (method === 'GET') {
       const query = request.searchParams.get('q') ?? '';
-      const parent = /^'([^']+)' in parents/.exec(query)?.[1];
+      const parent = resolveParent(/^'([^']+)' in parents/.exec(query)?.[1]);
       const name = /and name = '([^']+)'/.exec(query)?.[1];
       return json({
         files: [...entries.values()]
@@ -142,7 +143,7 @@ function mockDrive() {
     }
     if (method === 'POST') {
       const value = JSON.parse(await new Response(options.body).text());
-      return json(metadata(add(value.name, value.parents, value.mimeType)));
+      return json(metadata(add(value.name, value.parents?.map(resolveParent), value.mimeType)));
     }
     if (method === 'PATCH') {
       const entry = entries.get(id);
@@ -155,6 +156,27 @@ function mockDrive() {
 
   return { add, root, get, respond, writeBeforeNextUpload };
 }
+
+test('Drive project folders can be listed and created without access to root metadata', async () => {
+  const drive = mockDrive();
+  drive.add('Existing', [drive.root.id], folderMime);
+  const storage = new DriveWorkspace(
+    () => 'tester',
+    async () => ({}),
+    drive.respond,
+  );
+  assert.equal((await drive.respond('https://www.googleapis.com/drive/v3/files/root')).status, 404);
+  const list = () => storage.request({ operation: 'list', folder: '/', tree: true });
+  assert.deepEqual((await list()).map(({ id }) => id), ['/Existing']);
+
+  const created = await storage.request({ operation: 'mkdir', folder: '/', name: 'New project' });
+  assert.equal(created.id, '/New project');
+  assert.deepEqual((await list()).map(({ id }) => id), ['/Existing', '/New project']);
+  assert.deepEqual(
+    await storage.request({ operation: 'open-project-folder', id: created.id }),
+    { id: created.id, name: 'New project' },
+  );
+});
 
 test('Drive project paths resolve linked drawings and writes check the file version', async (t) => {
   const drive = mockDrive();

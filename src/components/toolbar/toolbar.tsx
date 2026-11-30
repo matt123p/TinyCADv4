@@ -196,6 +196,7 @@ const useStyles = makeStyles({
 });
 
 interface ToolbarProps {
+  projectOpen?: boolean;
   hierarchicalSymbolSheet?: boolean;
   simulationPanelVisible?: boolean;
   simulationToolbarRef?: React.Ref<HTMLSpanElement>;
@@ -666,7 +667,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
     return (
       <EditorToolbarFrame {...sharedActions}>
           {browserProjectHost && <WorkspaceDocumentMenus />}
-          {process.env.TARGET_SYSTEM === 'workspace' && (
+          {process.env.TARGET_SYSTEM === 'workspace' && !props.projectOpen && (
             <ToolbarButton
               aria-label={t('toolbar.open')}
               title={t('toolbar.openLibrary')}

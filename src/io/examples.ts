@@ -196,11 +196,20 @@ export function openExample(
     if (!current()) return;
     if (entry.project) {
       assertProjectCanOpen(getState());
-      const project = await projectRequest({ operation: 'install-project-example', groupId, exampleId });
-      if (!project || !current()) return;
-      assertProjectCanOpen(getState());
+      // The browser destination dialogs take over from Welcome. Closing it
+      // also cancels its preview requests, so the install owns its own lifetime.
       dispatch(actionCancelDialog());
-      activateProjectFolder(project);
+      try {
+        const project = await projectRequest({ operation: 'install-project-example', groupId, exampleId });
+        if (!project) {
+          dispatch(actionSelectDialog('open_example', { groupId, exampleId }));
+          return;
+        }
+        assertProjectCanOpen(getState());
+        activateProjectFolder(project);
+      } catch (error) {
+        dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+      }
       return;
     }
     // Validate the selected drawing before asking to replace an unsaved document.

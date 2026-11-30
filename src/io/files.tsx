@@ -49,9 +49,10 @@ import { blank } from './ioXml';
 import { updateLibrary } from '../manipulators/updateLibrary';
 import { updateDrawing } from '../manipulators/updateDrawing';
 import { updateFactory } from '../manipulators/updateFactory';
-import { connectGoogleDrive, connectedDrive, driveConnected } from './google/driveConnection';
+import { connectGoogleDrive, connectedDrive, driveConnected, restoreGoogleDrive } from './google/driveConnection';
 import { chooseBrowserFileLocation, type BrowserFileLocation } from './browserFileLocation';
-import { connectStorage, providerOf, type AdditionalProvider } from './cloud/storageProvider';
+import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
+import { connectStorage, providerOf, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
 import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
@@ -101,7 +102,7 @@ export function initialise() {
     }
 
     if (process.env.TARGET_SYSTEM === 'web') {
-      window.addEventListener('tinycad:storage-connection-changed', () => publishRecentBrowserDrawings(dispatch));
+      window.addEventListener(storageConnectionChanged, () => publishRecentBrowserDrawings(dispatch));
       window.addEventListener(driveConnected, () => {
         dispatch(userLoginOK(connectedDrive()?.account ?? { id: null, name: null, email: null, imageUrl: null }));
         publishRecentBrowserDrawings(dispatch);
@@ -111,6 +112,12 @@ export function initialise() {
 
     return Promise.resolve(userManager.initialize(dispatch)).then(async () => {
       if (browserProjectHost) publishRecentBrowserDrawings(dispatch);
+      if (process.env.TARGET_SYSTEM === 'web') {
+        for (const provider of rememberedCloudProviders()) {
+          const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
+          void restore.catch((): void => {});
+        }
+      }
       const launch = new URLSearchParams(window.location.search);
       if (process.env.TARGET_SYSTEM === 'web' && (launch.has('state') || launch.has('library'))) {
         try {

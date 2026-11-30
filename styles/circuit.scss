@@ -867,6 +867,14 @@
   background: var(--colorNeutralBackground2Hover);
 }
 
+.project-cloud-account {
+  display: flex;
+  padding: 5px 12px;
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+}
+
 .project-tree-body {
   display: flex;
   flex: 1;

@@ -6,7 +6,7 @@ import {
   resolveExampleFile,
 } from '../shared/exampleSources.js';
 
-export async function installProjectExample(sources, groupId, exampleId, chooseParent) {
+export async function installProjectExample(sources, groupId, exampleId, chooseFolder, useSelectedFolder = false) {
   const { catalog, resources } = await loadExampleSources(sources);
   const example = catalog.groups.find(({ id }) => id === groupId)
     ?.examples.find(({ id }) => id === exampleId);
@@ -15,18 +15,23 @@ export async function installProjectExample(sources, groupId, exampleId, chooseP
     name: path.basename(resource),
     source: await resolveExampleFile(resources.get(resource)),
   })));
-  const parent = await chooseParent();
-  if (!parent) return null;
+  const selected = await chooseFolder();
+  if (!selected) return null;
 
-  let destination;
-  for (let suffix = 0; ; suffix++) {
-    const name = example.project.folder + (suffix ? `.${suffix}` : '');
-    destination = path.join(parent, name);
-    try {
-      await fs.mkdir(destination);
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+  let destination = selected;
+  if (useSelectedFolder) {
+    if ((await fs.readdir(selected)).length)
+      throw Object.assign(new Error('Choose an empty project folder.'), { status: 409, code: 'PROJECT_FOLDER_NOT_EMPTY' });
+  } else {
+    for (let suffix = 0; ; suffix++) {
+      const name = example.project.folder + (suffix ? `.${suffix}` : '');
+      destination = path.join(selected, name);
+      try {
+        await fs.mkdir(destination);
+        break;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
     }
   }
   const copied = [];
@@ -38,7 +43,7 @@ export async function installProjectExample(sources, groupId, exampleId, chooseP
     }
   } catch (error) {
     await Promise.allSettled(copied.map((file) => fs.unlink(file)));
-    await fs.rmdir(destination).catch(() => {});
+    if (!useSelectedFolder) await fs.rmdir(destination).catch(() => {});
     throw error;
   }
   return { destination, drawingName: files[0].name };

@@ -1,3 +1,4 @@
+import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { tinycadUrl } from '../../io/apiServer';
 import {
   BookOpenRegular,
@@ -23,7 +24,7 @@ import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 interface TopbarProps {
   user: CurrentUser;
   file: CurrentFile;
-  projectOpen: boolean;
+  projectRoot?: string;
   saveNeeded: boolean;
   canOpenExamples: boolean;
   hasExampleExplanation: boolean;
@@ -34,7 +35,7 @@ interface TopbarProps {
 export const Topbar: React.FC<TopbarProps> = ({
   user,
   file,
-  projectOpen,
+  projectRoot,
   saveNeeded,
   canOpenExamples,
   hasExampleExplanation,
@@ -96,7 +97,15 @@ export const Topbar: React.FC<TopbarProps> = ({
   };
 
   let login;
-  if (user?.name) {
+  if (process.env.TARGET_SYSTEM === 'web') {
+    if (projectRoot || !file.id || typeof file.id === 'string') {
+      login = (
+        <div className="topbar-cloud-account">
+          <CloudAccountBadge location={projectRoot ?? (typeof file.id === 'string' ? file.id : undefined)} />
+        </div>
+      );
+    }
+  } else if (user?.name) {
     login = (
       <ul className="menu">
         <li>
@@ -158,7 +167,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               ) : (
                 <span
                   onClick={() => {
-                    if (!projectOpen && (process.env.TARGET_SYSTEM === 'workspace' ||
+                    if (!projectRoot && (process.env.TARGET_SYSTEM === 'workspace' ||
                       process.env.TARGET_SYSTEM === 'web' && typeof file.id === 'string')) {
                       setEdit(true);
                     }

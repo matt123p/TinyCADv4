@@ -36,6 +36,7 @@ export function createProjectFiles({
   onForgetRecentDrawing,
   openLibrary,
   exampleSources,
+  installIntoSelectedFolder = false,
   includeEntry = () => true,
   regularEntriesOnly = false,
 }) {
@@ -208,7 +209,7 @@ export function createProjectFiles({
           properties: ['openDirectory', 'createDirectory'],
         });
         return selection.canceled ? null : fs.realpath(selection.filePaths[0]);
-      });
+      }, installIntoSelectedFolder);
       if (!installed) return null;
       const location = await openRecentFolder(installed.destination);
       rememberProjectFolder(location.id);
