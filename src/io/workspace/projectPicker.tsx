@@ -109,7 +109,7 @@ type ExampleDestination = {
   install(folder: ProjectLocation, provider?: BrowserStorageProvider): Promise<ProjectOpenLocation>;
 };
 
-function ProjectPicker({
+export function ProjectPicker({
   activeProject,
   provider: initialProvider,
   example,
@@ -308,7 +308,7 @@ function ProjectPicker({
                 : t('browserStorage.workspaceProjectsIntro')}
             </p>
             {!example && <div className={styles.toolbar}>
-              <h3 className={styles.heading}>
+              <h3 className={styles.heading} aria-disabled={web && !connected || undefined}>
                 {mode === 'create'
                   ? t('browserStorage.newProject')
                   : mode === 'delete'
@@ -318,14 +318,14 @@ function ProjectPicker({
               {!mode && (
                 <Button
                   icon={<AddRegular />}
-                  disabled={busy || loading}
+                  disabled={busy || loading || (web && !connected)}
                   onClick={() => chooseMode('create')}
                 >
 {t('browserStorage.newProject')}
                 </Button>
               )}
             </div>}
-            <div className={styles.panel}>
+            <div className={styles.panel} aria-disabled={web && !connected || undefined}>
               {mode ? (
                 <form
                   id={formId}
@@ -351,7 +351,7 @@ function ProjectPicker({
                     <Input
                       autoFocus
                       value={name}
-                      disabled={busy}
+                      disabled={busy || (web && !connected)}
                       onChange={(_, data) => setName(data.value)}
                     />
                   </Field>
@@ -427,7 +427,7 @@ function ProjectPicker({
                   ) : (
                     !error && (
                       <p className={styles.message}>
-{t('browserStorage.emptyProjects')}
+{t(web && !connected ? 'cloudStorage.connectToUseProjects' : 'browserStorage.emptyProjects')}
                       </p>
                     )
                   )}

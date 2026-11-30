@@ -1,3 +1,4 @@
+import { useCloudConnection } from '../../io/cloud/useCloudConnection';
 import { useTranslation } from 'react-i18next';
 import { CloudProviderIcon, RecentStorageIcon } from '../cloud/CloudProviderIcon';
 import { RecentDrawingMenu } from './recentDrawingMenu';
@@ -35,6 +36,7 @@ export function WorkspaceFileItems({
   );
   const { dispatch, getState } = store;
   const recentProjects = useRecentProjects();
+  const cloudConnected = useCloudConnection();
   const { t } = useTranslation();
   const run = (task: () => Promise<unknown>) => {
     void Promise.resolve()
@@ -67,12 +69,12 @@ export function WorkspaceFileItems({
           {t('examples.openFile')}
         </MenuItem>
       )}
-      <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
+      <MenuItem disabled={!cloudConnected} onClick={() => run(() => openProjectFolder(getState))}>
 {t('browserStorage.openProjectMenu')}
       </MenuItem>
       <Menu>
         <MenuTrigger disableButtonEnhancement>
-          <MenuItem>{t('toolbar.recentProjects')}</MenuItem>
+          <MenuItem disabled={!cloudConnected}>{t('toolbar.recentProjects')}</MenuItem>
         </MenuTrigger>
         <MenuPopover>
           <MenuList>

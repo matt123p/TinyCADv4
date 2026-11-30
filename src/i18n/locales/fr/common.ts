@@ -1,5 +1,13 @@
 const common = {
   cloudStorage: {
+    googleAccess: "TinyCAD peut uniquement accéder aux fichiers et dossiers qu’il crée ou téléverse dans Google Drive, ainsi qu’aux fichiers que vous ouvrez explicitement avec TinyCAD. Il ne peut pas parcourir vos autres fichiers Google Drive.",
+    appFolderAccess: "Vous autorisez TinyCAD à lire et écrire uniquement dans son dossier d’application dédié et ses sous-dossiers dans {{provider}}. TinyCAD ne peut pas accéder aux fichiers en dehors de ce dossier spécial.",
+    fileProcessing: "Vos fichiers restent chez votre fournisseur de stockage. TinyCAD les transmet uniquement pour exécuter vos actions. Nos serveurs ne conservent aucune copie des fichiers cloud. Nous n’examinons pas manuellement leur contenu et ne l’utilisons pas à d’autres fins.",
+    credentials: "Vous vous connectez directement auprès de {{provider}}. TinyCAD ne voit ni ne conserve jamais votre mot de passe. Les jetons d’autorisation et les informations de compte de base sont conservés dans un cookie chiffré HttpOnly, et non dans notre base de comptes.",
+    privacyPolicy: "Politique de confidentialité de TinyCAD",
+    reconnectNotice: "Vous aviez autorisé l’accès à tout le disque ? Révoquez l’ancien consentement Microsoft avant de reconnecter. Un administrateur peut être nécessaire pour un compte professionnel ou scolaire.",
+    manageMicrosoftPermissions: "Gérer les autorisations des applications Microsoft",
+    connectToUseProjects: "Connectez un fournisseur cloud pour utiliser les dossiers de projets et créer des projets.",
     storageProvider: "Service de stockage",
     useProvider: "Utiliser {{provider}}",
     working: "Opération de stockage en ligne…",

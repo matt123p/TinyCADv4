@@ -1,5 +1,13 @@
 const common = {
   cloudStorage: {
+    googleAccess: "TinyCAD heeft alleen toegang tot bestanden en mappen die het in Google Drive aanmaakt of uploadt, en bestanden die u expliciet met TinyCAD opent. Het kan uw andere Google Drive-bestanden niet bekijken.",
+    appFolderAccess: "U geeft TinyCAD alleen lees- en schrijftoegang tot de eigen appmap en submappen in {{provider}}. TinyCAD heeft geen toegang tot bestanden buiten deze speciale map.",
+    fileProcessing: "Uw bestanden blijven bij uw opslagprovider. TinyCAD geeft bestanden alleen door voor de acties die u aanvraagt. Onze servers bewaren geen kopieën van cloudbestanden. Wij beoordelen de inhoud niet handmatig en gebruiken deze niet voor andere doeleinden.",
+    credentials: "U meldt zich rechtstreeks aan bij {{provider}}. TinyCAD ziet of bewaart uw wachtwoord nooit. Autorisatietokens en basisaccountgegevens staan in een versleutelde HttpOnly-browsercookie, niet in onze accountdatabase.",
+    privacyPolicy: "Privacybeleid van TinyCAD",
+    reconnectNotice: "Eerder toegang tot de hele schijf gegeven? Trek de oude Microsoft-toestemming in voordat u opnieuw verbindt. Voor werk- of schoolaccounts kan een beheerder nodig zijn.",
+    manageMicrosoftPermissions: "Microsoft-appmachtigingen beheren",
+    connectToUseProjects: "Verbind met een cloudprovider om projectmappen te gebruiken en projecten te maken.",
     storageProvider: "Opslagprovider",
     useProvider: "{{provider}} gebruiken",
     working: "Bezig met cloudopslag…",

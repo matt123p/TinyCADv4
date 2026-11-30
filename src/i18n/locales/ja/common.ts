@@ -1,5 +1,13 @@
 const common = {
   cloudStorage: {
+    googleAccess: "TinyCAD がアクセスできるのは、Google ドライブに作成・アップロードしたファイルとフォルダー、およびユーザーが明示的に TinyCAD で開いたファイルだけです。その他の Google ドライブのファイルは参照できません。",
+    appFolderAccess: "{{provider}} の TinyCAD 専用アプリフォルダーとそのサブフォルダーにあるファイルだけの読み書きを許可します。TinyCAD は、この専用フォルダーの外にあるファイルにはアクセスできません。",
+    fileProcessing: "ファイルはストレージプロバイダーに保存されます。TinyCAD は、依頼された操作を行うためだけにファイルを中継します。当社サーバーはクラウドファイルのコピーを保持せず、内容を人が確認したり、他の目的に使用したりしません。",
+    credentials: "{{provider}} に直接サインインします。TinyCAD がパスワードを見たり保存したりすることはありません。認証トークンと基本的なアカウント情報は、当社のアカウントデータベースではなく、暗号化された HttpOnly ブラウザー Cookie に保存されます。",
+    privacyPolicy: "TinyCAD プライバシーポリシー",
+    reconnectNotice: "以前にドライブ全体へのアクセスを許可しましたか？再接続する前に、以前の Microsoft の同意を取り消してください。職場または学校のアカウントでは管理者が必要な場合があります。",
+    manageMicrosoftPermissions: "Microsoft アプリのアクセス許可を管理",
+    connectToUseProjects: "プロジェクトフォルダーの使用とプロジェクトの作成には、クラウドプロバイダーに接続してください。",
     storageProvider: "ストレージプロバイダー",
     useProvider: "{{provider}} を使用",
     working: "クラウドストレージで処理中…",

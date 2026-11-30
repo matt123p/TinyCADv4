@@ -82,7 +82,7 @@ async function signIn(provider: RemoteProvider, popup: Window, install: boolean,
   if (!signal.aborted) throw connectionError(provider);
 }
 
-function ConnectDialog({ provider, install, finish }: {
+export function ConnectDialog({ provider, install, finish }: {
   provider: RemoteProvider;
   install: boolean;
   finish(session?: CloudSession): void;
@@ -96,10 +96,18 @@ function ConnectDialog({ provider, install, finish }: {
   };
   return (
     <Dialog open onOpenChange={(_, { open }) => { if (!open) cancel(); }}>
-      <DialogSurface>
+      <DialogSurface style={{ maxHeight: 'calc(100dvh - 48px)' }}>
         <DialogBody>
           <DialogTitle>{t('cloudStorage.connect', { provider: providerName(provider) })}</DialogTitle>
-          <DialogContent>
+          <DialogContent style={{ overflowY: 'auto' }}>
+            <p>{t(provider === 'google' ? 'cloudStorage.googleAccess' : 'cloudStorage.appFolderAccess', { provider: providerName(provider) })}</p>
+            <p>{t('cloudStorage.fileProcessing')}</p>
+            <p>{t('cloudStorage.credentials', { provider: providerName(provider) })}</p>
+            <p><a href="https://www.tinycad.net/Privacy" target="_blank" rel="noopener noreferrer">{t('cloudStorage.privacyPolicy')}</a></p>
+            {provider === 'onedrive' && <p>
+              {t('cloudStorage.reconnectNotice')}{' '}
+              <a href="https://account.live.com/consent/Manage" target="_blank" rel="noopener noreferrer">{t('cloudStorage.manageMicrosoftPermissions')}</a>
+            </p>}
             {error && <p role="alert">{error}</p>}
             {pending && <p role="status">{t('cloudStorage.waitForSignIn')}</p>}
           </DialogContent>

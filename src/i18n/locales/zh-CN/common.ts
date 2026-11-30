@@ -1,5 +1,13 @@
 const common = {
   cloudStorage: {
+    googleAccess: "TinyCAD 只能访问它在 Google 云端硬盘中创建或上传的文件和文件夹，以及您明确选择使用 TinyCAD 打开的文件。它无法浏览您的其他 Google 云端硬盘文件。",
+    appFolderAccess: "您仅允许 TinyCAD 读写 {{provider}} 中的专用应用文件夹及其子文件夹内的文件。TinyCAD 无法访问此专用文件夹之外的文件。",
+    fileProcessing: "文件仍保存在您的存储服务商处。TinyCAD 仅为执行您请求的操作而中转文件。我们的服务器不保留云文件副本，也不会人工审阅其内容或将其用于其他目的。",
+    credentials: "您直接向 {{provider}} 登录。TinyCAD 从不接收或保存您的密码。授权令牌和基本账户信息保存在浏览器加密的 HttpOnly Cookie 中，而非我们的账户数据库中。",
+    privacyPolicy: "TinyCAD 隐私政策",
+    reconnectNotice: "以前允许过访问整个云盘？重新连接前，请撤销旧的 Microsoft 授权。工作或学校账户可能需要管理员协助。",
+    manageMicrosoftPermissions: "管理 Microsoft 应用权限",
+    connectToUseProjects: "请先连接云存储服务，才能使用项目文件夹并创建项目。",
     storageProvider: "存储服务",
     useProvider: "使用 {{provider}}",
     working: "正在处理云存储操作…",
