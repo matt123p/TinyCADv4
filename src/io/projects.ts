@@ -127,6 +127,8 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
     return providerPath(id, extra);
   });
   const result = await drive.request(native);
+  if (request.operation === 'git') return result && !Array.isArray(result) && typeof result.root === 'string'
+    ? { ...result, root: storagePath(extra, result.root) } : result;
   return storagePaths(result, (id) => storagePath(extra, id));
 
 }

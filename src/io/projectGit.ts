@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import { activateProjectFolder, assertProjectCanOpen, projectRequest } from './projects';
 import type { docDrawing } from '../state/undo/undo';
 
@@ -149,6 +150,8 @@ export interface GitResult {
 }
 
 export function projectGit<T extends GitRequest>(folder: string, request: T) {
+  if (process.env.TARGET_SYSTEM === 'web' && !folder?.startsWith('github:/'))
+    return Promise.reject(new Error(i18n.t('githubStorage.unsupported')));
   return projectRequest({ operation: 'git', folder, request }) as Promise<
     GitResult[T['command']]
   >;
@@ -161,6 +164,7 @@ export async function openProjectWorktree(
     | { id: string }
     | { name: string; branch: string; createBranch: boolean },
 ) {
+  if (process.env.TARGET_SYSTEM === 'web') throw new Error(i18n.t('githubStorage.unsupported'));
   assertProjectCanOpen(getState());
   const root = await projectRequest(
     'id' in request
@@ -174,6 +178,7 @@ export async function openProjectWorktree(
 }
 
 export async function cloneProject(getState: () => docDrawing, source: string, name: string) {
+  if (process.env.TARGET_SYSTEM === 'web') throw new Error(i18n.t('githubStorage.unsupported'));
   assertProjectCanOpen(getState());
   const root = await projectRequest({ operation: 'git-clone', source, name });
   if (root) {

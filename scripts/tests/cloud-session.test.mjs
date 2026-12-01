@@ -27,11 +27,11 @@ function setup(target = 'web', session = { account, installation: false }, dialo
 }
 
 try {
-  for (const provider of ['google', 'onedrive', 'dropbox']) {
-    await test(`connecting ${provider} disconnects the other two providers`, async () => {
+  for (const provider of ['google', 'onedrive', 'dropbox', 'github']) {
+    await test(`connecting ${provider} disconnects the other providers`, async () => {
       const cloud = setup();
       assert.deepEqual(await cloud.connectCloud(provider), { account, installation: false });
-      assert.deepEqual(cloud.disconnected, ['google', 'onedrive', 'dropbox'].filter(other => other !== provider));
+      assert.deepEqual(cloud.disconnected, ['google', 'onedrive', 'dropbox', 'github'].filter(other => other !== provider));
     });
   }
   await test('canceling a new connection preserves the existing provider', async () => {
@@ -53,7 +53,7 @@ try {
     await assert.rejects(cloud.connectCloud('onedrive'));
     finish({ account, installation: false });
     await first;
-    assert.deepEqual(cloud.disconnected, ['google', 'onedrive']);
+    assert.deepEqual(cloud.disconnected, ['google', 'onedrive', 'github']);
   });
   for (const target of ['electron', 'workspace']) {
     await test(`${target} cannot start, restore, or use a cloud connection`, async () => {

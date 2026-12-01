@@ -8,14 +8,15 @@ import { withCloudActivity } from './cloudActivity';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import { showWorkspaceDialog } from '../workspace/browserWorkspace';
 
-export type RemoteProvider = 'google' | 'onedrive' | 'dropbox';
-export const remoteProviders: RemoteProvider[] = ['google', 'onedrive', 'dropbox'];
+export type RemoteProvider = 'google' | 'onedrive' | 'dropbox' | 'github';
+export const remoteProviders: RemoteProvider[] = ['google', 'onedrive', 'dropbox', 'github'];
 
 export function providerName(provider: RemoteProvider) {
   switch (provider) {
     case 'google': return i18n.t('browserStorage.googleDrive');
     case 'onedrive': return 'Microsoft OneDrive';
     case 'dropbox': return 'Dropbox';
+    case 'github': return 'GitHub';
   }
 }
 
@@ -82,6 +83,26 @@ async function signIn(provider: RemoteProvider, popup: Window, install: boolean,
   if (!signal.aborted) throw connectionError(provider);
 }
 
+export async function githubInstallationUrl() {
+  const response = await cloudFetch('github', 'settings');
+  if (!response.ok) throw connectionError('github');
+  const { installUrl } = await response.json();
+  if (!installUrl?.startsWith('https://github.com/apps/')) throw connectionError('github');
+  return installUrl as string;
+}
+
+export function GitHubInstallationLink() {
+  const { t } = useTranslation();
+  const [url, setUrl] = useState<string>();
+  React.useEffect(() => {
+    let active = true;
+    void githubInstallationUrl().then(url => { if (active) setUrl(url); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return url ? <p><a href={url} target="_blank" rel="noopener noreferrer">{t('githubStorage.manageAccess')}</a></p> : null;
+}
+
 export function ConnectDialog({ provider, install, finish }: {
   provider: RemoteProvider;
   install: boolean;
@@ -100,8 +121,10 @@ export function ConnectDialog({ provider, install, finish }: {
         <DialogBody>
           <DialogTitle>{t('cloudStorage.connect', { provider: providerName(provider) })}</DialogTitle>
           <DialogContent style={{ overflowY: 'auto' }}>
-            <p>{t(provider === 'google' ? 'cloudStorage.googleAccess' : 'cloudStorage.appFolderAccess', { provider: providerName(provider) })}</p>
+            <p>{t(provider === 'github' ? 'githubStorage.access' : provider === 'google' ? 'cloudStorage.googleAccess' : 'cloudStorage.appFolderAccess', { provider: providerName(provider) })}</p>
             <p>{t('cloudStorage.fileProcessing')}</p>
+            {provider === 'github' && <p>{t('githubStorage.saveNotice')}</p>}
+            {provider === 'github' && <GitHubInstallationLink />}
             <p>{t('cloudStorage.credentials', { provider: providerName(provider) })}</p>
             <p><a href="https://www.tinycad.net/Privacy" target="_blank" rel="noopener noreferrer">{t('cloudStorage.privacyPolicy')}</a></p>
             {provider === 'onedrive' && <p>

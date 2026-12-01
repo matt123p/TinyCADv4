@@ -1,5 +1,5 @@
 import { uiText } from "../../i18n/uiText";
-import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import { useTranslation } from 'react-i18next';
 import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -54,16 +54,16 @@ type Props = {
   refreshOpenFiles(repository: string): Promise<void>;
 };
 
-const changed = (code: string) =>
+const changed = (code: string, t: (key: string) => string) =>
   ({
-    '?': 'Untracked',
-    A: 'Added',
-    M: 'Modified',
-    D: 'Deleted',
-    R: 'Renamed',
-    C: 'Copied',
+    '?': t('githubStorage.changeUntracked'),
+    A: t('githubStorage.changeAdded'),
+    M: t('githubStorage.changeModified'),
+    D: t('githubStorage.changeDeleted'),
+    R: t('githubStorage.changeRenamed'),
+    C: t('githubStorage.changeCopied'),
     T: uiText("Type changed"),
-    U: 'Conflicted',
+    U: t('githubStorage.changeConflicted'),
   }[code] ?? code);
 const description = ({ path, original }: GitChange) =>
   original ? original + ' → ' + path : path;
@@ -78,7 +78,7 @@ export default function ProjectSourceControl({
   saveOpenFiles,
   refreshOpenFiles,
 }: Props) {
-  useUiTextLanguage();
+  const { t } = useTranslation();
   const { getState } = useStore<docDrawing>();
   const [snapshot, setSnapshot] = useState<GitSnapshot | null>();
   const [busy, setBusy] = useState(false);
@@ -106,6 +106,7 @@ export default function ProjectSourceControl({
     commits: GitCommit[];
   }>();
   const id = root?.id;
+  const github = process.env.TARGET_SYSTEM === 'web' && id?.startsWith('github:');
 
   function apply(next: GitSnapshot | null) {
     if (!active.current) return;
@@ -294,11 +295,11 @@ export default function ProjectSourceControl({
   ) {
     const label =
       kind === 'working'
-        ? 'Changes'
+        ? t('githubStorage.workingChanges')
         : kind === 'index'
         ? uiText("Staged Changes")
         : uiText("Merge Changes");
-    const stageLabel = kind === 'index' ? 'Unstage' : 'Stage';
+    const stageLabel = t(kind === 'index' ? 'githubStorage.unstage' : 'githubStorage.stage');
     const stageIcon = kind === 'index' ? <SubtractRegular /> : <AddRegular />;
     return (
       <details className="project-git-group" open>
@@ -344,7 +345,7 @@ export default function ProjectSourceControl({
                 </div>
                 <span
                   className="project-git-file-code"
-                  title={file.outside ? uiText("Outside project") : changed(code)}
+                  title={file.outside ? uiText("Outside project") : changed(code, t)}
                   data-change={code}
                 >
                   {code === '?' ? 'U' : code}
@@ -355,7 +356,7 @@ export default function ProjectSourceControl({
                       size="small"
                       appearance="subtle"
                       disabled={busy}
-                      aria-label={stageLabel}
+                      aria-label={stageLabel + ' ' + file.path}
                       title={String((stageLabel)) + " " + String((file.path))}
                       icon={stageIcon}
                       onClick={() =>
@@ -436,17 +437,17 @@ export default function ProjectSourceControl({
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
-              <MenuItem
+              {!github && <MenuItem
                 disabled={busy || !root || snapshot !== null}
                 onClick={initialize}
-              >{uiText("Initialize Repository")}</MenuItem>
-              <MenuItem
+              >{uiText("Initialize Repository")}</MenuItem>}
+              {!github && <MenuItem
                 onClick={() => {
                   setError('');
                   setClone({ source: '', name: '' });
                 }}
-              >{uiText("Clone Repository…")}</MenuItem>
-              <MenuItem
+              >{uiText("Clone Repository…")}</MenuItem>}
+              {!github && <><MenuItem
                 disabled={!hasCommits || !!snapshot?.scope}
                 onClick={() => {
                   setError('');
@@ -466,7 +467,7 @@ export default function ProjectSourceControl({
                   setError('');
                   setMaintenance('publish');
                 }}
-              >{uiText("Publish Branch…")}</MenuItem>
+              >{uiText("Publish Branch…")}</MenuItem></>}
               <MenuItem disabled={!hasCommits} onClick={() => showHistory()}>{uiText("Commit History")}</MenuItem>
             </MenuList>
           </MenuPopover>
@@ -477,6 +478,8 @@ export default function ProjectSourceControl({
       ) : (
         <>
           {error && <p role="alert">{uiText(error)}</p>}
+          {github && <p role="status">{t('githubStorage.saveNotice')}</p>}
+          {github && snapshot?.behind > 0 && <p role="alert">{t('githubStorage.remoteChanged')}</p>}
           {snapshot === null && (
             <Button disabled={busy} onClick={initialize}>{uiText("Initialize Repository")}</Button>
           )}
@@ -500,7 +503,7 @@ export default function ProjectSourceControl({
                     <strong>{snapshot.branch}</strong>
                   </span>
                 </Button>
-                <Menu>
+                {!github && <Menu>
                   <MenuTrigger>
                     <Button
                       appearance="subtle"
@@ -532,7 +535,7 @@ export default function ProjectSourceControl({
                       >{uiText("Sync Changes")}</MenuItem>
                     </MenuList>
                   </MenuPopover>
-                </Menu>
+                </Menu>}
               </div>
               {snapshot.upstream && (
                 <div className="git-actions">
@@ -761,7 +764,7 @@ export default function ProjectSourceControl({
             <DialogBody>
               <DialogTitle>{uiText("Stage with unsaved edits?")}</DialogTitle>
               <DialogContent>
-                <p>{uiText("Open project files have unsaved edits. Git will stage the versions currently saved on disk.")}</p>
+                <p>{github ? t('githubStorage.stageSavedNotice') : uiText("Open project files have unsaved edits. Git will stage the versions currently saved on disk.")}</p>
                 {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
