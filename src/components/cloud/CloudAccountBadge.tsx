@@ -71,7 +71,6 @@ export function CloudAccountBadge({ location }: { location?: string }) {
               onClick={() => run(() => next === 'google' ? connectGoogleDrive() : connectStorage(next))}>
               {t('cloudStorage.connect', { provider: providerName(next) })}
             </MenuItem>)}
-            {provider === 'google' && <MenuItem onClick={() => run(() => connectGoogleDrive(true))}>{t('cloudStorage.installDrive')}</MenuItem>}
             {provider && <MenuItem onClick={() => run(() => provider === 'google' ? disconnectGoogleDrive() : disconnectStorage(provider))}>
               {t('cloudStorage.disconnect', { provider: providerName(provider) })}
             </MenuItem>}

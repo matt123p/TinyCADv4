@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "Het verzoek aan {{provider}} is mislukt ({{status}}).",
     projectLocation: "Kies een projectmap in {{provider}} of maak een nieuwe map.",
     connections: "Cloudverbindingen",
-    installDrive: "Openen met inschakelen in Google Drive",
     disconnect: "Verbinding met {{provider}} verbreken",
   },
   browserStorage: {

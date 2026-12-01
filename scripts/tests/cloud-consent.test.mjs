@@ -24,7 +24,7 @@ test('connection dialogs explain limited access, transient file handling, and en
       '../../i18n': { t },
     });
     for (const provider of ['google','onedrive','dropbox']) {
-      const html = renderToStaticMarkup(React.createElement(ConnectDialog, { provider, install: false, finish() {} }));
+      const html = renderToStaticMarkup(React.createElement(ConnectDialog, { provider, finish() {} }));
       assert.ok(html.includes('href="https://www.tinycad.net/Privacy"'), provider);
       assert.ok(html.includes('never sees or stores your password'), provider);
       assert.ok(html.includes('encrypted, HttpOnly browser cookie'), provider);

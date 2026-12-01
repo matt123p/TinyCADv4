@@ -21,9 +21,9 @@ Use separate registrations for development and production so their credentials, 
 
 The `drive.file` scope gives TinyCAD access to files it creates or that the user opens with or grants to it. For the local test, create the project folder through TinyCAD. To add a file from your computer, drop it into TinyCAD’s project explorer so TinyCAD uploads it. Uploading a file directly in Google Drive does not grant TinyCAD access to that file. Refresh tokens issued by an External project in Testing mode with these scopes expire after seven days. [Drive file access](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Google refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
-#### Optional Google Drive “Open with” and “New” integration
+#### Google Drive “Open with” and “New” integration
 
-In the Google Cloud project that serves production, open the **Google Drive API → Drive UI integration** settings. Set the **Open URL** to `https://online.tinycad.net/` and configure the supported extensions, such as `dsn` and `tclib`. To offer **New** from Drive, enable file creation and use the same editor URL as the **New URL**. Include `https://www.googleapis.com/auth/drive.install` in the registration’s scopes. TinyCAD requests it separately when a user chooses **File → Cloud connections → Enable Open with in Google Drive**. Drive’s Open and New URLs require a publicly named host, so test these menu entries on the deployed editor. The OAuth callback for the local editor still uses localhost. [Configure a Drive UI integration](https://developers.google.com/workspace/drive/api/guides/enable-sdk)
+In the Google Cloud project that serves production, open the **Google Drive API → Drive UI integration** settings. Set the **Open URL** to `https://online.tinycad.net/` and configure the supported extensions, such as `dsn` and `tclib`. To offer **New** from Drive, enable file creation and use the same editor URL as the **New URL**. Include `https://www.googleapis.com/auth/drive.install` in the registration’s scopes. TinyCAD requests it during Google Drive sign-in. An existing Drive UI registration that uses the legacy `https://online.tinycad.net/ga` launch URL continues to work. The web build forwards it to the unified editor with Drive’s launch parameters. Drive’s Open and New URLs require a publicly named host, so test these menu entries on the deployed editor. The OAuth callback for the local editor still uses localhost. [Configure a Drive UI integration](https://developers.google.com/workspace/drive/api/guides/enable-sdk)
 
 ### Microsoft OneDrive
 
@@ -86,11 +86,11 @@ The service defaults to the callback origins in the table. Parcel proxies the ed
    dotnet run --launch-profile TinyCAD.Service
    ```
 
-4. In another terminal, run these commands from the TinyCADv4 root. Open `https://localhost:1234` and trust Parcel’s development certificate in the test browser if prompted. Use `localhost` over HTTPS for both services so the browser can send the secure OAuth session cookies. [Parcel HTTPS setup](https://parceljs.org/features/development/#https)
+4. In another terminal, run these commands from the TinyCADv4 root. The web dev server uses HTTPS by default. Open `https://localhost:1234` and trust Parcel’s development certificate in the test browser if prompted. Use `localhost` over HTTPS for both services so the browser can send the secure OAuth session cookies. [Parcel HTTPS setup](https://parceljs.org/features/development/#https)
 
    ```sh
    npm ci
-   npm run start:web -- --https --port 1234
+   npm run start:web
    ```
 
 ### Exercise each provider
@@ -107,6 +107,7 @@ The service defaults to the callback origins in the table. Parcel proxies the ed
 | --- | --- |
 | Provider reports a redirect mismatch | Compare the callback in the table with the registered URI and the `redirect_uri` in the consent request. Use the API URL on port 5001 for local callbacks. |
 | The browser reports a certificate or CORS error | Open both HTTPS URLs directly in the test browser and confirm it trusts both certificates. Check the editor URL is exactly `https://localhost:1234` and the API is running with the Development launch profile and Debug build. |
+| The provider’s `session` request returns `403` | Open the editor at `https://localhost:1234`, then inspect the editor’s POST request in the browser Network tab. Visiting the endpoint directly sends a GET and does not check the session. |
 | The provider’s `session` endpoint returns `404` | Confirm the editor points at the updated API and the provider’s client ID and secret are configured in the service. A `401` before signing in is expected. |
 | Consent succeeds but the picker can’t list or save files | Check that the expected scopes were saved in the provider console. Check Google’s per-file access, OneDrive’s delegated consent, and Dropbox’s content access setting. Disconnect and reconnect after changing permissions. |
 

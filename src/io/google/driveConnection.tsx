@@ -35,10 +35,10 @@ export async function restoreGoogleDrive() {
   return setDriveAccount((await selectOnlyProvider('google', await cloudSession('google')))?.account, revision);
 }
 
-export async function connectGoogleDrive(install = false) {
+export async function connectGoogleDrive() {
   if (!loadGoogleManager) return;
   const revision = connectionRevision;
-  const session = await connectCloud('google', install);
+  const session = await connectCloud('google');
   const drive = await setDriveAccount(session?.account, revision);
   if (session && drive) rememberCloudProvider('google');
   return session ? drive : undefined;

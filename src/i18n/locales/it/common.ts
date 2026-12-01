@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "La richiesta a {{provider}} non è riuscita ({{status}}).",
     projectLocation: "Seleziona una cartella di progetto in {{provider}} o creane una nuova.",
     connections: "Connessioni cloud",
-    installDrive: "Abilita Apri con in Google Drive",
     disconnect: "Disconnetti {{provider}}",
   },
   browserStorage: {

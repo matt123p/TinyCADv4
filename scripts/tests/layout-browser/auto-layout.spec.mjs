@@ -319,7 +319,7 @@ test('the local file drop dialog uses the selected language', async ({ page }) =
   });
   await page.getByRole('menuitem', { name: 'Ouvrir un projet…', exact: true }).click();
   const source = page.getByRole('dialog', { name: 'Ouvrir un projet', exact: true });
-  await source.getByRole('button', { name: 'Google Drive', exact: true }).click();
+  await source.getByRole('button', { name: 'Se connecter à Google Drive', exact: true }).click();
   const signIn = page.getByRole('dialog', { name: 'Se connecter à Google Drive' });
   await expect(signIn.getByRole('button', { name: 'Se connecter', exact: true })).toBeVisible();
   await signIn.getByRole('button', { name: 'Annuler' }).click();
@@ -342,8 +342,15 @@ async function openStorageMenu(page, name) {
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-test('OneDrive shows account details, hides project-mode Open and restores recents after reload', async ({ page }) => {
+test('OneDrive opens a project from the signed-out picker and restores recents after reload', async ({ page }) => {
+  await page.route('**/api/cloud-storage/**', route => {
+    const request = route.request();
+    const headers = cloudTestHeaders(page);
+    const status = request.method() === 'OPTIONS' ? 204 : request.url().endsWith('/disconnect') ? 404 : 401;
+    return route.fulfill({ status, headers });
+  });
   const folder = { id: 'folder-id', name: 'Remote project', folder: {}, eTag: 'folder-v1' };
+  let signedIn = false;
   let uploaded = false;
   const file = { id: 'uploaded-id', name: 'Uploaded.txt', file: { mimeType: 'text/plain' } };
   const root = { id: 'root', name: 'OneDrive', folder: {}, eTag: 'root-v1' };
@@ -353,6 +360,11 @@ test('OneDrive shows account details, hides project-mode Open and restores recen
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     expect(request.headers()['x-tinycad-cloud']).toBe('1');
     const suffix = new URL(request.url()).pathname.split('/onedrive/').pop();
+    if (suffix === 'start') {
+      signedIn = true;
+      return route.fulfill({ headers, json: { url: 'about:blank' } });
+    }
+    if (suffix === 'session' && !signedIn) return route.fulfill({ status: 401, headers });
     const payload = {
       session: { account: { id: 'test-one-drive', name: 'Test' } },
       'files/me/drive/root': root,
@@ -367,6 +379,9 @@ test('OneDrive shows account details, hides project-mode Open and restores recen
   await page.getByRole('menuitem', { name: 'Open project…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Open Project' }).getByRole('button', { name: 'Microsoft OneDrive' }).click();
   const picker = page.getByRole('dialog', { name: 'Open Project' });
+  await picker.getByRole('button', { name: 'Connect to Microsoft OneDrive', exact: true }).click();
+  const signIn = page.getByRole('dialog', { name: 'Connect to Microsoft OneDrive', exact: true });
+  await signIn.getByRole('button', { name: 'Sign in', exact: true }).click();
   await picker.getByRole('button', { name: 'Remote project', exact: true }).click();
   await picker.getByRole('button', { name: 'Open Project', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Project views' })).toBeVisible();
@@ -382,7 +397,7 @@ test('OneDrive shows account details, hides project-mode Open and restores recen
 
   const fileMenu = page.getByRole('button', { name: 'File', exact: true });
   await fileMenu.click();
-  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Open project…', exact: true })).toBeVisible();
 
   await page.reload();
@@ -395,6 +410,56 @@ test('OneDrive shows account details, hides project-mode Open and restores recen
   await recentProject.click();
   await expect(explorer.getByText(folder.name, { exact: true })).toBeVisible();
   await expect(explorer.getByText(file.name, { exact: true })).toBeVisible();
+});
+
+test('refocusing a Google Drive project drops stale Dropbox folder paths without prompting', async ({ page }) => {
+  const folderMime = 'application/vnd.google-apps.folder';
+  const project = { id: 'drive-project', name: 'Drive project', mimeType: folderMime, parents: ['root'] };
+  const folder = { id: 'parts-folder', name: 'Parts', mimeType: folderMime, parents: [project.id] };
+  const filename = 'Updated parts list.txt';
+  let showUpdatedFile = false;
+  let dropboxSessionRequests = 0;
+  await page.route('**/api/cloud-storage/**', route => {
+    const request = route.request();
+    const headers = cloudTestHeaders(page);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/dropbox/session')) dropboxSessionRequests++;
+    if (url.pathname.endsWith('/disconnect')) return route.fulfill({ status: 204, headers });
+    if (url.pathname.endsWith('/google/session'))
+      return route.fulfill({ headers, json: { account: { id: 'drive-refresh', name: 'Drive User' } } });
+    if (!url.pathname.endsWith('/google/files/drive/v3/files'))
+      return route.fulfill({ status: 401, headers });
+    const parent = url.searchParams.get('q')?.match(/^'([^']+)' in parents/)?.[1];
+    const files = {
+      root: [project],
+      [project.id]: [folder],
+      [folder.id]: showUpdatedFile
+        ? [{ id: 'parts-list', name: filename, mimeType: 'text/plain', parents: [folder.id] }]
+        : [],
+    };
+    return route.fulfill({ headers, json: { files: files[parent] ?? [] } });
+  });
+
+  await page.evaluate(() => {
+    localStorage.setItem('tinycad.projectFolders./Drive project',
+      JSON.stringify(['dropbox:/Old project/Parts', '/Drive project/Parts']));
+  });
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open project…', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Open Project', exact: true });
+  await picker.getByRole('button', { name: 'Drive project', exact: true }).click();
+  await picker.getByRole('button', { name: 'Open Project', exact: true }).click();
+  const explorer = page.getByRole('region', { name: 'Project Files' });
+  await expect(explorer.getByRole('button', { name: 'Parts', exact: true })).toHaveAttribute('aria-expanded', 'true');
+
+  showUpdatedFile = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(explorer.getByText(filename, { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Connect to Dropbox' })).toHaveCount(0);
+  expect(dropboxSessionRequests).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tinycad.projectFolders./Drive project'))))
+    .toEqual(['/Drive project/Parts']);
 });
 
 test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => {
@@ -437,10 +502,10 @@ test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => 
   await expect.poll(() => saved?.toString()).toContain('<TinyCADSheets>');
 });
 
-test('Google authorizes through the server popup and opens Drive without a browser token', async ({ page, context }) => {
+test('Google sign-in requests Open with installation and opens Drive without a browser token', async ({ page, context }) => {
   const root = { id: 'root', name: 'My Drive', mimeType: 'application/vnd.google-apps.folder', version: 'root-v1' };
   let authorized = false;
-  let started = false;
+  let installRequested;
   let legacyScripts = 0;
   context.on('request', (request) => {
     if (/accounts\.google\.com\/gsi|apis\.google\.com\/js/.test(request.url())) legacyScripts++;
@@ -449,16 +514,22 @@ test('Google authorizes through the server popup and opens Drive without a brows
     authorized = true;
     await route.fulfill({ body: 'Mock provider consent' });
   });
+  await page.route('**/api/cloud-storage/**/disconnect', route =>
+    route.fulfill({
+      status: route.request().method() === 'OPTIONS' ? 204 : 200,
+      headers: cloudTestHeaders(page),
+    }));
   await page.route('**/api/cloud-storage/google/**', async (route) => {
     const request = route.request();
     const headers = cloudTestHeaders(page);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     expect(request.headers().authorization).toBeUndefined();
-    const path = new URL(request.url()).pathname.split('/google/').pop();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/google/').pop();
     if (path === 'session') return route.fulfill({ headers, status: authorized ? 200 : 401,
       json: authorized ? { account: { id: 'test-drive', name: 'Test' }, installation: false } : {} });
     if (path === 'start') {
-      started = true;
+      installRequested = url.searchParams.get('install');
       return route.fulfill({ headers, json: { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=fake' } });
     }
     return route.fulfill({ status: 200, headers, json: path.endsWith('/root') ? root : { files: [] } });
@@ -467,7 +538,12 @@ test('Google authorizes through the server popup and opens Drive without a brows
   const connection = page.getByRole('dialog', { name: 'Connect to Google Drive' });
   await connection.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Open File' })).toBeVisible();
-  expect(authorized && started).toBe(true);
+  expect(authorized).toBe(true);
+  expect(installRequested).toBe('true');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Google Drive · Test', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Disconnect Google Drive', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Enable Open with in Google Drive' })).toHaveCount(0);
   expect(legacyScripts).toBe(0);
 });
 

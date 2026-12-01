@@ -113,14 +113,9 @@ export function initialise() {
 
     return Promise.resolve(userManager.initialize(dispatch)).then(async () => {
       if (browserProjectHost) publishRecentBrowserDrawings(dispatch);
-      if (process.env.TARGET_SYSTEM === 'web') {
-        for (const provider of [...rememberedCloudProviders()].slice(0, 1)) {
-          const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
-          void restore.catch((): void => {});
-        }
-      }
       const launch = new URLSearchParams(window.location.search);
-      if (process.env.TARGET_SYSTEM === 'web' && (launch.has('state') || launch.has('library') || launch.has('file'))) {
+      const web = process.env.TARGET_SYSTEM === 'web';
+      if (web && ['state', 'library', 'file'].some(key => launch.has(key))) {
         try {
           const library = launch.get('file') ?? launch.get('library');
           const provider = providerOf(library);
@@ -137,6 +132,13 @@ export function initialise() {
           }
         } catch (error) {
           dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+        }
+      }
+      if (web) {
+        // Resolve an explicit cloud launch before restoring a remembered provider.
+        for (const provider of [...rememberedCloudProviders()].slice(0, 1)) {
+          const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
+          void restore.catch((): void => {});
         }
       }
       if (startupWelcomeHandled) return;

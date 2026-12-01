@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "Anfrage an {{provider}} fehlgeschlagen ({{status}}).",
     projectLocation: "Wählen Sie einen Projektordner in {{provider}} aus oder erstellen Sie einen neuen.",
     connections: "Cloud-Verbindungen",
-    installDrive: "„Öffnen mit“ in Google Drive aktivieren",
     disconnect: "Verbindung zu {{provider}} trennen",
   },
   browserStorage: {

@@ -1,4 +1,3 @@
-import { useCloudConnection } from '../../io/cloud/useCloudConnection';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { useTranslation } from 'react-i18next';
@@ -522,7 +521,6 @@ function WelcomeHero({
   startupCheckbox: React.ReactNode;
 }) {
   const styles = useStyles();
-  const cloudConnected = useCloudConnection();
   const { t } = useTranslation();
   const splitRecent = recentFiles.length > 0 && recentProjects.length > 0;
   const recentList = mergeClasses(styles.recentList, splitRecent && styles.recentSplitList);
@@ -537,7 +535,7 @@ function WelcomeHero({
             {t('examples.openFile')}
           </Button>
           {supportsProjects && (
-            <Button className={styles.heroButton} icon={<FolderOpenRegular />} disabled={!cloudConnected} onClick={onOpenProject}>
+            <Button className={styles.heroButton} icon={<FolderOpenRegular />} onClick={onOpenProject}>
 {t('browserStorage.openProjectMenu')}
             </Button>
           )}

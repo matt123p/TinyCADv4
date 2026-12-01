@@ -44,26 +44,6 @@ jobs:
       - run: npm run build:web
         env:
           GOOGLE_ANALYTICS_ID: ${{ secrets.GOOGLE_ANALYTICS_ID }}
-      - name: Keep existing browser and Drive launch URLs working
-        run: |
-          for route in ga fs; do
-            mkdir -p "dist/$route"
-            cat > "dist/$route/index.html" <<'HTML'
-          <!doctype html>
-          <html lang="en">
-            <head>
-              <meta charset="utf-8">
-              <title>TinyCAD</title>
-              <script>
-                const editor = new URL(location.href);
-                editor.pathname = editor.pathname.replace(/\/(?:ga|fs)(?:\/index\.html|\/)?$/, '/');
-                location.replace(editor.href);
-              </script>
-            </head>
-            <body><a href="../">Open TinyCAD</a></body>
-          </html>
-          HTML
-          done
       - name: Upload Browser Artifact
         if: github.ref == 'refs/heads/production' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v6

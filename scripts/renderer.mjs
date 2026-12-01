@@ -73,6 +73,9 @@ if (building) {
   parcelArgs.push('--public-url', './');
   if (target !== 'workspace') parcelArgs.push('--no-cache');
   if (desktop || target === 'workspace') parcelArgs.push('--no-source-maps');
+} else if (target === 'web' && !extraArgs.includes('--https')) {
+  // The local cloud API accepts the HTTPS editor origin.
+  parcelArgs.push('--https');
 }
 await run(parcel, [...parcelArgs, ...extraArgs], { ...process.env, TARGET_SYSTEM: system });
 
@@ -80,7 +83,7 @@ if (building) {
   if (desktop) {
     await run('scripts/check-electron-build.mjs', [directory]);
   } else {
-    await run('scripts/finalize-pages-build.mjs', [entry, directory]);
+    await run('scripts/finalize-pages-build.mjs', [entry, directory, system]);
     await run('scripts/copy-engine-assets.mjs', [directory]);
   }
   await packageAssets();

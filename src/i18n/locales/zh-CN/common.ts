@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "{{provider}} 请求失败（{{status}}）。",
     projectLocation: "在 {{provider}} 中选择项目文件夹或创建新文件夹。",
     connections: "云存储连接",
-    installDrive: "在 Google 云端硬盘中启用“打开方式”",
     disconnect: "断开与 {{provider}} 的连接",
   },
   browserStorage: {

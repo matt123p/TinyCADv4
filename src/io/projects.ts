@@ -74,14 +74,22 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
   if (request.operation === 'watch-folders') return;
   if (request.operation === 'install-project-example') return installBrowserProjectExample(request);
   const web = process.env.TARGET_SYSTEM === 'web';
-  const background = request.operation === 'recent-project-folder' || request.operation === 'recent-project-folders';
-  const provider = web ? explicitProvider ?? requestProvider(request) ?? 'google' : undefined;
-  const google = provider === 'google' ? connectedDrive() ?? (background ? undefined : await connectGoogleDrive()) : undefined;
+  const recent = request.operation === 'recent-project-folder' || request.operation === 'recent-project-folders';
+  // These reads also run on window focus. Reuse a connection without prompting.
+  const canSignIn = !recent && !['list', 'scan-project-hierarchy', 'read-hierarchical-drawing'].includes(request.operation);
+  const pathProvider = web ? requestProvider(request) : undefined;
+  const projectProvider = 'project' in request && request.project
+    ? providerOf(request.project) ?? 'google'
+    : undefined;
+  const provider = web ? explicitProvider ?? projectProvider ?? pathProvider ?? 'google' : undefined;
+  if (provider === 'google' && pathProvider)
+    throw new Error(i18n.t('browserStorage.fileUnavailable'));
+  const google = provider === 'google' ? connectedDrive() ?? (canSignIn ? await connectGoogleDrive() : undefined) : undefined;
   const extra = provider && provider !== 'google' ? provider : undefined;
-  const other = extra ? connectedStorage(extra) ?? (background ? undefined : await connectStorage(extra)) : undefined;
+  const other = extra ? connectedStorage(extra) ?? (canSignIn ? await connectStorage(extra) : undefined) : undefined;
   const drive = google?.workspace ?? other;
   if (web && !drive) {
-    if (background) return request.operation === 'recent-project-folders' ? [] : null;
+    if (recent) return request.operation === 'recent-project-folders' ? [] : null;
     if (['choose', 'choose-project-folder'].includes(request.operation)) return null;
     throw new Error(i18n.t('cloudStorage.sessionExpired'));
   }

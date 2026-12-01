@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "{{provider}} request failed ({{status}}).",
     projectLocation: "Select a project folder in {{provider}}, or create a new one.",
     connections: "Cloud connections",
-    installDrive: "Enable Open with in Google Drive",
     disconnect: "Disconnect {{provider}}",
   },
   browserStorage: {

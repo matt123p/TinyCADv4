@@ -1489,7 +1489,6 @@ const common = {
     requestFailed: "{{provider}} へのリクエストに失敗しました（{{status}}）。",
     projectLocation: "{{provider}} でプロジェクトフォルダーを選択するか、新規作成してください。",
     connections: "クラウド接続",
-    installDrive: "Google ドライブの「アプリで開く」を有効にする",
     disconnect: "{{provider}} の接続を解除",
   },
   browserStorage: {

@@ -69,7 +69,7 @@ export function WorkspaceFileItems({
           {t('examples.openFile')}
         </MenuItem>
       )}
-      <MenuItem disabled={!cloudConnected} onClick={() => run(() => openProjectFolder(getState))}>
+      <MenuItem onClick={() => run(() => openProjectFolder(getState))}>
 {t('browserStorage.openProjectMenu')}
       </MenuItem>
       <Menu>

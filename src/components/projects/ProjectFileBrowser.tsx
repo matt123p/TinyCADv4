@@ -184,7 +184,9 @@ export default function ProjectFileBrowser({
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(expansionKey));
       if (Array.isArray(saved))
-        return saved.filter((id): id is string => typeof id === 'string');
+        return saved.filter((id): id is string =>
+          typeof id === 'string' && id !== root.id && isWithin(id, root.id),
+        );
     } catch {
       // Folder expansion is optional.
     }

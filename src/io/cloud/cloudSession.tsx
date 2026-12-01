@@ -19,7 +19,7 @@ export function providerName(provider: RemoteProvider) {
   }
 }
 
-type CloudSession = { account: CurrentUser; installation: boolean };
+type CloudSession = { account: CurrentUser };
 const backend = process.env.NODE_ENV === 'development'
   ? process.env.TINYCAD_CLOUD_API_DEV || window.location.origin
   : 'https://www.tinycad.net';
@@ -64,8 +64,8 @@ export async function disconnectCloud(provider: RemoteProvider) {
   if (!response.ok && response.status !== 404) throw connectionError(provider);
 }
 
-async function signIn(provider: RemoteProvider, popup: Window, install: boolean, signal: AbortSignal) {
-  const start = await cloudFetch(provider, 'start' + (install ? '?install=true' : ''), {
+async function signIn(provider: RemoteProvider, popup: Window, signal: AbortSignal) {
+  const start = await cloudFetch(provider, provider === 'google' ? 'start?install=true' : 'start', {
     method: 'POST', signal,
   });
   if (!start.ok) throw connectionError(provider);
@@ -77,14 +77,13 @@ async function signIn(provider: RemoteProvider, popup: Window, install: boolean,
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (signal.aborted) return;
     const session = await cloudSession(provider);
-    if (session && (!install || session.installation)) return session;
+    if (session) return session;
   }
   if (!signal.aborted) throw connectionError(provider);
 }
 
-export function ConnectDialog({ provider, install, finish }: {
+export function ConnectDialog({ provider, finish }: {
   provider: RemoteProvider;
-  install: boolean;
   finish(session?: CloudSession): void;
 }) {
   const { t } = useTranslation();
@@ -124,7 +123,7 @@ export function ConnectDialog({ provider, install, finish }: {
               const controller = new AbortController();
               setPending(controller);
               setError('');
-              void signIn(provider, popup, install, controller.signal).then((session) => {
+              void signIn(provider, popup, controller.signal).then((session) => {
                 if (session && !controller.signal.aborted) finish(session);
               }).catch(() => {
                 if (!controller.signal.aborted) {
@@ -157,16 +156,16 @@ export async function selectOnlyProvider(provider: RemoteProvider, session?: Clo
   return session;
 }
 
-export function connectCloud(provider: RemoteProvider, install = false) {
+export function connectCloud(provider: RemoteProvider) {
   if (process.env.TARGET_SYSTEM !== 'web') return Promise.resolve(undefined);
   if (connecting && connecting !== provider) return Promise.reject(connectionError(provider));
   connecting = provider;
   const pending = requests.get(provider);
   if (pending) return pending;
   const request = cloudSession(provider).then((session) => {
-    if (session && (!install || session.installation)) return session;
+    if (session) return session;
     return showWorkspaceDialog<CloudSession>((finish) => (
-      <ConnectDialog provider={provider} install={install} finish={finish} />
+      <ConnectDialog provider={provider} finish={finish} />
     ));
   }).then(session => selectOnlyProvider(provider, session)).finally(() => {
     requests.delete(provider);

@@ -88,6 +88,36 @@ try {
       assert.ok(files.userManager instanceof (target === 'electron' ? ElectronFiles : WorkspaceFiles));
     });
   }
+  await test('project refreshes do not connect a provider or follow paths from another provider', async () => {
+    process.env.TARGET_SYSTEM = 'web';
+    const connections = [];
+    const reads = [];
+    const storage = loadComponent('src/io/cloud/storageProvider.ts', {});
+    const { projectRequest } = loadComponent('src/io/projects.ts', {
+      './cloud/cloudActivity': { withCloudActivity: async task => task() },
+      './cloud/storageProvider': {
+        ...storage,
+        connectStorage: async provider => { connections.push(provider); },
+      },
+      './google/driveConnection': {
+        connectedDrive: () => ({ workspace: { request: async input => { reads.push(input); } } }),
+        connectGoogleDrive: async () => { connections.push('google'); },
+      },
+      '../i18n': { t: key => key },
+    });
+    const linkedDrawing = { operation: 'read-hierarchical-drawing', project: '/Drive project', filename: 'child.dsn' };
+    await projectRequest(linkedDrawing);
+    await assert.rejects(
+      projectRequest({ ...linkedDrawing, filename: 'dropbox:/Old project/child.dsn' }),
+      /browserStorage.fileUnavailable/,
+    );
+    await assert.rejects(
+      projectRequest({ operation: 'list', folder: 'dropbox:/Old project', tree: true }),
+      /cloudStorage.sessionExpired/,
+    );
+    assert.deepEqual(reads, [linkedDrawing]);
+    assert.deepEqual(connections, []);
+  });
   await test('overlapping operations keep activity visible until both settle, including errors', async () => {
     process.env.TARGET_SYSTEM = 'web';
     const activity = loadComponent('src/io/cloud/cloudActivity.ts', {});
