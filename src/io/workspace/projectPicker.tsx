@@ -28,7 +28,7 @@ import type { ProjectLocation, ProjectOpenLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
 import { connectStorage, restoreStorage, providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
-import { GitHubInstallationLink, providerName, remoteProviders } from '../cloud/cloudSession';
+import { providerName, remoteProviders } from '../cloud/cloudSession';
 import { lastCloudProvider } from '../cloud/cloudPreferences';
 import { connectGoogleDrive, restoreGoogleDrive } from '../google/driveConnection';
 import { CloudProviderIcon } from '../../components/cloud/CloudProviderIcon';
@@ -127,10 +127,9 @@ export function ProjectPicker({
   const [provider, setProvider] = useState<BrowserStorageProvider>(initialProvider ?? (web ? lastCloudProvider() : undefined) ?? 'google');
   const [connectedProvider, setConnectedProvider] = useState<BrowserStorageProvider>();
   const connected = !web || connectedProvider === provider;
-  const github = web && provider === 'github';
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
-  const [mode, setMode] = useState<'create' | 'delete'>(example && !github ? 'create' : undefined);
+  const [mode, setMode] = useState<'create' | 'delete'>(example ? 'create' : undefined);
   const [name, setName] = useState(example?.name ?? '');
   const [loading, setLoading] = useState(!example);
   const [busy, setBusy] = useState(false);
@@ -140,7 +139,7 @@ export function ProjectPicker({
   const project = folders.find(({ id }) => id === selected);
 
   useEffect(() => {
-    if (web && !connected || example && !github) return;
+    if (web && !connected || example) return;
     let current = true;
     setLoading(true);
     void projectRequest({ operation: 'list', folder: '/', tree: true }, provider)
@@ -166,7 +165,7 @@ export function ProjectPicker({
     return () => {
       current = false;
     };
-  }, [example, provider, connected, revision, github]);
+  }, [example, provider, connected, revision]);
 
   useEffect(() => {
     if (!web) return;
@@ -211,10 +210,7 @@ export function ProjectPicker({
   }
 
   async function open(id: string) {
-    if (example && github) {
-      const installed = await example.install({ id, name: folders.find(folder => folder.id === id)?.name ?? name }, provider);
-      finish(installed);
-    } else finish(await projectRequest({ operation: 'open-project-folder', id }));
+    finish(await projectRequest({ operation: 'open-project-folder', id }));
   }
 
   function create() {
@@ -294,7 +290,7 @@ export function ProjectPicker({
                   appearance="secondary"
                   style={provider === next ? { borderColor: tokens.colorBrandStroke1, background: tokens.colorBrandBackground2 } : undefined}
                   disabled={busy}
-                  onClick={() => { setProvider(next); if (next === 'github') setMode(undefined); else if (example) setMode('create'); }}>{providerName(next)}</Button>)}
+                  onClick={() => setProvider(next)}>{providerName(next)}</Button>)}
               </div>
             </Field>}
             {web && !connected && <Button disabled={busy || loading}
@@ -305,27 +301,21 @@ export function ProjectPicker({
             <p className={styles.intro}>
               {example
                 ? t('examples.projectDestination')
-                : github ? t('githubStorage.projectIntro')
                 : process.env.TARGET_SYSTEM === 'web'
                 ? provider === 'google' || !provider
                   ? t('browserStorage.driveProjectsIntro')
                   : t('cloudStorage.projectLocation', { provider: providerName(provider) })
                 : t('browserStorage.workspaceProjectsIntro')}
             </p>
-            {github && <>
-              <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">{t('githubStorage.createRepository')}</a>
-              <GitHubInstallationLink />
-            </>}
             {!example && <div className={styles.toolbar}>
               <h3 className={styles.heading} aria-disabled={web && !connected || undefined}>
                 {mode === 'create'
                   ? t('browserStorage.newProject')
                   : mode === 'delete'
                   ? t('browserStorage.deleteProject')
-                  : t(github ? 'githubStorage.repositories' : 'browserStorage.projectFolders')}
+                  : t('browserStorage.projectFolders')}
               </h3>
-              {github && <Button disabled={busy || loading || !connected} onClick={() => refresh(n => n + 1)}>{t('githubStorage.refreshRepositories')}</Button>}
-              {!mode && !github && (
+              {!mode && (
                 <Button
                   icon={<AddRegular />}
                   disabled={busy || loading || (web && !connected)}
@@ -382,7 +372,7 @@ export function ProjectPicker({
                   ) : folders.length ? (
                     <ul
                       className={`project-files ${styles.list}`}
-                      aria-label={t(github ? 'githubStorage.repositories' : 'browserStorage.projectFolders')}
+                      aria-label={t('browserStorage.projectFolders')}
                     >
                       {folders.map((folder) => {
                         const { id, name } = folder;
@@ -416,7 +406,7 @@ export function ProjectPicker({
                                 {current ? t('browserStorage.activeProject', { name }) : name}
                               </span>
                             </button>
-                            {!github && <Button
+                            <Button
                               className={styles.bin}
                               appearance="subtle"
                               size="small"
@@ -429,7 +419,7 @@ export function ProjectPicker({
                               }
                               disabled={busy || current}
                               onClick={() => confirmDelete(folder)}
-                            />}
+                            />
                           </li>
                         );
                       })}
@@ -437,7 +427,7 @@ export function ProjectPicker({
                   ) : (
                     !error && (
                       <p className={styles.message}>
-{t(web && !connected ? 'cloudStorage.connectToUseProjects' : github ? 'githubStorage.noRepositories' : 'browserStorage.emptyProjects')}
+{t(web && !connected ? 'cloudStorage.connectToUseProjects' : 'browserStorage.emptyProjects')}
                       </p>
                     )
                   )}

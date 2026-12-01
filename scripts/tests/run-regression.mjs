@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Bundle actual app code while replacing browser startup services.
-export async function runRegression(contents, { bundlePackages = [], moduleStubs = {} } = {}) {
+export async function runRegression(contents, { bundlePackages = [] } = {}) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const directory = await mkdtemp(path.join(root, '.issue-tests-'));
   try {
@@ -25,9 +25,6 @@ export async function runRegression(contents, { bundlePackages = [], moduleStubs
       plugins: [{
         name: 'browser-services',
         setup(builder) {
-          builder.onResolve({ filter: /.*/ }, ({ path }) =>
-            Object.hasOwn(moduleStubs, path) ? { path, namespace: 'stub' } : undefined);
-          builder.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: moduleStubs[path] }));
           // Use the same ESM entry point as the browser build when testing undo.
           for (const name of bundlePackages) {
             builder.onResolve({ filter: new RegExp('^' + name + '$') }, () => ({ path: fileURLToPath(import.meta.resolve(name)) }));
@@ -42,8 +39,7 @@ export async function runRegression(contents, { bundlePackages = [], moduleStubs
         },
       }],
     });
-    const result = createRequire(import.meta.url)(outfile);
-    await (result?.default ?? result);
+    await createRequire(import.meta.url)(outfile);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

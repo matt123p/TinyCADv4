@@ -3,9 +3,9 @@ import { rememberCloudProvider, storageConnectionChanged } from './cloudPreferen
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import type { DriveWorkspace } from '../google/driveWorkspace';
 
-export type AdditionalProvider = 'onedrive' | 'dropbox' | 'github';
+export type AdditionalProvider = 'onedrive' | 'dropbox';
 export type BrowserStorageProvider = 'google' | AdditionalProvider;
-export const additionalProviders: AdditionalProvider[] = ['onedrive', 'dropbox', 'github'];
+export const additionalProviders: AdditionalProvider[] = ['onedrive', 'dropbox'];
 const stores = new Map<AdditionalProvider, { account: CurrentUser; storage: DriveWorkspace }>();
 const revisions = new Map<AdditionalProvider, number>();
 
@@ -43,13 +43,9 @@ async function setStorageAccount(provider: AdditionalProvider, account: CurrentU
   const { OneDriveWorkspace, DropboxWorkspace } = await import('./remoteWorkspace');
   if (revision !== revisions.get(provider) || storageAccountId(provider) === account.id)
     return connectedStorage(provider);
-  const storage = process.env.TARGET_SYSTEM === 'web' && provider === 'github'
-    ? new (await import('./githubWorkspace')).GitHubWorkspace(account.id)
-    : provider === 'onedrive'
+  const storage = provider === 'onedrive'
     ? new OneDriveWorkspace(account.id)
     : new DropboxWorkspace(account.id);
-  if (revision !== revisions.get(provider)) return connectedStorage(provider);
-  if (storageAccountId(provider) === account.id) return connectedStorage(provider);
   stores.set(provider, { account, storage });
   window.dispatchEvent(new Event(storageConnectionChanged));
   return storage;

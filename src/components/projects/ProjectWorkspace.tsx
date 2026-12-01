@@ -1217,7 +1217,7 @@ export default function ProjectWorkspace({
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
           />
-          {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'web' && root?.id.startsWith('github:')) && <Button
+          {process.env.TARGET_SYSTEM === 'electron' && <Button
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
@@ -1311,7 +1311,7 @@ export default function ProjectWorkspace({
               removed={closeRemovedFiles}
             />
           </div>
-          {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'web' && root?.id.startsWith('github:') && panel === 'git' && showSidebar && !restoring) && <div
+          {process.env.TARGET_SYSTEM === 'electron' && <div
             className="project-git-panel"
             hidden={panel !== 'git' || restoring}
           >
@@ -1331,10 +1331,10 @@ export default function ProjectWorkspace({
             className="project-hierarchy-panel"
             hidden={panel !== 'hierarchy' || restoring}
           >
-            {(process.env.TARGET_SYSTEM !== 'web' || !root.id.startsWith('github:') || panel === 'hierarchy' && showSidebar) && <ProjectHierarchyBrowser key={root.id} project={root.id} state={state}
+            <ProjectHierarchyBrowser key={root.id} project={root.id} state={state}
               showActive={!openDocument} canInsert={canInsertHierarchy}
               addSymbol={canAddHierarchySymbol ? addHierarchySymbol : undefined}
-              open={openHierarchyDesign} insert={insertHierarchy} report={report} />}
+              open={openHierarchyDesign} insert={insertHierarchy} report={report} />
           </div>
           <div
             className="project-libraries-panel"

@@ -5,7 +5,7 @@ import { storageConnectionChanged } from './cloudPreferences';
 
 export function cloudConnectionAvailable() {
   return process.env.TARGET_SYSTEM !== 'web' ||
-    !!(connectedDrive() || connectedStorage('onedrive') || connectedStorage('dropbox') || connectedStorage('github'));
+    !!(connectedDrive() || connectedStorage('onedrive') || connectedStorage('dropbox'));
 }
 
 function subscribe(listener: () => void) {

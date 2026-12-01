@@ -2,7 +2,7 @@ import React, { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloudProviderIcon } from './CloudProviderIcon';
 import { Button, Menu, MenuTrigger, MenuPopover, MenuList, MenuItem, makeStyles, tokens } from '@fluentui/react-components';
-import { githubInstallationUrl, providerName, remoteProviders, type RemoteProvider } from '../../io/cloud/cloudSession';
+import { providerName, remoteProviders, type RemoteProvider } from '../../io/cloud/cloudSession';
 import { lastCloudProvider, storageConnectionChanged } from '../../io/cloud/cloudPreferences';
 import { connectStorage, disconnectStorage, storageAccount } from '../../io/cloud/storageProvider';
 import { connectGoogleDrive, disconnectGoogleDrive, connectedDrive, driveConnected } from '../../io/google/driveConnection';
@@ -71,10 +71,6 @@ export function CloudAccountBadge({ location }: { location?: string }) {
               onClick={() => run(() => next === 'google' ? connectGoogleDrive() : connectStorage(next))}>
               {t('cloudStorage.connect', { provider: providerName(next) })}
             </MenuItem>)}
-            {provider === 'github' && <MenuItem onClick={() => {
-              const popup = window.open('', '_blank');
-              if (popup) { popup.opener = null; run(() => githubInstallationUrl().then(url => { popup.location.replace(url); }).catch(error => { popup.close(); throw error; })); }
-            }}>{t('githubStorage.manageAccess')}</MenuItem>}
             {provider === 'google' && <MenuItem onClick={() => run(() => connectGoogleDrive(true))}>{t('cloudStorage.installDrive')}</MenuItem>}
             {provider && <MenuItem onClick={() => run(() => provider === 'google' ? disconnectGoogleDrive() : disconnectStorage(provider))}>
               {t('cloudStorage.disconnect', { provider: providerName(provider) })}

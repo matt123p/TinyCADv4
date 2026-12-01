@@ -8,15 +8,13 @@ import { providerName, type RemoteProvider } from '../../io/cloud/cloudSession';
 import { providerOf } from '../../io/cloud/storageProvider';
 
 import googleDriveLogo from 'url:./brand-images/google-drive.png';
-import githubLogo from 'url:./brand-images/github.svg';
 import dropboxLogo from 'url:./brand-images/dropbox.png';
-const logos = { google: googleDriveLogo, dropbox: dropboxLogo, github: githubLogo };
+const logos = { google: googleDriveLogo, dropbox: dropboxLogo };
 
 export function CloudProviderIcon({ provider, className }: {
   provider: RemoteProvider;
   className?: string;
 }) {
-  if (provider === 'github') return <span className={className} aria-hidden="true" style={{ display: 'inline-block', width: 20, height: 20, flexShrink: 0, backgroundColor: 'currentColor', mask: `url(${githubLogo}) center / contain no-repeat`, WebkitMask: `url(${githubLogo}) center / contain no-repeat` }} />;
   return provider === 'onedrive'
     ? <CloudRegular className={className} aria-hidden="true" />
     : <img src={logos[provider]} className={className} alt="" aria-hidden="true"

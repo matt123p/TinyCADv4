@@ -1,6 +1,6 @@
 # Set up cloud storage for TinyCAD Web
 
-TinyCAD Web connects to Google Drive, Microsoft OneDrive, Dropbox, and GitHub through the ASP.NET service in the TinyCAD.net repository. The editor opens the provider’s consent page on first use. The service exchanges the authorization code with PKCE, proxies file requests, and keeps OAuth tokens in an encrypted, host-only HttpOnly cookie. The cloud integration requires no new database tables.
+TinyCAD Web connects to Google Drive, Microsoft OneDrive, and Dropbox through the ASP.NET service in the TinyCAD.net repository. The editor opens the provider’s consent page on first use. The service exchanges the authorization code with PKCE, proxies file requests, and keeps OAuth tokens in an encrypted, host-only HttpOnly cookie. The cloud integration requires no new database tables.
 
 ## Register the OAuth applications
 
@@ -11,7 +11,6 @@ Use separate registrations for development and production so their credentials, 
 | Google Drive | `https://localhost:5001/api/cloud-storage/google/callback` | `https://www.tinycad.net/api/cloud-storage/google/callback` |
 | Microsoft OneDrive | `https://localhost:5001/api/cloud-storage/onedrive/callback` | `https://www.tinycad.net/api/cloud-storage/onedrive/callback` |
 | Dropbox | `https://localhost:5001/api/cloud-storage/dropbox/callback` | `https://www.tinycad.net/api/cloud-storage/dropbox/callback` |
-| GitHub App | `https://localhost:5001/api/cloud-storage/github/callback` | `https://www.tinycad.net/api/cloud-storage/github/callback` |
 
 ### Google Drive
 
@@ -48,7 +47,6 @@ Put the credentials in the TinyCAD.net ASP.NET service configuration. In product
 | Google Drive | `CloudStorage__Google__ClientId` | `CloudStorage__Google__ClientSecret` |
 | Microsoft OneDrive | `CloudStorage__OneDrive__ClientId` | `CloudStorage__OneDrive__ClientSecret` |
 | Dropbox | `CloudStorage__Dropbox__ClientId` | `CloudStorage__Dropbox__ClientSecret` |
-| GitHub App | `CloudStorage__GitHub__ClientId` | `CloudStorage__GitHub__ClientSecret` |
 
 For development, you can add this `CloudStorage` section to the service’s Git-ignored `appsettings.Local.json`. Keep the file local. The editor’s `.env.local` is for settings such as the API URL.
 
@@ -126,13 +124,3 @@ From the TinyCADv4 root, run the browser cases for the Google sign-in popup, ope
 npx playwright install chromium
 npm run test:layout:browser -- auto-layout.spec.mjs --grep "Google authorizes|OneDrive opens|Dropbox opens"
 ```
-
-## GitHub App
-
-Register a **GitHub App**, not an OAuth App. Grant repository **Contents: Read and write** and **Metadata: Read-only**; leave other permissions off. Webhooks and app private keys are unnecessary. Keep expiring user access tokens enabled and install the app on **Only select repositories**. The token can access only repositories shared by the app and the signed-in user. [GitHub App user-token documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
-
-Configure `CloudStorage__GitHub__ClientId` (the app client ID, not its numeric app ID), `CloudStorage__GitHub__ClientSecret` and `CloudStorage__GitHub__AppSlug` on the API service. Register the callback from the table above. The slug supplies the **Manage GitHub repository access** installation link. Never put these credentials in the editor bundle. The backend uses the existing PKCE/state flow and encrypted session cookie, refreshes expiring tokens, and rejects broad OAuth App grants.
-
-Initialize repositories on GitHub with a README. Repository creation and deletion stay on GitHub. Folder browsing reads non-recursive Git trees; opening a file downloads its blob. No clone, archive, local Git process or background full-file checkout is used. Saves and staged snapshots are retained in browser IndexedDB, partitioned by account and project, until committed or discarded. Clearing browser storage removes unpublished work.
-
-The existing Source Control UI stages files, reviews commits, publishes staged versions and manages branches via GitHub REST. A commit uses `base_tree` plus changed blobs and a non-forced branch update. Moved or protected branches and failed publication leave drafts intact; create a branch from the pinned revision, commit there and merge on GitHub. Resolve merge conflicts on GitHub. Generic clone/fetch/pull/push, stashes and worktrees remain local-edition features. New folders use `.gitkeep`; files are limited to 32 MiB. Symlinks, submodules and workflow editing are unsupported. See the backend `CloudStorage/README.txt` for operational details.

@@ -10,7 +10,7 @@ export function lastCloudProvider(): RemoteProvider | undefined {
   if (activeProvider) return activeProvider;
   try {
     const saved = localStorage.getItem(lastProviderKey);
-    if (saved === 'google' || saved === 'onedrive' || saved === 'dropbox' || saved === 'github') return saved;
+    if (saved === 'google' || saved === 'onedrive' || saved === 'dropbox') return saved;
   } catch {
     // Browsers may disable local storage.
   }
@@ -38,7 +38,7 @@ export function rememberedCloudProviders() {
       if (!key?.startsWith(projectKeyPrefix)) continue;
       const account = key.slice(projectKeyPrefix.length);
       providers.add(account.startsWith('onedrive:') ? 'onedrive'
-        : account.startsWith('dropbox:') ? 'dropbox' : account.startsWith('github:') ? 'github' : 'google');
+        : account.startsWith('dropbox:') ? 'dropbox' : 'google');
     }
   } catch {
     // Restore any provider already discovered above.
