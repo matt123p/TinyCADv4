@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v4.1.3 — 2026-12-01
+
+This release adds a welcome page with localised help, more control over symbol labels, and easier editing of wire styles.
+
 ### Added
 
 - Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
@@ -11,6 +15,7 @@
 
 ### Changed
 
+- Choose drawing and netlist colours with the updated colour picker, which supports preset swatches, hex and RGB entry, and hue, saturation and brightness controls.
 - The Small office network, Home solar and battery plan, and Two-person podcast studio examples use editable **Netlist Types** to distinguish cable groups by colour and line width. Their previews and explanations show the new styling.
 - Browse bundled examples on the welcome page under **Electronics**, **Schematics**, **SPICE tutorial**, and **XSPICE and digital tutorial**.
 - The language pickers on the welcome page and toolbar display flags. TinyCAD starts with the first supported language from your operating system or browser preferences, falls back to English, and remembers your selection.
