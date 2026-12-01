@@ -30,7 +30,7 @@
     "build:electron": "node scripts/renderer.mjs build electron",
     "electron": "wait-on tcp:1234 && node scripts/start-electron.mjs .",
     "test:project-files": "node --test scripts/tests/project-file-open.test.mjs scripts/tests/simulation-files.test.mjs",
-    "test:cloud": "node --test scripts/tests/cloud-session.test.mjs scripts/tests/cloud-consent.test.mjs scripts/tests/drive-workspace.test.mjs",
+    "test:cloud": "node --test scripts/tests/github-workspace.test.mjs scripts/tests/cloud-session.test.mjs scripts/tests/cloud-consent.test.mjs scripts/tests/drive-workspace.test.mjs",
     "test:workspace": "node --test scripts/tests/workspace-server.test.mjs scripts/tests/drive-workspace.test.mjs",
     "server-bundle": "node scripts/build-server-bundle.mjs",
     "drawing-server-bundle": "node scripts/build-drawing-server-bundle.mjs",
