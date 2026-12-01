@@ -1,4 +1,5 @@
 import { isDrawingFile } from '../shared/drawingFiles.js';
+import { helpLinks, manualLinks } from '../shared/helpLinks.js';
 import { registerSimulation } from './simulation.js';
 import { chartWindowOptions, configureChartWindow } from './chartWindows.js';
 import { drawingOpenMenu, drawingViewMenu } from './drawingMenus.js';
@@ -30,6 +31,7 @@ let fileToOpen = null;
 let isLibraryMode = false;
 let viewMenuState = { hasExampleExplanation: false, exampleExplanationVisible: false, simulationPanelVisible: false };
 let menuTranslations = {};
+let menuLanguage = 'en';
 let refreshMenu = () => {};
 let ipcHandlersRegistered = false;
 
@@ -87,6 +89,7 @@ function createWindow({ openAbout = false } = {}) {
   // Load saved window size & position
   const windowState = store.get('windowState') || { width: 1200, height: 800 };
   const windowIcon = getWindowIconPath();
+  const additionalArguments = [`--tinycad-system-languages=${app.getPreferredSystemLanguages().join(',')}`];
   const appWindowUrl = isDev
     ? 'http://localhost:1234/'
     : `file://${path.join(__dirname, '../dist/index-electron.html')}`;
@@ -104,6 +107,7 @@ function createWindow({ openAbout = false } = {}) {
     webPreferences: {
       nodeIntegration: false, // Important for security
       contextIsolation: true, // Prevents direct access to Node APIs
+      additionalArguments,
       preload: path.join(__dirname, './preload.js')
     },
   });
@@ -209,14 +213,16 @@ function createWindow({ openAbout = false } = {}) {
           { label: getMenuLabel('designDetails', 'Design Details...'), click: () => mainWindow.webContents.send('menu-command', 'settings-design-details') },
           { label: getMenuLabel('pageSize', 'Page Size...'), click: () => mainWindow.webContents.send('menu-command', 'settings-page-size') },
           { label: getMenuLabel('settingsDialog', 'Settings...'), click: () => mainWindow.webContents.send('menu-command', 'settings-settings') },
+          { label: getMenuLabel('symbolPropertyFontDefaults', 'Default Symbol Attribute Fonts...'), click: () => mainWindow.webContents.send('menu-command', 'settings-symbol-property-fonts') },
           { label: getMenuLabel('colours', 'Colours...'), click: () => mainWindow.webContents.send('menu-command', 'settings-colours') },
         ]
       }]),
       {
         role: 'help',
         submenu: [
-          { label: getMenuLabel('discord', 'Discord'), click: () => shell.openExternal('https://discord.gg/bdXnjhrSYQ') },
-          { label: getMenuLabel('manual', 'Manual'), click: () => shell.openExternal('https://docs.tinycad.net/v4/') },
+          { label: getMenuLabel('discord', 'Discord'), click: () => shell.openExternal(helpLinks.discord) },
+          { label: getMenuLabel('manual', 'Manual'), click: () => shell.openExternal(manualLinks(menuLanguage).home) },
+          { label: getMenuLabel('reportIssue', 'Report an issue on GitHub'), click: () => shell.openExternal(helpLinks.issues) },
           ...(isMac ? [] : [
             { type: 'separator' },
             { label: getMenuLabel('aboutTinyCAD', 'About TinyCAD'), click: showAbout },
@@ -257,6 +263,7 @@ function createWindow({ openAbout = false } = {}) {
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            additionalArguments,
             preload: path.join(__dirname, './preload.js')
           }
         }
@@ -313,16 +320,6 @@ function createWindow({ openAbout = false } = {}) {
   }
 
   mainWindow.loadURL(url);
-
-  // Call a function after the main renderer has started
-  mainWindow.webContents.on('did-finish-load', () => {
-    // Send the list of recent files
-    sendRecentFiles(mainWindow);
-
-    // Send the list of libraries
-    sendLibraries(mainWindow);
-  });
-
 
   // Save window size & position when closing
   let isQuitting = false;
@@ -469,6 +466,13 @@ function createWindow({ openAbout = false } = {}) {
       saveLibrary(mainWindow, filePath);
     });
 
+    ipcMain.on('request-startup-lists', (event) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      if (!window || event.senderFrame !== event.sender.mainFrame) return;
+      sendRecentFiles(window);
+      sendLibraries(window);
+    });
+
     ipcMain.on('refresh-libraries', () => {
       if (!mainWindow) {
         return;
@@ -536,7 +540,7 @@ function createWindow({ openAbout = false } = {}) {
       }
     });
 
-    ipcMain.on('set-menu-translations', (event, translations) => {
+    ipcMain.on('set-menu-translations', (event, translations, language) => {
       if (!mainWindow || event.sender !== mainWindow.webContents) {
         return;
       }
@@ -546,6 +550,7 @@ function createWindow({ openAbout = false } = {}) {
       }
 
       menuTranslations = translations;
+      menuLanguage = language;
       refreshMenu();
     });
 

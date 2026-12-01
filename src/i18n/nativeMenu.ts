@@ -55,9 +55,11 @@ export const buildNativeMenuTranslations = (t: TFunction<'common'>): NativeMenuT
   designDetails: menuLabel(t, 'toolbar.designDetails', 'Design Details...'),
   pageSize: menuLabel(t, 'toolbar.pageSize', 'Page Size...'),
   settingsDialog: menuLabel(t, 'toolbar.settingsDialog', 'Settings...'),
+  symbolPropertyFontDefaults: menuLabel(t, 'panel.symbol.fontDefaults', 'Default Symbol Attribute Fonts') + '...',
   colours: menuLabel(t, 'toolbar.colours', 'Colours...'),
 
   discord: menuLabel(t, 'toolbar.discord', 'Discord'),
   manual: menuLabel(t, 'toolbar.manual', 'Manual'),
+  reportIssue: menuLabel(t, 'toolbar.reportIssue', 'Report an issue on GitHub'),
   aboutTinyCAD: menuLabel(t, 'toolbar.aboutTinyCAD', 'About TinyCAD'),
 });

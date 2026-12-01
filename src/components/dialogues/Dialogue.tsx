@@ -3,6 +3,7 @@ import EditSheetDialog from './editSheetDlg';
 import DesignDetailsDialog from './designDetailsDlg';
 import PageSizeDialog from './pageSizeDlg';
 import SettingsDialog from './settingsDlg';
+import { SymbolPropertyFontDefaultsDialog } from './symbolPropertyFontsDlg';
 import ColoursDialog from './coloursDlg';
 import DrcDialog from './drcDlg';
 import AnnotateDialog from './annotateDlg';
@@ -22,7 +23,7 @@ import { ImportLibrarySymbolPickerDialog } from './importLibrarySymbolPickerDlg'
 import { LibraryInfoDialog } from './libraryInfoDlg';
 import { LibraryFolderDialog } from './libraryFolderDlg';
 import { ReplaceSymbolDialog } from './replaceSymbolDlg';
-import OpenExampleDialog from './openExampleDlg';
+import WelcomeDialog from './welcomeDlg';
 
 interface TDialogueProps {
   show_dialogue: string;
@@ -37,7 +38,7 @@ const TDialogue: FunctionComponent<TDialogueProps> = (
 ) => {
   switch (props.show_dialogue) {
     case 'open_example':
-      return <OpenExampleDialog groupId={props.dialogue_props?.groupId} exampleId={props.dialogue_props?.exampleId} />;
+      return <WelcomeDialog groupId={props.dialogue_props?.groupId} exampleId={props.dialogue_props?.exampleId} />;
     case 'auto_layout':
       return <AutoLayoutDialog />;
     case 'sheet_rename':
@@ -52,6 +53,8 @@ const TDialogue: FunctionComponent<TDialogueProps> = (
       return <DesignDetailsDialog details={props.dialogue_props} />;
     case 'settings':
       return <SettingsDialog details={props.dialogue_props} />;
+    case 'symbol_property_font_defaults':
+      return <SymbolPropertyFontDefaultsDialog />;
     case 'colours':
       return <ColoursDialog options={props.dialogue_props} />;
     case 'drc':
