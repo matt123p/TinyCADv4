@@ -10,11 +10,15 @@ import { loadComponent } from './load-component.mjs';
 const zip = new Uint8Array([80, 75, 3, 4, 1, 2, 3]);
 const xml = new TextEncoder().encode('<TinyCADSheets/>');
 const shared = { '../../../shared/drawingFiles.js': formats };
+const filesystemMocks = {
+  ...shared,
+  './recentDrawings': { updateRecentDrawings: async () => [] },
+};
 
 test('filesystem Save suggests .dzn on compression and preserves the original .dsn', async () => {
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
-    shared,
+    filesystemMocks,
   );
   let options, written;
   const old = {
@@ -61,7 +65,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
     {
-      ...shared,
+      ...filesystemMocks,
       '../dsnCodec': {
         decodeDrawing: async (bytes) => {
           decoded.push(new Uint8Array(bytes));

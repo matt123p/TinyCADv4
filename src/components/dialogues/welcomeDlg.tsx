@@ -49,7 +49,7 @@ import {
   setShowWelcomeOnStartup,
   showWelcomeOnStartup,
 } from '../../io/welcomePreferences';
-import tinyCADIcon from 'url:../../../assets/TinyCAD.png';
+import tinyCADIcon from 'url:../../../assets/TinyCAD.ico';
 import { WelcomeCircuit } from './WelcomeCircuit';
 import { LanguageFlag } from '../controls/LanguageFlag';
 
