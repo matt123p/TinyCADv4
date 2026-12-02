@@ -492,6 +492,14 @@ export function EditorToolbarFrame({
             onClick={onToggleChat}
           >{uiText("Chat")}</ToolbarButton>
         )}
+        {process.env.TARGET_SYSTEM === 'web' && (
+          <ToolbarButton
+            aria-label="ChatGPT"
+            title="ChatGPT"
+            icon={<ChatSparkleRegular />}
+            onClick={() => openExternalUrl('https://chatgpt.com/plugins/plugin_asdk_app_6afaa00040cc819194e19167c9b05694')}
+          >ChatGPT</ToolbarButton>
+        )}
         <Menu checkedValues={{ language: [currentLanguage] }} hasCheckmarks hasIcons>
           <MenuTrigger disableButtonEnhancement>
             <ToolbarButton

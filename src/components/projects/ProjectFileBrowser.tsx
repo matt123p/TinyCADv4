@@ -3,7 +3,7 @@ import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { downloadWorkspaceFile } from '../../io/workspace/browserWorkspace';
 import { onProjectFoldersChanged } from '../../io/projects';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -165,7 +165,11 @@ function InlineName({
   );
 }
 
-export default function ProjectFileBrowser({
+export type ProjectFileBrowserHandle = {
+  createSchematic(): void;
+};
+
+export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileBrowser({
   root,
   active,
   gitChanges,
@@ -177,7 +181,7 @@ export default function ProjectFileBrowser({
   relocated,
   removed,
   report,
-}: Props) {
+}, ref) {
   const { t } = useTranslation();
   const expansionKey = 'tinycad.projectFolders.' + root.id;
   const [expanded, setExpanded] = useState<string[]>(() => {
@@ -334,6 +338,10 @@ export default function ProjectFileBrowser({
       startRename(entry);
     });
   }
+
+  useImperativeHandle(ref, () => ({
+    createSchematic: () => create(destination(selected), false, '.dsn'),
+  }));
 
   async function relocate(entry: Entry, folder: string, name: string) {
     beforeChange(entry.item.id, 'relocate', name);
@@ -909,4 +917,4 @@ export default function ProjectFileBrowser({
       )}
     </section>
   );
-}
+});

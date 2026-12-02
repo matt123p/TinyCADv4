@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
 } from '@fluentui/react-components';
@@ -82,56 +82,78 @@ async function signIn(provider: RemoteProvider, popup: Window, signal: AbortSign
   if (!signal.aborted) throw connectionError(provider);
 }
 
+export function useCloudSignIn(
+  provider: RemoteProvider,
+  finish: (session: CloudSession) => void | Promise<void>,
+) {
+  const attempt = useRef<AbortController>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => () => attempt.current?.abort(), []);
+
+  function begin() {
+    if (attempt.current) return;
+    const popup = window.open('', '_blank', 'popup,width=530,height=700');
+    if (!popup) {
+      setError(connectionError(provider).message);
+      return;
+    }
+    popup.opener = null;
+    const controller = new AbortController();
+    attempt.current = controller;
+    controller.signal.addEventListener('abort', () => popup.close(), { once: true });
+    setPending(true);
+    setError('');
+    void signIn(provider, popup, controller.signal).then(async (session) => {
+      if (session && !controller.signal.aborted) await finish(session);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError(connectionError(provider).message);
+    }).finally(() => {
+      popup.close();
+      attempt.current = undefined;
+      if (!controller.signal.aborted) setPending(false);
+    });
+  }
+
+  return { begin, pending, error };
+}
+
+export function CloudConsent({ provider }: { provider: RemoteProvider }) {
+  const { t } = useTranslation();
+  const name = providerName(provider);
+  return (
+    <>
+      <p>{t(provider === 'google' ? 'cloudStorage.googleAccess' : 'cloudStorage.appFolderAccess', { provider: name })}</p>
+      <p>{t('cloudStorage.fileProcessing')}</p>
+      <p>{t('cloudStorage.credentials', { provider: name })}</p>
+      <p><a href="https://www.tinycad.net/Privacy" target="_blank" rel="noopener noreferrer">{t('cloudStorage.privacyPolicy')}</a></p>
+      {provider === 'onedrive' && <p>
+        {t('cloudStorage.reconnectNotice')}{' '}
+        <a href="https://account.live.com/consent/Manage" target="_blank" rel="noopener noreferrer">{t('cloudStorage.manageMicrosoftPermissions')}</a>
+      </p>}
+    </>
+  );
+}
+
 export function ConnectDialog({ provider, finish }: {
   provider: RemoteProvider;
   finish(session?: CloudSession): void;
 }) {
   const { t } = useTranslation();
-  const [pending, setPending] = useState<AbortController>();
-  const [error, setError] = useState('');
-  const cancel = () => {
-    pending?.abort();
-    finish();
-  };
+  const { begin, pending, error } = useCloudSignIn(provider, finish);
   return (
-    <Dialog open onOpenChange={(_, { open }) => { if (!open) cancel(); }}>
+    <Dialog open onOpenChange={(_, { open }) => { if (!open) finish(); }}>
       <DialogSurface style={{ maxHeight: 'calc(100dvh - 48px)' }}>
         <DialogBody>
           <DialogTitle>{t('cloudStorage.connect', { provider: providerName(provider) })}</DialogTitle>
           <DialogContent style={{ overflowY: 'auto' }}>
-            <p>{t(provider === 'google' ? 'cloudStorage.googleAccess' : 'cloudStorage.appFolderAccess', { provider: providerName(provider) })}</p>
-            <p>{t('cloudStorage.fileProcessing')}</p>
-            <p>{t('cloudStorage.credentials', { provider: providerName(provider) })}</p>
-            <p><a href="https://www.tinycad.net/Privacy" target="_blank" rel="noopener noreferrer">{t('cloudStorage.privacyPolicy')}</a></p>
-            {provider === 'onedrive' && <p>
-              {t('cloudStorage.reconnectNotice')}{' '}
-              <a href="https://account.live.com/consent/Manage" target="_blank" rel="noopener noreferrer">{t('cloudStorage.manageMicrosoftPermissions')}</a>
-            </p>}
+            <CloudConsent provider={provider} />
             {error && <p role="alert">{error}</p>}
             {pending && <p role="status">{t('cloudStorage.waitForSignIn')}</p>}
           </DialogContent>
           <DialogActions>
-            <Button onClick={cancel}>{t('common.cancel')}</Button>
-            <Button appearance="primary" disabled={!!pending} onClick={() => {
-              const popup = window.open('', '_blank', 'popup,width=530,height=700');
-              if (!popup) {
-                setError(connectionError(provider).message);
-                return;
-              }
-              // The popup does not need access to the editor after navigation.
-              popup.opener = null;
-              const controller = new AbortController();
-              setPending(controller);
-              setError('');
-              void signIn(provider, popup, controller.signal).then((session) => {
-                if (session && !controller.signal.aborted) finish(session);
-              }).catch(() => {
-                if (!controller.signal.aborted) {
-                  setError(connectionError(provider).message);
-                  setPending(undefined);
-                }
-              }).finally(() => popup.close());
-            }}>
+            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
+            <Button appearance="primary" disabled={pending} onClick={begin}>
               {t('cloudStorage.signIn')}
             </Button>
           </DialogActions>

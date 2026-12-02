@@ -33,7 +33,7 @@ export class FileSystemUserManager implements UserManager {
     );
   }
 
-  private async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean, project?: string) {
+  public async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean, project?: string) {
     if (project) {
       const { openLocalFileWindow } = await import('./localFileWindow');
       await openLocalFileWindow(file, handle);

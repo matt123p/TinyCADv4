@@ -51,7 +51,8 @@ import { updateLibrary } from '../manipulators/updateLibrary';
 import { updateDrawing } from '../manipulators/updateDrawing';
 import { updateFactory } from '../manipulators/updateFactory';
 import { connectGoogleDrive, connectedDrive, driveConnected, restoreGoogleDrive } from './google/driveConnection';
-import { chooseBrowserFileLocation, type BrowserFileLocation } from './browserFileLocation';
+import { chooseBrowserFileLocation } from './browserFileLocation';
+import { pickWebFile } from './workspace/browserWorkspace';
 import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
 import { connectStorage, connectedStorage, providerOf, providerPath, storagePath, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
@@ -187,8 +188,8 @@ export function performPendingAction(pendingAction: UnsavedAction) {
       case 'file-open-recent': {
         const file = pendingAction.type === 'file-open-recent' ? pendingAction.file : undefined;
         if (process.env.TARGET_SYSTEM === 'web') {
-          const location = pendingAction.type === 'file-open' ? pendingAction.location : undefined;
-          void openBrowserFile(dispatch, getState, file, location).catch((error) => {
+          const source = pendingAction.type === 'file-open' ? pendingAction.source : undefined;
+          void openBrowserFile(dispatch, getState, file, source).catch((error) => {
             dispatch(actionSelectDialog('io_failure', { message: String(error) }));
           });
         } else {
@@ -226,23 +227,32 @@ async function openBrowserFile(
   dispatch: Dispatch,
   getState: () => docDrawing,
   file?: CurrentFile,
-  location?: BrowserFileLocation,
+  source?: 'cloud',
 ) {
   const project = getState().schematicTabs?.projectRoot;
-  const projectProvider = project ? providerOf(project) ?? 'drive' : undefined;
-  const fileProvider = providerOf(file?.id);
-  location ??= file
-    ? (typeof file.id === 'string' ? fileProvider ?? 'drive' : 'local')
-    : projectProvider ?? await chooseBrowserFileLocation('open');
-  if (!location) return;
-  if (location === 'local') {
-    await (userManager as FileSystemUserManager).fileOpen(dispatch, file, project);
+  const localFiles = userManager as FileSystemUserManager;
+  if (!file) {
+    if (source !== 'cloud' && supportsLocalFileAccess()) {
+      await localFiles.fileOpen(dispatch, undefined, project);
+      return;
+    }
+    const selected = await pickWebFile(project, source !== 'cloud');
+    if (!selected) return;
+    if ('localFile' in selected) {
+      await localFiles.openLocalFile(selected.localFile, null, dispatch, () => true, project);
+    } else {
+      await openWorkspaceFile(dispatch, { ...selected, folderId: selected.folder }, !!project, project);
+    }
     return;
   }
-  const provider = location === 'drive' ? 'google' : location;
+  if (typeof file.id !== 'string') {
+    await localFiles.fileOpen(dispatch, file, project);
+    return;
+  }
+  const provider = providerOf(file.id) ?? 'google';
   const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
   if (!connection) return;
-  if (project && typeof file?.id === 'string') {
+  if (project) {
     const nativeId = providerPath(file.id);
     if (!nativeId.startsWith('/')) {
       const storage = provider === 'google' ? connectedDrive()?.workspace : connectedStorage(provider);
@@ -253,11 +263,11 @@ async function openBrowserFile(
   await openWorkspaceFile(dispatch, file, !!project, project, provider);
 }
 
-export function fileOpen(file?: CurrentFile, location?: BrowserFileLocation) {
+export function fileOpen(file?: CurrentFile, source?: 'cloud') {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
     const pendingAction: UnsavedAction = file 
       ? { type: 'file-open-recent', file }
-      : { type: 'file-open', location };
+      : { type: 'file-open', source };
     
     if ((!getState().schematicTabs?.enabled || getState().docStore.present.editLibrary) && checkSaveNeeded(getState)) {
       dispatch(actionSelectDialog('unsaved_changes', { pendingAction }));

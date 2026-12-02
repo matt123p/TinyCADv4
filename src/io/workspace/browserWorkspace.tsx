@@ -29,7 +29,12 @@ import type {
   ProjectStorageRequest,
 } from '../projectStorage';
 import { projectRequest } from '../projects';
-import { providerOf, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { connectedStorage, providerOf, restoreStorage, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { lastCloudProvider, rememberCloudProvider } from '../cloud/cloudPreferences';
+import { CloudConsent, providerName, useCloudSignIn } from '../cloud/cloudSession';
+import { connectedDrive, restoreGoogleDrive } from '../google/driveConnection';
+import { CloudProviderPicker } from '../../components/cloud/CloudProviderPicker';
+import { LocalFileDropTarget } from '../filesystem/localFileDrop';
 
 type PickerOptions = {
   title: string;
@@ -98,13 +103,35 @@ const usePickerStyles = makeStyles({
   footer: { gap: '8px', '& > button': { whiteSpace: 'nowrap' } },
 });
 
+function PickerDialog({ title, finish, children, localDrop }: {
+  title: string;
+  localDrop?: boolean;
+  finish(): void;
+  children: React.ReactNode;
+}) {
+  const styles = usePickerStyles();
+  const preventDrop = localDrop ? (event: React.DragEvent) => event.preventDefault() : undefined;
+  return (
+    <Dialog open onOpenChange={(_, data) => { if (!data.open) finish(); }}>
+      <DialogSurface className={styles.surface} onDragOver={preventDrop} onDrop={preventDrop}>
+        <DialogBody className={styles.body}>
+          <DialogTitle>{title}</DialogTitle>
+          {children}
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 function WorkspacePicker({
   options,
   initial,
+  sources,
   finish,
 }: {
   options: PickerOptions;
   initial: ProjectLocation;
+  sources?: React.ReactNode;
   finish(value?: Choice): void;
 }) {
   const { t } = useTranslation();
@@ -238,117 +265,113 @@ function WorkspacePicker({
     setFolder(id);
   };
   return (
-    <Dialog open onOpenChange={(_, data) => { if (!data.open) finish(); }}>
-      <DialogSurface className={styles.surface}>
-        <DialogBody className={styles.body}>
-          <DialogTitle>{options.title}</DialogTitle>
-          <DialogContent className={styles.content}>
-            <div className={styles.toolbar}>
-              <Button
-                appearance="subtle"
-                icon={<ArrowUpRegular />}
-                aria-label={t('browserStorage.upFolder')}
-                title={t('browserStorage.upFolder')}
-                disabled={folder === boundary}
-                onClick={() => navigate(workspaceParent(folder))}
-              />
-              <nav className={styles.path} aria-label={t('browserStorage.currentFolder')}>
-                {path.map((id, index) => (
-                  <React.Fragment key={id}>
-                    {index > 0 && <ChevronRightRegular aria-hidden="true" />}
-                    {id === folder ? (
-                      <span className={styles.current} aria-current="location">{location(id)}</span>
-                    ) : (
-                      <Button appearance="subtle" size="small" onClick={() => navigate(id)}>
-                        {location(id)}
-                      </Button>
-                    )}
-                  </React.Fragment>
-                ))}
-              </nav>
-              {options.mode !== 'open' && (
-                <Button icon={<FolderAddRegular />} disabled={busy} aria-expanded={creating}
-                  onClick={() => setCreating(!creating)}>
-                  {t('library.newFolderDefault')}
-                </Button>
-              )}
-            </div>
-            {creating && (
-              <form className={styles.form} onSubmit={(event) => {
-                event.preventDefault();
-                if (!busy && validWorkspaceName(newFolder.trim())) void makeFolder();
-              }}>
-                <Field label={t('library.folderNamePrompt')}>
-                  <Input autoFocus value={newFolder} onChange={(_, data) => setNewFolder(data.value)} />
-                </Field>
-                <Button type="submit" disabled={busy || !validWorkspaceName(newFolder.trim())}>
-                  {t('library.createFolder')}
-                </Button>
-              </form>
-            )}
-            <div className={styles.panel} aria-busy={busy}>
-              {busy ? (
-                <Spinner className={styles.message} size="small" label={t('browserStorage.loadingFiles')} />
-              ) : visible.length ? (
-                <ul className={`project-files ${styles.list}`} aria-label={t('browserStorage.filesAndFolders')}>
-                  {visible.map((item) => {
-                    const Icon = item.folder ? FolderRegular : DocumentRegular;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className={`project-file-row ${styles.row}`}
-                          aria-current={selected?.id === item.id || undefined}
-                          disabled={item.unsupported}
-                          title={item.name}
-                          onClick={() => {
-                            setError('');
-                            if (item.folder) navigate(item.id);
-                            else {
-                              setSelected(item);
-                              if (options.mode === 'save') setName(item.name);
-                            }
-                          }}
-                          onDoubleClick={() => {
-                            if (!item.folder && !item.unsupported && options.mode === 'open')
-                              finish({ ...item, folder, existing: item });
-                          }}
-                        >
-                          <Icon aria-hidden="true" />
-                          <span>{item.name}</span>
-                          {item.folder && <ChevronRightRegular aria-hidden="true" />}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : !error && (
-                <p className={styles.message}>{t('browserStorage.emptyFileList')}</p>
-              )}
-            </div>
-            {options.mode === 'save' && (
-              <Field label={t('browserStorage.fileName')}>
-                <Input value={name} onChange={(_, data) => {
-                  setName(data.value);
-                  setError('');
-                }} onKeyDown={(event) => { if (event.key === 'Enter') void submit(); }} />
-              </Field>
-            )}
-            {error && <p className={styles.error} role="alert">{error}</p>}
-          </DialogContent>
-          <DialogActions className={styles.footer}>
-            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
-            <Button appearance="primary"
-              disabled={busy || creating || (options.mode === 'open' && !selected)}
-              onClick={submit}>
-              {options.mode === 'save' ? t('toolbar.save')
-                : options.mode === 'folder' ? t('browserStorage.chooseFolder')
-                : t('toolbar.open')}
+    <>
+      <DialogContent className={styles.content}>
+        {sources}
+        <div className={styles.toolbar}>
+          <Button
+            appearance="subtle"
+            icon={<ArrowUpRegular />}
+            aria-label={t('browserStorage.upFolder')}
+            title={t('browserStorage.upFolder')}
+            disabled={folder === boundary}
+            onClick={() => navigate(workspaceParent(folder))}
+          />
+          <nav className={styles.path} aria-label={t('browserStorage.currentFolder')}>
+            {path.map((id, index) => (
+              <React.Fragment key={id}>
+                {index > 0 && <ChevronRightRegular aria-hidden="true" />}
+                {id === folder ? (
+                  <span className={styles.current} aria-current="location">{location(id)}</span>
+                ) : (
+                  <Button appearance="subtle" size="small" onClick={() => navigate(id)}>
+                    {location(id)}
+                  </Button>
+                )}
+              </React.Fragment>
+            ))}
+          </nav>
+          {options.mode !== 'open' && (
+            <Button icon={<FolderAddRegular />} disabled={busy} aria-expanded={creating}
+              onClick={() => setCreating(!creating)}>
+              {t('library.newFolderDefault')}
             </Button>
-          </DialogActions>
-        </DialogBody>
-      </DialogSurface>
-    </Dialog>
+          )}
+        </div>
+        {creating && (
+          <form className={styles.form} onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && validWorkspaceName(newFolder.trim())) void makeFolder();
+          }}>
+            <Field label={t('library.folderNamePrompt')}>
+              <Input autoFocus value={newFolder} onChange={(_, data) => setNewFolder(data.value)} />
+            </Field>
+            <Button type="submit" disabled={busy || !validWorkspaceName(newFolder.trim())}>
+              {t('library.createFolder')}
+            </Button>
+          </form>
+        )}
+        <div className={styles.panel} aria-busy={busy}>
+          {busy ? (
+            <Spinner className={styles.message} size="small" label={t('browserStorage.loadingFiles')} />
+          ) : visible.length ? (
+            <ul className={`project-files ${styles.list}`} aria-label={t('browserStorage.filesAndFolders')}>
+              {visible.map((item) => {
+                const Icon = item.folder ? FolderRegular : DocumentRegular;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={`project-file-row ${styles.row}`}
+                      aria-current={selected?.id === item.id || undefined}
+                      disabled={item.unsupported}
+                      title={item.name}
+                      onClick={() => {
+                        setError('');
+                        if (item.folder) navigate(item.id);
+                        else {
+                          setSelected(item);
+                          if (options.mode === 'save') setName(item.name);
+                        }
+                      }}
+                      onDoubleClick={() => {
+                        if (!item.folder && !item.unsupported && options.mode === 'open')
+                          finish({ ...item, folder, existing: item });
+                      }}
+                    >
+                      <Icon aria-hidden="true" />
+                      <span>{item.name}</span>
+                      {item.folder && <ChevronRightRegular aria-hidden="true" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : !error && (
+            <p className={styles.message}>{t('browserStorage.emptyFileList')}</p>
+          )}
+        </div>
+        {options.mode === 'save' && (
+          <Field label={t('browserStorage.fileName')}>
+            <Input value={name} onChange={(_, data) => {
+              setName(data.value);
+              setError('');
+            }} onKeyDown={(event) => { if (event.key === 'Enter') void submit(); }} />
+          </Field>
+        )}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+      </DialogContent>
+      <DialogActions className={styles.footer}>
+        <Button onClick={() => finish()}>{t('common.cancel')}</Button>
+        <Button appearance="primary"
+          disabled={busy || creating || (options.mode === 'open' && !selected)}
+          onClick={submit}>
+          {options.mode === 'save' ? t('toolbar.save')
+            : options.mode === 'folder' ? t('browserStorage.chooseFolder')
+            : t('toolbar.open')}
+        </Button>
+      </DialogActions>
+    </>
   );
 }
 
@@ -372,7 +395,130 @@ export function showWorkspaceDialog<T>(
 export async function pickWorkspace(options: PickerOptions) {
   const initial = await projectRequest({ operation: 'root' }, options.provider ?? providerOf(options.start));
   return showWorkspaceDialog<Choice>((finish) => (
-    <WorkspacePicker options={options} initial={initial} finish={finish} />
+    <PickerDialog title={options.title} finish={finish}>
+      <WorkspacePicker options={options} initial={initial} finish={finish} />
+    </PickerDialog>
+  ));
+}
+
+type WebFileChoice = Choice | { localFile: File };
+type WebFileSource = BrowserStorageProvider | 'local';
+
+async function restoreFileSource(provider: BrowserStorageProvider) {
+  const connection = await (provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider));
+  if (connection) return projectRequest({ operation: 'root' }, provider);
+}
+
+function WebCloudFileSource({ provider, project, title, onProviderChange, selectLocal, finish }: {
+  provider: BrowserStorageProvider;
+  project?: string;
+  title: string;
+  onProviderChange(provider: BrowserStorageProvider): void;
+  selectLocal?(): void;
+  finish(value?: WebFileChoice): void;
+}) {
+  const { t } = useTranslation();
+  const styles = usePickerStyles();
+  const [root, setRoot] = useState<ProjectLocation>();
+  const [restoring, setRestoring] = useState(true);
+  const [restoreError, setRestoreError] = useState('');
+  const { begin, pending, error } = useCloudSignIn(provider, async () => {
+    const location = await restoreFileSource(provider);
+    if (!location) throw new Error();
+    rememberCloudProvider(provider);
+    setRoot(location);
+  });
+
+  useEffect(() => {
+    let current = true;
+    void restoreFileSource(provider).then((location) => {
+      if (current) setRoot(location);
+    }).catch(() => {
+      if (current) setRestoreError(t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
+    }).finally(() => {
+      if (current) setRestoring(false);
+    });
+    return () => { current = false; };
+  }, [provider]);
+
+  const sources = <CloudProviderPicker provider={provider} onChange={onProviderChange} selectLocal={selectLocal} disabled={pending} />;
+  if (root) {
+    return (
+      <WorkspacePicker
+        options={{
+          title,
+          mode: 'open',
+          provider,
+          start: provider === (providerOf(project) ?? 'google') ? project : undefined,
+          accept: (name) => isDrawingFile(name) || /\.tclib$/i.test(name),
+        }}
+        initial={root}
+        sources={sources}
+        finish={finish}
+      />
+    );
+  }
+  return (
+    <>
+      <DialogContent className={styles.content}>
+        {sources}
+        {restoring ? <Spinner size="small" label={t('browserStorage.loadingFiles')} /> : (
+          <div>
+            {(error || restoreError) && <p role="alert" className={styles.error}>{error || restoreError}</p>}
+            {pending && <p role="status">{t('cloudStorage.waitForSignIn')}</p>}
+            <CloudConsent provider={provider} />
+          </div>
+        )}
+      </DialogContent>
+      <DialogActions className={styles.footer}>
+        <Button onClick={() => finish()}>{t('common.cancel')}</Button>
+        <Button appearance="primary" disabled={restoring || pending} onClick={() => {
+          setRestoreError('');
+          begin();
+        }}>{t('cloudStorage.signIn')}</Button>
+      </DialogActions>
+    </>
+  );
+}
+
+function WebFilePicker({ project, allowLocal, finish }: {
+  project?: string;
+  allowLocal: boolean;
+  finish(value?: WebFileChoice): void;
+}) {
+  const { t } = useTranslation();
+  const styles = usePickerStyles();
+  const [source, setSource] = useState<WebFileSource>(() => {
+    if (connectedDrive()) return 'google';
+    if (connectedStorage('onedrive')) return 'onedrive';
+    if (connectedStorage('dropbox')) return 'dropbox';
+    return lastCloudProvider() ?? providerOf(project) ?? (allowLocal ? 'local' : 'google');
+  });
+  const title = t(allowLocal ? 'browserStorage.openFile' : 'browserStorage.openCloudFile');
+  const selectLocal = allowLocal ? () => setSource('local') : undefined;
+  return (
+    <PickerDialog title={title} finish={finish} localDrop={source === 'local'}>
+      {source === 'local' ? (
+        <>
+          <DialogContent className={styles.content}>
+            <CloudProviderPicker onChange={setSource} selectLocal={selectLocal} />
+            <LocalFileDropTarget openFile={(localFile) => finish({ localFile })} fill />
+          </DialogContent>
+          <DialogActions className={styles.footer}>
+            <Button onClick={() => finish()}>{t('common.cancel')}</Button>
+          </DialogActions>
+        </>
+      ) : (
+        <WebCloudFileSource key={source} provider={source} project={project} title={title}
+          onProviderChange={setSource} selectLocal={selectLocal} finish={finish} />
+      )}
+    </PickerDialog>
+  );
+}
+
+export function pickWebFile(project: string | undefined, allowLocal: boolean) {
+  return showWorkspaceDialog<WebFileChoice>((finish) => (
+    <WebFilePicker project={project} allowLocal={allowLocal} finish={finish} />
   ));
 }
 

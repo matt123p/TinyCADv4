@@ -15,7 +15,7 @@ export const fileProviderName = (location: Exclude<BrowserFileLocation, 'local'>
   providerName(location === 'drive' ? 'google' : location);
 
 function FileLocationDialog({ mode, finish }: {
-  mode: 'open' | 'save' | 'project';
+  mode: 'save' | 'project';
   finish(location?: BrowserFileLocation): void;
 }) {
   const { t } = useTranslation();
@@ -25,7 +25,7 @@ function FileLocationDialog({ mode, finish }: {
         <DialogBody>
           <DialogTitle>
             {mode === 'project' ? t('browserStorage.openProject')
-              : mode === 'open' ? t('browserStorage.openFile') : t('browserStorage.saveFile')}
+              : t('browserStorage.saveFile')}
           </DialogTitle>
           <DialogContent style={{ display: 'grid', gap: 8 }}>
             {mode !== 'project' && <Button onClick={() => finish('local')}>{t('browserStorage.localFile')}</Button>}
@@ -44,7 +44,7 @@ function FileLocationDialog({ mode, finish }: {
   );
 }
 
-export function chooseBrowserFileLocation(mode: 'open' | 'save' | 'project') {
+export function chooseBrowserFileLocation(mode: 'save' | 'project') {
   return showWorkspaceDialog<BrowserFileLocation>((finish) => (
     <FileLocationDialog mode={mode} finish={finish} />
   ));

@@ -1,6 +1,6 @@
 import { useCloudConnection } from '../../io/cloud/useCloudConnection';
 import { useTranslation } from 'react-i18next';
-import { CloudProviderIcon, RecentStorageIcon } from '../cloud/CloudProviderIcon';
+import { RecentStorageIcon } from '../cloud/CloudProviderIcon';
 import { RecentDrawingMenu } from './recentDrawingMenu';
 import { useRecentProjects } from '../../io/useRecentProjects';
 import React from 'react';
@@ -21,9 +21,9 @@ import { useSelector, useStore } from 'react-redux';
 import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import type { docDrawing } from '../../state/undo/undo';
 import { fileNew, fileOpen } from '../../io/files';
+import { supportsLocalFileAccess } from '../../io/filesystem/filesystemUserManager';
 import { setWorkspaceStartupMode } from '../../io/projectMode';
 import { openProjectFolder } from '../../io/projects';
-import { fileProviderName, fileProviders } from '../../io/browserFileLocation';
 
 export function WorkspaceFileItems({
   showNewDesign = false,
@@ -38,6 +38,8 @@ export function WorkspaceFileItems({
   const recentProjects = useRecentProjects();
   const cloudConnected = useCloudConnection();
   const { t } = useTranslation();
+  const web = process.env.TARGET_SYSTEM === 'web';
+  const separateCloudOpen = web && supportsLocalFileAccess();
   const run = (task: () => Promise<unknown>) => {
     void Promise.resolve()
       .then(task)
@@ -48,25 +50,12 @@ export function WorkspaceFileItems({
 
   return (
     <>
-      {process.env.TARGET_SYSTEM === 'web' ? (
-        <Menu>
-          <MenuTrigger disableButtonEnhancement>
-            <MenuItem icon={<FolderOpenRegular />}>{t('toolbar.open')}</MenuItem>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuItem onClick={() => dispatch(fileOpen(undefined, 'local') as any)}>{t('browserStorage.localFile')}</MenuItem>
-              {fileProviders.map((provider) => (
-                <MenuItem key={provider} icon={<CloudProviderIcon provider={provider === 'drive' ? 'google' : provider} />} onClick={() => dispatch(fileOpen(undefined, provider) as any)}>
-                  {fileProviderName(provider)}
-                </MenuItem>
-              ))}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-      ) : (
-        <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
-          {t('examples.openFile')}
+      <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen() as any)}>
+        {t(web ? 'browserStorage.openFile' : 'examples.openFile')}
+      </MenuItem>
+      {separateCloudOpen && (
+        <MenuItem icon={<FolderOpenRegular />} onClick={() => dispatch(fileOpen(undefined, 'cloud') as any)}>
+          {t('browserStorage.openCloudFile')}
         </MenuItem>
       )}
       <MenuItem onClick={() => run(() => openProjectFolder(getState))}>

@@ -27,6 +27,7 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground2,
     textAlign: 'center',
   },
+  fill: { flex: '1 0 auto', alignContent: 'center' },
   dragging: {
     border: `2px dashed ${tokens.colorBrandStroke1}`,
     backgroundColor: tokens.colorBrandBackground2,
@@ -35,7 +36,10 @@ const useStyles = makeStyles({
   description: { marginTop: tokens.spacingVerticalL, marginBottom: 0 },
 });
 
-function LocalFileDrop({ finish }: { finish(file?: File): void }) {
+export function LocalFileDropTarget({ openFile, fill }: {
+  openFile(file: File): void;
+  fill?: boolean;
+}) {
   const styles = useStyles();
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -47,9 +51,55 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
       setInvalidFile(true);
       return;
     }
-    finish(files[0]);
+    openFile(files[0]);
   }
 
+  return (
+    <>
+      <div
+        className={mergeClasses(styles.target, fill && styles.fill, dragging && styles.dragging)}
+        role="group"
+        aria-label={t('dialogues.localFileDrop.dropTarget')}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+            setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          open(event.dataTransfer.files);
+        }}
+      >
+        <ArrowUploadRegular className={styles.icon} aria-hidden />
+        <strong>{t('dialogues.localFileDrop.instructions')}</strong>
+        <Button onClick={() => input.current?.click()}>{t('dialogues.localFileDrop.chooseFile')}</Button>
+        <input
+          ref={input}
+          type="file"
+          accept=".dsn,.dzn,.tclib"
+          hidden
+          onChange={(event) => {
+            const { files } = event.currentTarget;
+            if (files?.length) open(files);
+            event.currentTarget.value = '';
+          }}
+        />
+        {invalidFile && <span role="alert">{t('dialogues.localFileDrop.invalidFile')}</span>}
+      </div>
+      <p className={styles.description}>
+        {t('dialogues.localFileDrop.description')}
+      </p>
+    </>
+  );
+}
+
+function LocalFileDrop({ finish }: { finish(file?: File): void }) {
+  const { t } = useTranslation();
   return (
     <Dialog open onOpenChange={(_, { open }) => { if (!open) finish(); }}>
       <DialogSurface
@@ -59,44 +109,7 @@ function LocalFileDrop({ finish }: { finish(file?: File): void }) {
         <DialogBody>
           <DialogTitle>{t('dialogues.localFileDrop.title')}</DialogTitle>
           <DialogContent>
-            <div
-              className={mergeClasses(styles.target, dragging && styles.dragging)}
-              role="group"
-              aria-label={t('dialogues.localFileDrop.dropTarget')}
-              onDragOver={(event) => {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'copy';
-                setDragging(true);
-              }}
-              onDragLeave={(event) => {
-                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
-                  setDragging(false);
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragging(false);
-                open(event.dataTransfer.files);
-              }}
-            >
-              <ArrowUploadRegular className={styles.icon} aria-hidden />
-              <strong>{t('dialogues.localFileDrop.instructions')}</strong>
-              <Button onClick={() => input.current?.click()}>{t('dialogues.localFileDrop.chooseFile')}</Button>
-              <input
-                ref={input}
-                type="file"
-                accept=".dsn,.dzn,.tclib"
-                hidden
-                onChange={(event) => {
-                  const { files } = event.currentTarget;
-                  if (files?.length) open(files);
-                  event.currentTarget.value = '';
-                }}
-              />
-              {invalidFile && <span role="alert">{t('dialogues.localFileDrop.invalidFile')}</span>}
-            </div>
-            <p className={styles.description}>
-              {t('dialogues.localFileDrop.description')}
-            </p>
+            <LocalFileDropTarget openFile={finish} />
           </DialogContent>
           <DialogActions>
             <Button onClick={() => finish()}>{t('common.cancel')}</Button>

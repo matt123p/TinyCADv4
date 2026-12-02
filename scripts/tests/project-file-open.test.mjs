@@ -66,17 +66,20 @@ test('the File menu keeps Open available during a project in every build', () =>
   const originalTarget = process.env.TARGET_SYSTEM;
   const wrapper = ({ children }) => React.createElement('span', null, children);
   try {
-    for (const target of ['web', 'workspace', 'electron']) {
+    for (const [target, nativeFiles] of [['web', true], ['web', false], ['workspace', true], ['electron', true]]) {
       process.env.TARGET_SYSTEM = target;
       const { WorkspaceFileItems } = loadComponent('src/components/toolbar/workspaceMenus.tsx', {
         'react-i18next': { useTranslation: () => ({ t: key => key }) },
         'react-redux': { useSelector: () => '/project', useStore: () => ({ dispatch() {}, getState() {} }) },
         '@fluentui/react-components': Object.fromEntries(['Menu', 'MenuItem', 'MenuList', 'MenuPopover', 'MenuTrigger'].map(name => [name, wrapper])),
         '../../io/useRecentProjects': { useRecentProjects: () => [] },
-        '../../io/browserFileLocation': { fileProviders: ['drive', 'onedrive', 'dropbox'], fileProviderName: value => value },
+        '../../io/filesystem/filesystemUserManager': { supportsLocalFileAccess: () => nativeFiles },
       });
       const html = renderToStaticMarkup(React.createElement(WorkspaceFileItems));
-      assert.ok(html.includes(target === 'web' ? 'toolbar.open' : 'examples.openFile'), target);
+      const openLabel = target === 'web' ? 'browserStorage.openFile' : 'examples.openFile';
+      assert.equal(html.split(openLabel).length - 1, 1, target);
+      assert.equal(html.includes('browserStorage.openCloudFile'), target === 'web' && nativeFiles, target);
+      assert.ok(!html.includes('browserStorage.localFile'), target);
     }
   } finally {
     if (originalTarget === undefined) delete process.env.TARGET_SYSTEM; else process.env.TARGET_SYSTEM = originalTarget;

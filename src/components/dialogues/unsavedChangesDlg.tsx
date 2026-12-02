@@ -18,7 +18,7 @@ import type { CurrentFile } from '../../state/stores/altStoreReducer';
 export type UnsavedAction = 
   | import('../../io/examples').PreparedExample
   | { type: 'file-new' }
-  | { type: 'file-open'; location?: import('../../io/browserFileLocation').BrowserFileLocation }
+  | { type: 'file-open'; source?: 'cloud' }
   | { type: 'file-open-recent'; file: CurrentFile }
   | { type: 'app-close' };
 

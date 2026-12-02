@@ -444,7 +444,16 @@
 .project-file-tab-name .fui-Button__icon { font-size: 12px; }
 .project-tab-scroll { display: flex; flex-shrink: 0; }
 .project-tab-scroll .fui-Button { min-width: 24px; padding: 2px; }
-.project-empty-editor { margin: auto; color: var(--colorNeutralForeground3); }
+.project-empty-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: auto;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
+}
+.project-empty-editor p { margin: 0; }
 
 .project-file-tabs {
   flex-shrink: 0;

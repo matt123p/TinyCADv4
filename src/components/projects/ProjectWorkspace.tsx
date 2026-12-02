@@ -11,6 +11,7 @@ import {
   ArrowUndoRegular,
   BranchForkRegular,
   DismissRegular,
+  DocumentAddRegular,
   FolderOpenRegular,
   FolderRegular,
   LibraryRegular,
@@ -90,7 +91,7 @@ import ProjectDocumentEditor from './ProjectDocumentEditor';
 import type { ProjectTextEditor } from './ProjectDocumentEditor';
 import ProjectFileBrowser from './ProjectFileBrowser';
 import ProjectHierarchyBrowser from './ProjectHierarchyBrowser';
-import type { BrowserFile } from './ProjectFileBrowser';
+import type { BrowserFile, ProjectFileBrowserHandle } from './ProjectFileBrowser';
 import ProjectSourceControl from './ProjectSourceControl';
 import ProjectFileTabs from './ProjectFileTabs';
 import type { ChatProject } from '../../chat/project-context';
@@ -149,6 +150,7 @@ export default function ProjectWorkspace({
 }) {
   const { t } = useTranslation();
   const sidebarId = useId();
+  const fileBrowser = useRef<ProjectFileBrowserHandle>(null);
   const store = useStore<docDrawing>();
   const { dispatch } = store;
   const state = useSelector(
@@ -1278,6 +1280,7 @@ export default function ProjectWorkspace({
             hidden={panel !== 'files' || restoring}
           >
             <ProjectFileBrowser
+              ref={fileBrowser}
               key={root.id}
               root={root}
               active={selectedId}
@@ -1400,7 +1403,23 @@ export default function ProjectWorkspace({
     ),
     document: root && (documents.files.length > 0 || !tabs.length) && (
       <div className="project-document-area" hidden={!openDocument && !!tabs.length}>
-        {!tabs.length && <p className="project-empty-editor">{uiText("Open a project file to get started.")}</p>}
+        {!tabs.length && (
+          <div className="project-empty-editor">
+            <p>{uiText("Open a project file to get started.")}</p>
+            <Button
+              appearance="primary"
+              icon={<DocumentAddRegular />}
+              disabled={restoring}
+              onClick={() => {
+                selectPanel('files');
+                setShowSidebar(true);
+                fileBrowser.current?.createSchematic();
+              }}
+            >
+              {t('toolbar.newDesign')}
+            </Button>
+          </div>
+        )}
         {documents.files.map((file) => (
           <ProjectDocumentEditor
             key={file.id}

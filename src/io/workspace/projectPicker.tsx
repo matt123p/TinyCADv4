@@ -28,10 +28,10 @@ import type { ProjectLocation, ProjectOpenLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
 import { connectStorage, restoreStorage, providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
-import { providerName, remoteProviders } from '../cloud/cloudSession';
+import { providerName } from '../cloud/cloudSession';
 import { lastCloudProvider } from '../cloud/cloudPreferences';
 import { connectGoogleDrive, restoreGoogleDrive } from '../google/driveConnection';
-import { CloudProviderIcon } from '../../components/cloud/CloudProviderIcon';
+import { CloudProviderPicker } from '../../components/cloud/CloudProviderPicker';
 import { showWorkspaceDialog } from './browserWorkspace';
 
 const useStyles = makeStyles({
@@ -281,18 +281,8 @@ export function ProjectPicker({
         <DialogBody className={styles.body}>
           <DialogTitle>{t(example || mode === 'create' ? 'browserStorage.newProject' : 'browserStorage.openProject')}</DialogTitle>
           <DialogContent className={styles.content}>
-            {web && <Field label={t('cloudStorage.storageProvider')}>
-              <div role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {remoteProviders.map(next => <Button key={next}
-                  icon={<CloudProviderIcon provider={next} />}
-                  title={t('cloudStorage.useProvider', { provider: providerName(next) })}
-                  aria-pressed={provider === next}
-                  appearance="secondary"
-                  style={provider === next ? { borderColor: tokens.colorBrandStroke1, background: tokens.colorBrandBackground2 } : undefined}
-                  disabled={busy}
-                  onClick={() => setProvider(next)}>{providerName(next)}</Button>)}
-              </div>
-            </Field>}
+            {web && !example && <p className={styles.intro}>{t('cloudStorage.projectRequiresCloud')}</p>}
+            {web && <CloudProviderPicker provider={provider} onChange={setProvider} disabled={busy} />}
             {web && !connected && <Button disabled={busy || loading}
               onClick={() => { void connect(); }}>
               {t('cloudStorage.connect', { provider: providerName(provider) })}
