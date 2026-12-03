@@ -31,6 +31,7 @@ export function SvgViewport({
   children,
   onLocation,
   renderLocationPreview,
+  renderUnderlay,
   renderDrawingOverlay,
 }: {
   label: string;
@@ -44,6 +45,7 @@ export function SvgViewport({
   children: React.ReactNode;
   onLocation?(x: number, y: number, unitsPerPixel: number): void;
   renderLocationPreview?(position?: readonly [number, number, number]): React.ReactNode;
+  renderUnderlay?(project: (x: number, y: number) => readonly [number, number], scale: number): React.ReactNode;
   renderDrawingOverlay?(unitsPerPixel: number, visible: SvgViewBox): React.ReactNode;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -244,6 +246,7 @@ export function SvgViewport({
         <rect data-drawing-grid="" width="100%" height="100%" fill={`url(#${gridId})`}
           pointerEvents="none" />
       </>}
+      {scale > 0 && renderUnderlay?.((x, y) => [x * scale + zeroX, y * scale + zeroY], scale)}
       {/* The root maps display pixels. The drawing group owns the camera transform. */}
       <g ref={scene} data-svg-drawing="" visibility={scale > 0 ? undefined : 'hidden'}
         transform={`matrix(${scale} 0 0 ${scale} ${zeroX} ${zeroY})`}>

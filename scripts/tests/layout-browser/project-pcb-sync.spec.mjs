@@ -112,7 +112,34 @@ test('requires a project for PCB editing and synchronizes its linked project fil
         bounds.top > visible.top && bounds.bottom < visible.bottom &&
         Math.abs(bounds.width / bounds.height - 100 / 80) < 0.02;
     })).toBe(true);
-    await canvas.screenshot({ path: testInfo.outputPath('complete-board-grid.png') });
+    const paintedOutline = await canvas.screenshot({ path: testInfo.outputPath('complete-board-grid.png') });
+    const edgeCoverage = await canvas.evaluate(async (svg, png) => {
+      const outline = svg.querySelector('[data-board-profile]').getBoundingClientRect();
+      const viewport = svg.getBoundingClientRect();
+      const bytes = Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const raster = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = raster.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const x = (position) => Math.round((position - viewport.left) * bitmap.width / viewport.width);
+      const y = (position) => Math.round((position - viewport.top) * bitmap.height / viewport.height);
+      const bounds = { left: x(outline.left), right: x(outline.right), top: y(outline.top), bottom: y(outline.bottom) };
+      const middleX = Math.round((bounds.left + bounds.right) / 2);
+      const middleY = Math.round((bounds.top + bounds.bottom) / 2);
+      const edge = (centerX, centerY, horizontal) => Array.from({ length: 9 }, (_, i) => i - 4)
+        .filter((along) => [-2, -1, 0, 1, 2].some((across) => {
+          const [red, green, blue] = context.getImageData(
+            centerX + (horizontal ? along : across),
+            centerY + (horizontal ? across : along), 1, 1,
+          ).data;
+          return red + green + blue < 380;
+        })).length;
+      return [
+        edge(middleX, bounds.top, true), edge(middleX, bounds.bottom, true),
+        edge(bounds.left, middleY, false), edge(bounds.right, middleY, false),
+      ];
+    }, paintedOutline.toString('base64'));
+    expect(edgeCoverage).toEqual([9, 9, 9, 9]);
 
     await command('Settings...');
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });

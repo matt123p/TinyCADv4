@@ -1136,6 +1136,20 @@ export default function BoardCanvas({
           }
           onLocation(x, y);
         }}
+        renderUnderlay={(project, scale) => (
+          // Rasterize the outline in display pixels so large board coordinates cannot clip its edges.
+          <path data-board-profile=""
+            d={[geometry.profile.outer, ...geometry.profile.holes].map((contour) =>
+              'M' + contour.map(({ x, y }) => project(x, -y).join(',')).join(' L') + ' Z',
+            ).join(' ')}
+            fill="#e9edf0"
+            fillOpacity={gridSpacing ? 0.48 : undefined}
+            fillRule="evenodd"
+            stroke={hiddenLayers.has('Edge.Cuts') ? 'none' : '#445464'}
+            strokeWidth={Math.max(1, margin * 0.065 * scale)}
+            pointerEvents="none"
+          />
+        )}
         renderDrawingOverlay={textEditor || copperDrawing || selectionEnabled && (areaEditing || holeEditing || referenceHandles.length) ? (units, visible) => {
           if (textEditor) return <BoardInlineTextEditor {...textEditor} units={units} visible={visible} />;
           if (copperDrawing) return drawPoint && shapeDrag.current && drawingPreview(shapeDrag.current.start, drawPoint);
@@ -1205,16 +1219,6 @@ export default function BoardCanvas({
           </g>;
         } : offsets && ((pointer) => previewAt(pointer && [pointer[0], pointer[1]]))}
       >
-        <path data-board-profile=""
-          transform={svgLengthTransform} d={[geometry.profile.outer, ...geometry.profile.holes]
-            .map(ring)
-            .join(' ')}
-          fill="#e9edf0"
-          fillOpacity={gridSpacing ? 0.48 : undefined}
-          fillRule="evenodd"
-          stroke={hiddenLayers.has('Edge.Cuts') ? 'none' : '#445464'}
-          strokeWidth={svgLength(margin * 0.065)}
-        />
         {!hiddenLayers.has('Edge.Cuts') && geometry.profile.holes.map((outline, index) => {
           const id = String(index);
           const shape = board.profile?.cutoutShapes?.[index] ?? { kind: 'polygon' as const, vertices: outline };
