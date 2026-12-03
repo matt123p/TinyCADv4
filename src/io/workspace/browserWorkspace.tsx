@@ -29,11 +29,11 @@ import type {
   ProjectStorageRequest,
 } from '../projectStorage';
 import { projectRequest } from '../projects';
-import { connectedStorage, providerOf, restoreStorage, type BrowserStorageProvider } from '../cloud/storageProvider';
-import { lastCloudProvider, rememberCloudProvider } from '../cloud/cloudPreferences';
-import { CloudConsent, providerName, useCloudSignIn } from '../cloud/cloudSession';
-import { connectedDrive, restoreGoogleDrive } from '../google/driveConnection';
-import { CloudProviderPicker } from '../../components/cloud/CloudProviderPicker';
+import { connectedStorage, providerOf, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { lastCloudProvider } from '../cloud/cloudPreferences';
+import { providerName } from '../cloud/cloudSession';
+import { connectedDrive } from '../google/driveConnection';
+import { CloudPickerHeader, CloudProviderPicker, useCloudPickerConnection } from '../../components/cloud/CloudProviderPicker';
 import { LocalFileDropTarget } from '../filesystem/localFileDrop';
 
 type PickerOptions = {
@@ -92,6 +92,7 @@ const usePickerStyles = makeStyles({
     flex: '1 1 0',
     minHeight: 0,
     overflowY: 'auto',
+    '&[aria-disabled="true"]': { backgroundColor: tokens.colorNeutralBackgroundDisabled },
   },
   list: { paddingBlock: '4px' },
   row: {
@@ -127,18 +128,19 @@ function WorkspacePicker({
   options,
   initial,
   sources,
+  loadingSource = false,
   finish,
 }: {
   options: PickerOptions;
-  initial: ProjectLocation;
+  initial?: ProjectLocation;
   sources?: React.ReactNode;
+  loadingSource?: boolean;
   finish(value?: Choice): void;
 }) {
   const { t } = useTranslation();
   const styles = usePickerStyles();
-  const start = options.start ?? initial.id;
-  const boundary = options.boundary ?? initial.id;
-  const [folder, setFolder] = useState(start);
+  const boundary = options.boundary ?? initial?.id;
+  const [folder, setFolder] = useState(initial ? options.start ?? initial.id : '/');
   const [name, setName] = useState(options.name ?? '');
   const [selected, setSelected] = useState<ProjectItem>();
   const [items, setItems] = useState<ProjectItem[]>([]);
@@ -146,9 +148,11 @@ function WorkspacePicker({
   const [newFolder, setNewFolder] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(Boolean(initial));
+  const disabled = !initial;
 
   useEffect(() => {
+    if (disabled) return;
     let current = true;
     setBusy(true);
     setError('');
@@ -176,10 +180,10 @@ function WorkspacePicker({
     return () => {
       current = false;
     };
-  }, [folder, options.provider, revision]);
+  }, [disabled, folder, options.provider, revision]);
 
   async function submit() {
-    if (busy || creating) return;
+    if (!initial || busy || creating) return;
     if (options.mode === 'open') {
       if (selected && !selected.folder)
         finish({ ...selected, folder, existing: selected });
@@ -246,12 +250,13 @@ function WorkspacePicker({
   }
 
   const location = (id: string) => {
+    if (!initial) return providerName(options.provider ?? 'google');
     if (id !== initial.id) return id.split('/').pop() || id;
     if (id !== '/') return initial.name;
     return process.env.TARGET_SYSTEM === 'web' ? t('browserStorage.myDrive') : t('browserStorage.workspace');
   };
   const path = [folder];
-  while (path[0] !== boundary && path[0] !== initial.id) {
+  while (path[0] !== boundary && path[0] !== initial?.id) {
     const parent = workspaceParent(path[0]);
     if (parent === path[0]) break;
     path.unshift(parent);
@@ -274,10 +279,11 @@ function WorkspacePicker({
             icon={<ArrowUpRegular />}
             aria-label={t('browserStorage.upFolder')}
             title={t('browserStorage.upFolder')}
-            disabled={folder === boundary}
+            disabled={disabled || folder === boundary}
             onClick={() => navigate(workspaceParent(folder))}
           />
-          <nav className={styles.path} aria-label={t('browserStorage.currentFolder')}>
+          <nav className={styles.path} aria-label={t('browserStorage.currentFolder')}
+            aria-disabled={disabled || undefined}>
             {path.map((id, index) => (
               <React.Fragment key={id}>
                 {index > 0 && <ChevronRightRegular aria-hidden="true" />}
@@ -311,8 +317,9 @@ function WorkspacePicker({
             </Button>
           </form>
         )}
-        <div className={styles.panel} aria-busy={busy}>
-          {busy ? (
+        <div className={styles.panel} role="group" aria-label={t('browserStorage.filesAndFolders')}
+          aria-disabled={disabled || undefined} aria-busy={busy || loadingSource}>
+          {busy || loadingSource ? (
             <Spinner className={styles.message} size="small" label={t('browserStorage.loadingFiles')} />
           ) : visible.length ? (
             <ul className={`project-files ${styles.list}`} aria-label={t('browserStorage.filesAndFolders')}>
@@ -347,7 +354,7 @@ function WorkspacePicker({
                 );
               })}
             </ul>
-          ) : !error && (
+          ) : initial && !error && (
             <p className={styles.message}>{t('browserStorage.emptyFileList')}</p>
           )}
         </div>
@@ -364,7 +371,7 @@ function WorkspacePicker({
       <DialogActions className={styles.footer}>
         <Button onClick={() => finish()}>{t('common.cancel')}</Button>
         <Button appearance="primary"
-          disabled={busy || creating || (options.mode === 'open' && !selected)}
+          disabled={disabled || busy || creating || (options.mode === 'open' && !selected)}
           onClick={submit}>
           {options.mode === 'save' ? t('toolbar.save')
             : options.mode === 'folder' ? t('browserStorage.chooseFolder')
@@ -404,15 +411,11 @@ export async function pickWorkspace(options: PickerOptions) {
 type WebFileChoice = Choice | { localFile: File };
 type WebFileSource = BrowserStorageProvider | 'local';
 
-async function restoreFileSource(provider: BrowserStorageProvider) {
-  const connection = await (provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider));
-  if (connection) return projectRequest({ operation: 'root' }, provider);
-}
-
-function WebCloudFileSource({ provider, project, title, onProviderChange, selectLocal, finish }: {
+function WebCloudFileSource({ provider, project, title, connection, onProviderChange, selectLocal, finish }: {
   provider: BrowserStorageProvider;
   project?: string;
   title: string;
+  connection: ReturnType<typeof useCloudPickerConnection>;
   onProviderChange(provider: BrowserStorageProvider): void;
   selectLocal?(): void;
   finish(value?: WebFileChoice): void;
@@ -420,64 +423,40 @@ function WebCloudFileSource({ provider, project, title, onProviderChange, select
   const { t } = useTranslation();
   const styles = usePickerStyles();
   const [root, setRoot] = useState<ProjectLocation>();
-  const [restoring, setRestoring] = useState(true);
-  const [restoreError, setRestoreError] = useState('');
-  const { begin, pending, error } = useCloudSignIn(provider, async () => {
-    const location = await restoreFileSource(provider);
-    if (!location) throw new Error();
-    rememberCloudProvider(provider);
-    setRoot(location);
-  });
+  const [rootError, setRootError] = useState('');
 
   useEffect(() => {
+    if (!connection.connected) return;
     let current = true;
-    void restoreFileSource(provider).then((location) => {
+    void projectRequest({ operation: 'root' }, provider).then((location) => {
       if (current) setRoot(location);
     }).catch(() => {
-      if (current) setRestoreError(t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
-    }).finally(() => {
-      if (current) setRestoring(false);
+      if (current) setRootError(t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
     });
     return () => { current = false; };
-  }, [provider]);
+  }, [connection.connected, provider, t]);
 
-  const sources = <CloudProviderPicker provider={provider} onChange={onProviderChange} selectLocal={selectLocal} disabled={pending} />;
-  if (root) {
-    return (
-      <WorkspacePicker
-        options={{
-          title,
-          mode: 'open',
-          provider,
-          start: provider === (providerOf(project) ?? 'google') ? project : undefined,
-          accept: (name) => isDrawingFile(name) || /\.tclib$/i.test(name),
-        }}
-        initial={root}
-        sources={sources}
-        finish={finish}
-      />
-    );
-  }
   return (
-    <>
-      <DialogContent className={styles.content}>
-        {sources}
-        {restoring ? <Spinner size="small" label={t('browserStorage.loadingFiles')} /> : (
-          <div>
-            {(error || restoreError) && <p role="alert" className={styles.error}>{error || restoreError}</p>}
-            {pending && <p role="status">{t('cloudStorage.waitForSignIn')}</p>}
-            <CloudConsent provider={provider} />
-          </div>
-        )}
-      </DialogContent>
-      <DialogActions className={styles.footer}>
-        <Button onClick={() => finish()}>{t('common.cancel')}</Button>
-        <Button appearance="primary" disabled={restoring || pending} onClick={() => {
-          setRestoreError('');
-          begin();
-        }}>{t('cloudStorage.signIn')}</Button>
-      </DialogActions>
-    </>
+    <WorkspacePicker
+      key={root?.id}
+      options={{
+        title,
+        mode: 'open',
+        provider,
+        start: provider === (providerOf(project) ?? 'google') ? project : undefined,
+        accept: (name) => isDrawingFile(name) || /\.tclib$/i.test(name),
+      }}
+      initial={root}
+      loadingSource={connection.restoring || (connection.connected && !root && !rootError)}
+      sources={
+        <>
+          <CloudPickerHeader provider={provider} connection={connection} onChange={onProviderChange}
+            selectLocal={selectLocal} />
+          {rootError && <p role="alert" className={styles.error}>{rootError}</p>}
+        </>
+      }
+      finish={finish}
+    />
   );
 }
 
@@ -494,11 +473,17 @@ function WebFilePicker({ project, allowLocal, finish }: {
     if (connectedStorage('dropbox')) return 'dropbox';
     return lastCloudProvider() ?? providerOf(project) ?? (allowLocal ? 'local' : 'google');
   });
+  const local = source === 'local';
+  const connection = useCloudPickerConnection(local ? 'google' : source, !local);
   const title = t(allowLocal ? 'browserStorage.openFile' : 'browserStorage.openCloudFile');
   const selectLocal = allowLocal ? () => setSource('local') : undefined;
+
+  // The sign-in dialog uses a separate React root. Only one modal can manage focus at a time.
+  if (connection.connecting) return null;
+
   return (
-    <PickerDialog title={title} finish={finish} localDrop={source === 'local'}>
-      {source === 'local' ? (
+    <PickerDialog title={title} finish={finish} localDrop={local}>
+      {local ? (
         <>
           <DialogContent className={styles.content}>
             <CloudProviderPicker onChange={setSource} selectLocal={selectLocal} />
@@ -510,7 +495,7 @@ function WebFilePicker({ project, allowLocal, finish }: {
         </>
       ) : (
         <WebCloudFileSource key={source} provider={source} project={project} title={title}
-          onProviderChange={setSource} selectLocal={selectLocal} finish={finish} />
+          connection={connection} onProviderChange={setSource} selectLocal={selectLocal} finish={finish} />
       )}
     </PickerDialog>
   );

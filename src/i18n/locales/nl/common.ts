@@ -1573,6 +1573,7 @@ const common = {
     dropFolderFiles: "Open de map in je bestandsbeheerder en sleep de bestanden hierheen.",
     projectFiles: "Projectbestanden",
     dropProjectFiles: "Sleep bestanden hierheen om ze aan het project toe te voegen.",
+    createProjectFileHere: "of klik hier om een nieuw bestand te maken",
     chooseSchematicInProject: "Kies een schema in het geopende project.",
   },
   projectHierarchy: {

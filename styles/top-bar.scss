@@ -22,7 +22,127 @@
   flex-wrap: wrap;
   justify-content: space-between;
   padding: 0.1rem;
+  position: relative;
   flex-direction: row;
+}
+
+.top-bar[data-cloud-working] {
+  isolation: isolate;
+
+  ul {
+    background-color: transparent;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: #172641;
+    background-image:
+      radial-gradient(ellipse at center, #2a557b 0%, transparent 66%),
+      radial-gradient(ellipse at center, #523a70 0%, transparent 68%);
+    background-repeat: no-repeat;
+    background-size: 115% 450%, 115% 450%;
+    background-position: right 12vw top 42%, left 15vw bottom 44%;
+    animation: topbar-cloud-fade-in 220ms ease-out both;
+  }
+}
+
+@keyframes topbar-cloud-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.topbar-cloud-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 13px;
+  overflow: hidden;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px #78dbff80);
+}
+
+.topbar-cloud-resistor {
+  position: absolute;
+  inset: 1px 0 auto;
+  height: 9px;
+  color: #91f1ff;
+  animation: topbar-cloud-race 2.6s infinite both;
+
+  &:nth-child(even) {
+    color: #d4c2ff;
+  }
+
+  @for $index from 2 through 5 {
+    &:nth-child(#{$index}) {
+      animation-delay: ($index - 1) * 135ms;
+    }
+  }
+
+  // A zigzag resistor with leads at each end.
+  &::before {
+    content: '';
+    display: block;
+    width: 24px;
+    height: 100%;
+    background: currentColor;
+    clip-path: polygon(
+      0 40%, 18% 40%, 29% 0, 41% 72%, 53% 0, 65% 72%,
+      77% 0, 86% 40%, 100% 40%, 100% 60%, 83% 60%, 77% 29%,
+      65% 100%, 53% 29%, 41% 100%, 29% 29%, 21% 60%, 0 60%
+    );
+  }
+}
+
+@keyframes topbar-cloud-race {
+  0% {
+    transform: translateX(-24px);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(.55, 0, .72, .42);
+  }
+
+  12%, 88% { opacity: 1; }
+
+  40% {
+    transform: translateX(calc(50% - 24px));
+    animation-timing-function: cubic-bezier(.2, .6, .4, 1);
+  }
+
+  60% {
+    transform: translateX(calc(50% + 24px));
+    animation-timing-function: cubic-bezier(.45, 0, .7, .65);
+  }
+
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-bar[data-cloud-working]::before,
+  .topbar-cloud-resistor {
+    animation: none;
+  }
+
+  .topbar-cloud-resistor {
+    transform: translateX(calc(50% - 12px));
+
+    &:not(:first-child) {
+      display: none;
+    }
+  }
+}
+
+.topbar-cloud-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .top-bar-left {
@@ -111,7 +231,6 @@
   min-width: 0;
   max-width: min(360px, 40vw);
   padding-inline: 8px;
-  gap: 8px;
 
   > .fui-Button {
     color: white;

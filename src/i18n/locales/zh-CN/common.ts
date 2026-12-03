@@ -1573,6 +1573,7 @@ const common = {
     dropFolderFiles: "在文件管理器中打开文件夹，然后将其中的文件拖到此处。",
     projectFiles: "项目文件",
     dropProjectFiles: "将文件拖到此处以添加到项目。",
+    createProjectFileHere: "或点击此处创建新文件",
     chooseSchematicInProject: "请选择当前打开项目中的原理图。",
   },
   projectHierarchy: {

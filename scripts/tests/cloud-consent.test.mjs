@@ -13,6 +13,7 @@ controls.Button = button;
 controls.MenuItem = button;
 controls.makeStyles = () => () => ({});
 controls.tokens = {};
+controls.shorthands = { borderColor: () => ({}) };
 
 test('connection dialogs explain limited access, transient file handling, and encrypted authorization', () => {
   const previous = process.env.TARGET_SYSTEM;
@@ -60,14 +61,24 @@ test('New project is disabled while disconnected on web and enabled for filesyst
   try {
     for (const target of ['web','electron','workspace']) {
       process.env.TARGET_SYSTEM = target;
-      const { ProjectPicker } = loadComponent('src/io/workspace/projectPicker.tsx', {
+      const ui = {
         '@fluentui/react-components': controls,
         'react-i18next': { useTranslation: () => ({ t }) },
-        '../cloud/cloudSession': { providerName: () => 'Google Drive', remoteProviders: ['google','onedrive','dropbox'] },
+      };
+      const cloud = { providerName: () => 'Google Drive', remoteProviders: ['google'] };
+      const providerPicker = loadComponent('src/components/cloud/CloudProviderPicker.tsx', {
+        ...ui,
+        '../../io/cloud/cloudSession': cloud,
+      });
+      const { ProjectPicker } = loadComponent('src/io/workspace/projectPicker.tsx', {
+        ...ui,
+        '../cloud/cloudSession': cloud,
         '../cloud/cloudPreferences': { lastCloudProvider: () => 'google' },
+        '../../components/cloud/CloudProviderPicker': providerPicker,
       });
       const html = renderToStaticMarkup(React.createElement(ProjectPicker, { finish() {} }));
       assert.ok(html.includes('New project'));
+      assert.equal(html.includes('Connect to Google Drive'), target === 'web');
       // Loading also disables native buttons until the initial filesystem listing completes;
       // only the web build additionally marks its disconnected project panel unavailable.
       assert.equal(html.includes('aria-disabled="true"'), target === 'web');

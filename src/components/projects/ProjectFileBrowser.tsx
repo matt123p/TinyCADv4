@@ -14,6 +14,7 @@ import {
   DialogSurface,
   DialogTitle,
   Input,
+  Link,
   Menu,
   MenuDivider,
   MenuItem,
@@ -339,9 +340,11 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
     });
   }
 
-  useImperativeHandle(ref, () => ({
-    createSchematic: () => create(destination(selected), false, '.dsn'),
-  }));
+  function createSchematic(folder = destination(selected)) {
+    create(folder, false, '.dsn');
+  }
+
+  useImperativeHandle(ref, () => ({ createSchematic }));
 
   async function relocate(entry: Entry, folder: string, name: string) {
     beforeChange(entry.item.id, 'relocate', name);
@@ -878,7 +881,13 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
           <MenuTrigger disableButtonEnhancement>
             <div className="project-tree-background">
               {folders[root.id]?.length === 0 && (
-                <p className="project-tree-drop-hint">{t('browserStorage.dropProjectFiles')}</p>
+                <p className="project-tree-drop-hint">
+                  {t('browserStorage.dropProjectFiles')}
+                  <br />
+                  <Link as="button" type="button" disabled={busy} onClick={() => createSchematic(root.id)}>
+                    {t('browserStorage.createProjectFileHere')}
+                  </Link>
+                </p>
               )}
             </div>
           </MenuTrigger>

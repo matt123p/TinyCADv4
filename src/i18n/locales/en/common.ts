@@ -1573,6 +1573,7 @@ const common = {
     dropFolderFiles: "Open the folder in your file manager and drop its files here.",
     projectFiles: "Project Files",
     dropProjectFiles: "Drop files here to add them to the project.",
+    createProjectFileHere: "or click here to create a new file",
     chooseSchematicInProject: "Choose a schematic inside the open project.",
   },
   projectHierarchy: {

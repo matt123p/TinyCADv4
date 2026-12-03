@@ -277,11 +277,13 @@ test('local files use drag and drop and download saving when direct file access 
   await openLocalFile(page);
   const open = page.getByRole('dialog', { name: 'Open File', exact: true });
   const sources = open.getByRole('group', { name: 'Storage provider' });
+  const surface = await open.elementHandle();
   await expect(sources.getByRole('button')).toHaveText(['Local File', 'Google Drive', 'Microsoft OneDrive', 'Dropbox']);
   await sources.getByRole('button', { name: 'Google Drive', exact: true }).click();
-  await expect(open.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(open.getByRole('button', { name: 'Connect to Google Drive', exact: true })).toBeEnabled();
   await sources.getByRole('button', { name: 'Local File', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
+  expect(await open.evaluate((node, original) => node === original, surface)).toBe(true);
   await expect(open.getByText('For a better experience, use Chrome, Edge, or a Chromium-based browser.')).toBeVisible();
   const target = open.getByRole('group', { name: 'Drop a TinyCAD file' });
   const drop = (name, content) => target.evaluate((element, { name, content }) => {
@@ -354,6 +356,7 @@ test('the local file drop dialog uses the selected language', async ({ page }) =
   await expect(signIn.getByRole('button', { name: 'Se connecter', exact: true })).toBeVisible();
   await signIn.getByRole('button', { name: 'Annuler' }).click();
   await expect(signIn).toHaveCount(0);
+  await expect(source.getByRole('button', { name: 'Se connecter à Google Drive', exact: true })).toBeEnabled();
 });
 
 function cloudTestHeaders(page) {
@@ -423,12 +426,17 @@ test('OneDrive opens a project from the signed-out picker and restores recents a
   await expect(explorer).toContainText('Remote project');
   await page.locator('.project-sidebar-toggle').click();
   await expect(explorer).toBeHidden();
-  await page.getByRole('button', { name: 'New Design', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'New Design', exact: true })).toBeVisible();
+  await page.locator('.project-sidebar-toggle').click();
+  await expect(explorer.getByText('Drop files here to add them to the project.')).toBeVisible();
+  const create = explorer.getByRole('button', { name: 'or click here to create a new file', exact: true });
+  await create.press('Enter');
   const filename = explorer.getByRole('textbox', { name: 'Rename New File.dsn', exact: true });
   await expect(filename).toBeFocused();
   await filename.fill('Main.dsn');
   await filename.press('Enter');
   await expect(explorer.getByText('Main.dsn', { exact: true })).toBeVisible();
+  await expect(create).toHaveCount(0);
   await expect(explorer.getByText(file.name, { exact: true })).toHaveCount(0);
   uploaded = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -510,6 +518,8 @@ test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => 
   const xml = await page.evaluate(async () => (await (await window.showOpenFilePicker())[0].getFile()).text());
   let revision = 'r1';
   let saved;
+  let finishUpload;
+  const uploadAllowed = new Promise(resolve => { finishUpload = resolve; });
   const entry = () => ({ '.tag': 'file', id: 'id:abc', name: 'Dropbox drawing.dsn', path_display: '/Dropbox drawing.dsn', rev: revision, size: xml.length });
   await page.route('**/api/cloud-storage/dropbox/**', async (route) => {
     const request = route.request();
@@ -522,6 +532,7 @@ test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => 
       const args = JSON.parse(request.headers()['dropbox-api-arg']);
       expect(args.mode.update).toBe('r1');
       expect(args.path).toBe('/Dropbox drawing.dsn');
+      await uploadAllowed;
       saved = request.postDataBuffer();
       revision = 'r2';
       return route.fulfill({ status: 200, headers, json: entry() });
@@ -542,8 +553,28 @@ test('Dropbox opens and saves a drawing through the proxy', async ({ page }) => 
   await expect(page.getByText('Dropbox drawing.dsn', { exact: true })).toBeVisible();
   await openDialog(page);
   await runLayout(page);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const topbar = page.locator('.top-bar');
+  const activity = topbar.getByRole('status');
+  const resistors = topbar.locator('.topbar-cloud-resistor');
+  const resistorAnimation = () => resistors.first().evaluate(node => getComputedStyle(node).animationName);
+  try {
+    await expect(activity).toBeEmpty();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(activity).toHaveText('Working with cloud storage…');
+    await expect(resistors).toHaveCount(5);
+    await expect.poll(resistorAnimation).toBe('topbar-cloud-race');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(resistorAnimation).toBe('none');
+    await expect(resistors.first()).toBeVisible();
+    await expect(resistors.nth(1)).toBeHidden();
+    await expect.poll(() => topbar.evaluate(node => getComputedStyle(node, '::before').backgroundImage))
+      .toContain('radial-gradient');
+  } finally {
+    finishUpload();
+  }
   await expect.poll(() => saved?.toString()).toContain('<TinyCADSheets>');
+  await expect(activity).toBeEmpty();
+  await expect(resistors).toHaveCount(0);
 });
 
 test('Google sign-in requests Open with installation and opens Drive without a browser token', async ({ page, context }) => {
@@ -581,18 +612,33 @@ test('Google sign-in requests Open with installation and opens Drive without a b
   const picker = await openCloudFileDialog(page);
   const sources = picker.getByRole('group', { name: 'Storage provider' });
   await expect(sources.getByRole('button')).toHaveText(['Google Drive', 'Microsoft OneDrive', 'Dropbox']);
+  const surface = await picker.elementHandle();
   await sources.getByRole('button', { name: 'Microsoft OneDrive' }).click();
-  await expect(picker.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(picker.getByRole('button', { name: 'Connect to Microsoft OneDrive', exact: true })).toBeEnabled();
+  expect(await picker.evaluate((node, original) => node === original, surface)).toBe(true);
   await sources.getByRole('button', { name: 'Google Drive' }).click();
-  await picker.getByRole('button', { name: 'Sign in', exact: true }).click();
+  expect(await picker.evaluate((node, original) => node === original, surface)).toBe(true);
+  const files = picker.getByRole('group', { name: 'Files and folders' });
+  await expect(files).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Up', exact: true })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Open', exact: true })).toBeDisabled();
+  const connect = picker.getByRole('button', { name: 'Connect to Google Drive', exact: true });
+  await connect.click();
+  const signIn = page.getByRole('dialog', { name: 'Connect to Google Drive', exact: true });
+  await signIn.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(connect).toBeEnabled();
+  await expect(files).toBeDisabled();
+  await connect.click();
+  await signIn.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(files).toBeEnabled();
   await expect(picker.getByRole('navigation', { name: 'Current folder' })).toHaveText('My Drive');
   expect(authorized).toBe(true);
   expect(installRequested).toBe('true');
   await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
   const reopened = await openCloudFileDialog(page);
   await expect(reopened.getByRole('navigation', { name: 'Current folder' })).toHaveText('My Drive');
-  await expect(reopened.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+  await expect(reopened.getByRole('button', { name: 'Connect to Google Drive', exact: true })).toHaveCount(0);
   await reopened.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Google Drive · Test', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Disconnect Google Drive', exact: true })).toBeVisible();

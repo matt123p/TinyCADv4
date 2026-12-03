@@ -1573,6 +1573,7 @@ const common = {
     dropFolderFiles: "ファイルマネージャーでフォルダーを開き、その中のファイルをここにドロップしてください。",
     projectFiles: "プロジェクトファイル",
     dropProjectFiles: "ファイルをここにドロップしてプロジェクトに追加します。",
+    createProjectFileHere: "または、ここをクリックして新しいファイルを作成します",
     chooseSchematicInProject: "開いているプロジェクト内の回路図を選択してください。",
   },
   projectHierarchy: {

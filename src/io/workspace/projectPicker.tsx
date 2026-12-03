@@ -27,11 +27,10 @@ import {
 import type { ProjectLocation, ProjectOpenLocation } from '../projectStorage';
 import { projectFilesChanged } from '../projectStorage';
 import { projectRequest } from '../projects';
-import { connectStorage, restoreStorage, providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
+import { providerPath, type BrowserStorageProvider } from '../cloud/storageProvider';
 import { providerName } from '../cloud/cloudSession';
 import { lastCloudProvider } from '../cloud/cloudPreferences';
-import { connectGoogleDrive, restoreGoogleDrive } from '../google/driveConnection';
-import { CloudProviderPicker } from '../../components/cloud/CloudProviderPicker';
+import { CloudPickerHeader, useCloudPickerConnection } from '../../components/cloud/CloudProviderPicker';
 import { showWorkspaceDialog } from './browserWorkspace';
 
 const useStyles = makeStyles({
@@ -125,13 +124,14 @@ export function ProjectPicker({
   const formId = useId();
   const web = process.env.TARGET_SYSTEM === 'web';
   const [provider, setProvider] = useState<BrowserStorageProvider>(initialProvider ?? (web ? lastCloudProvider() : undefined) ?? 'google');
-  const [connectedProvider, setConnectedProvider] = useState<BrowserStorageProvider>();
-  const connected = !web || connectedProvider === provider;
+  const connection = useCloudPickerConnection(provider, web);
+  const { connected } = connection;
   const [folders, setFolders] = useState<ProjectLocation[]>([]);
   const [selected, setSelected] = useState<string>();
   const [mode, setMode] = useState<'create' | 'delete'>(example ? 'create' : undefined);
   const [name, setName] = useState(example?.name ?? '');
-  const [loading, setLoading] = useState(!example);
+  const [listing, setListing] = useState(!web && !example);
+  const loading = connection.restoring || listing;
   const [busy, setBusy] = useState(false);
   const [revision, refresh] = useState(0);
   const [error, setError] = useState('');
@@ -139,9 +139,9 @@ export function ProjectPicker({
   const project = folders.find(({ id }) => id === selected);
 
   useEffect(() => {
-    if (web && !connected || example) return;
+    if (!connected || example) return;
     let current = true;
-    setLoading(true);
+    setListing(true);
     void projectRequest({ operation: 'list', folder: '/', tree: true }, provider)
       .then((items) => {
         if (current)
@@ -160,34 +160,20 @@ export function ProjectPicker({
         if (current) setError(String(error));
       })
       .finally(() => {
-        if (current) setLoading(false);
+        if (current) setListing(false);
       });
     return () => {
       current = false;
     };
   }, [example, provider, connected, revision]);
 
-  useEffect(() => {
-    if (!web) return;
-    let current = true;
-    setConnectedProvider(undefined);
+  function changeProvider(next: BrowserStorageProvider) {
+    if (next === provider) return;
+    setProvider(next);
     setFolders([]);
     setSelected(undefined);
     setError('');
-    setLoading(true);
-    const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
-    void restore.then(connection => {
-      if (current) setConnectedProvider(connection ? provider : undefined);
-    }).catch(error => { if (current) setError(String(error)); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [provider, web]);
-
-  async function connect() {
-    await run(async () => {
-      const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
-      if (connection) setConnectedProvider(provider);
-    });
+    setListing(false);
   }
 
   async function run(action: () => Promise<void>) {
@@ -270,6 +256,8 @@ export function ProjectPicker({
     });
   }
 
+  if (connection.connecting) return null;
+
   return (
     <Dialog
       open
@@ -282,11 +270,8 @@ export function ProjectPicker({
           <DialogTitle>{t(example || mode === 'create' ? 'browserStorage.newProject' : 'browserStorage.openProject')}</DialogTitle>
           <DialogContent className={styles.content}>
             {web && !example && <p className={styles.intro}>{t('cloudStorage.projectRequiresCloud')}</p>}
-            {web && <CloudProviderPicker provider={provider} onChange={setProvider} disabled={busy} />}
-            {web && !connected && <Button disabled={busy || loading}
-              onClick={() => { void connect(); }}>
-              {t('cloudStorage.connect', { provider: providerName(provider) })}
-            </Button>}
+            {web && <CloudPickerHeader provider={provider} connection={connection}
+              onChange={changeProvider} disabled={busy} />}
             {busy && <Spinner size="tiny" label={t('cloudStorage.working')} />}
             <p className={styles.intro}>
               {example

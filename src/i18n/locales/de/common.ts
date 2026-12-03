@@ -1573,6 +1573,7 @@ const common = {
     dropFolderFiles: "Öffnen Sie den Ordner in Ihrer Dateiverwaltung und ziehen Sie die Dateien hierher.",
     projectFiles: "Projektdateien",
     dropProjectFiles: "Dateien hier ablegen, um sie zum Projekt hinzuzufügen.",
+    createProjectFileHere: "oder klicken Sie hier, um eine neue Datei zu erstellen",
     chooseSchematicInProject: "Wählen Sie einen Schaltplan im geöffneten Projekt aus.",
   },
   projectHierarchy: {
