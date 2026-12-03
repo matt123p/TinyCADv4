@@ -7,12 +7,8 @@
 - Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and add local files by dropping them into the project explorer. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
 - Use **Open Project** to open Google Drive projects in the browser editor, with project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
 - In browsers without direct file access, open a local drawing or library by dropping it into the **Local File** dialog. **Save** downloads the edited file, and the local editor hides **Save As** in this mode.
-- Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
-- Select a wire to edit its connected net's type in the **Wire Properties** panel or open the **Netlist Types** editor to customise wire appearance.
 - Use **Save As** to choose where to save bills of materials, netlists and VHDL files on desktop and Google Drive. Desktop projects store each schematic's export destinations in the `.tcproject` file. For local browser drawings, these exports download directly.
 - View the Git branch graph, create or switch branches, and merge from the branch dialog. Fetch, Pull, Push and Sync are grouped in a menu next to the branch name.
-- The new welcome page shows the TinyCAD version and gives you quick access to new drawings, existing files and recent drawings. Use **Show welcome page on startup** to save your startup preference.
-- Open the first drawing, simulation and AI Assistant guides from the welcome page in your selected language. Ask for help on Discord or report an issue on GitHub from the welcome page or Help menu.
 - Browse linked drawings in the Project mode **Hierarchy** panel. Repeated child instances appear with their references, open drawings contribute unsaved changes, and searchable child designs can be previewed and dragged onto a sheet. The project file caches the bounded scan, which honours `.gitignore`.
 - Store custom library selections in the project file on the first edit. Add libraries from the project explorer or use the library picker, which opens at the project root.
 
@@ -25,20 +21,38 @@
 - Use a consistent toolbar across editors, including the BOM viewer. Edit syntax-highlighted files directly, switch Markdown and CSV views using bottom tabs, and zoom centred images from a bottom control.
 - Source Control warns about unsaved edits before staging or committing. The saved-changes viewer and file and line history actions have been removed.
 - The project file menu calls the trash action **Delete**. The context menu closes before the confirmation opens.
-- Use the same colour picker for application colours, drawing objects, and netlist types.
-- The Small office network, Home solar and battery plan, and Two-person podcast studio examples use editable **Netlist Types** to distinguish cable groups by colour and line width. Their previews and explanations show the new styling.
-- Browse bundled examples on the welcome page under **Electronics**, **Schematics**, **SPICE tutorial**, and **XSPICE and digital tutorial**.
-- The language pickers on the welcome page and toolbar display flags. TinyCAD starts with the first supported language from your operating system or browser preferences, falls back to English, and remembers your selection.
-- The About dialog uses **TinyCAD** as its title.
 - Project hierarchy links use relative paths within the project folder.
+- Use the same colour picker for application colours.
 
 ### Fixed
 
 - Open the project folder's context menu from the blank space below the file tree.
 - Use the next available name for a new schematic, accounting for project files and unsaved tabs.
-- Wrap bold and italic drawing notes within their text boxes when viewing or editing a drawing. Plain notes preserve their line breaks and spacing.
 - Refresh child symbols when opening or revisiting a parent schematic. Missing files and symbol sheets show a placeholder and details in the Hierarchy panel and DRC. The hierarchy tree stops at cycles, and netlist export reports broken links.
 - Keep examples and tutorials available in local Electron runs while build output is regenerated.
+
+## v4.1.3 — 2026-12-01
+
+This release adds a welcome page with localised help, more control over symbol labels, and easier editing of wire styles.
+
+### Added
+
+- Set the font and size of visible symbol attributes in the **Text Size** tab. Set drawing-wide defaults for Ref, Name and custom attributes, and override either setting for individual symbols or a multi-selection. Font changes preserve label positions and values. [#34](https://github.com/matt123p/TinyCADv4/issues/34)
+- Select a wire to edit its connected net's type in the **Wire Properties** panel or open the **Netlist Types** editor to customise wire appearance.
+- The new welcome page shows the TinyCAD version and gives you quick access to new drawings, existing files and recent drawings. Use **Show welcome page on startup** to save your startup preference.
+- Open the first drawing, simulation and AI Assistant guides from the welcome page in your selected language. Ask for help on Discord or report an issue on GitHub from the welcome page or Help menu.
+
+### Changed
+
+- Choose drawing and netlist colours with the updated colour picker, which supports preset swatches, hex and RGB entry, and hue, saturation and brightness controls.
+- The Small office network, Home solar and battery plan, and Two-person podcast studio examples use editable **Netlist Types** to distinguish cable groups by colour and line width. Their previews and explanations show the new styling.
+- Browse bundled examples on the welcome page under **Electronics**, **Schematics**, **SPICE tutorial**, and **XSPICE and digital tutorial**.
+- The language pickers on the welcome page and toolbar display flags. TinyCAD starts with the first supported language from your operating system or browser preferences, falls back to English, and remembers your selection.
+- The About dialog uses **TinyCAD** as its title.
+
+### Fixed
+
+- Wrap bold and italic drawing notes within their text boxes when viewing or editing a drawing. Plain notes preserve their line breaks and spacing.
 
 ## v4.1.2 — 2026-11-24
 
