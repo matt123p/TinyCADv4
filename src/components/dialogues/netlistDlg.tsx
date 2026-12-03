@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { isLocalDesignExport } from '../../io/designExports';
 import {
   Dialog,
   DialogSurface,
@@ -32,6 +33,7 @@ export default function NetlistDialog() {
   const [format, setFormat] = useState<Format>();
   const [busy, setBusy] = useState(false);
   const destination = useDesignExportDestination(format);
+  const local = useSelector(isLocalDesignExport);
   const close = () => dispatch(actionCancelDialog());
 
   async function save(chooseLocation: boolean) {
@@ -85,8 +87,8 @@ export default function NetlistDialog() {
                 void save(true);
               }}
             >
-              {process.env.TARGET_SYSTEM === 'filesystem'
-                ? 'Download'
+              {local
+                ? t('browserStorage.download')
                 : t('toolbar.saveAs')}
             </Button>
             <Button disabled={busy} onClick={close}>

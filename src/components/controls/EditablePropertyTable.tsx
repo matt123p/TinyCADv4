@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { useState, useCallback, useRef, useEffect, useId } from 'react';
 import {
   Button,
@@ -259,7 +260,7 @@ export const EditablePropertyTable: React.FC<EditablePropertyTableProps> = ({
       const cellId = `${tableId}-prop-cell-${focusedCell.row}-${focusedCell.col}`;
       const cell = document.getElementById(cellId);
       if (cell) {
-        const focusable = cell.querySelector('input, button, span[tabindex]') as HTMLElement;
+        const focusable = cell.querySelector("input, button, span[tabindex]") as HTMLElement;
         if (focusable) {
           focusable.focus();
           if ((focusable as HTMLInputElement).select) {
@@ -281,10 +282,10 @@ export const EditablePropertyTable: React.FC<EditablePropertyTableProps> = ({
           <thead className={styles.thead}>
             <tr>
               {showColumn ? (
-                <th className={styles.headerCellCenter} style={{ width: '120px' }}>Show</th>
+                <th className={styles.headerCellCenter} style={{ width: '120px' }}>{uiText("Show")}</th>
               ) : null}
-              <th className={styles.headerCell} style={{ minWidth: '100px' }}>Name</th>
-              <th className={styles.headerCell}>Value</th>
+              <th className={styles.headerCell} style={{ minWidth: '100px' }}>{uiText("Name")}</th>
+              <th className={styles.headerCell}>{uiText("Value")}</th>
               <th className={styles.headerCellCenter} style={{ width: '110px' }}>
                 <Button
                   appearance="subtle"

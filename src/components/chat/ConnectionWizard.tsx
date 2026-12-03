@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import {
   desktopSecret,
   isElectron,
@@ -51,22 +53,21 @@ const keyHelp: Record<
 > = {
   openai: {
     url: 'https://platform.openai.com/api-keys',
-    label: 'OpenAI API keys',
-    text:
-      'Open the OpenAI dashboard, create a secret API key in your project, and paste it below. API keys use separate API billing.' +
+    get label() { return uiText("OpenAI API keys"); },
+    get text() { return uiText('Open the OpenAI dashboard, create a secret API key in your project, and paste it below. API keys use separate API billing.') +
       (chatGPTSignInAvailable
-        ? ' To use your eligible paid ChatGPT subscription allowance instead, select Sign In with ChatGPT.'
-        : ''),
+        ? uiText(' To use your eligible paid ChatGPT subscription allowance instead, select Sign In with ChatGPT.')
+        : ''); },
   },
   anthropic: {
     url: 'https://platform.claude.com/settings/keys',
-    label: 'Claude Console API keys',
-    text: 'Sign in to the Claude Console, open API keys, and create a key for your workspace. Paste it below and make sure API billing is available.',
+    get label() { return uiText("Claude Console API keys"); },
+    get text() { return uiText("Sign in to the Claude Console, open API keys, and create a key for your workspace. Paste it below and make sure API billing is available."); },
   },
   gemini: {
     url: 'https://aistudio.google.com/apikey',
-    label: 'Google AI Studio API keys',
-    text: 'Open Google AI Studio, sign in, choose or import your Google Cloud project, and create an API key. Copy it into TinyCAD. Gemini offers a free API tier for supported models, subject to availability and usage limits; paid models and higher usage require billing.',
+    get label() { return uiText("Google AI Studio API keys"); },
+    get text() { return uiText("Open Google AI Studio, sign in, choose or import your Google Cloud project, and create an API key. Copy it into TinyCAD. Gemini offers a free API tier for supported models, subject to availability and usage limits; paid models and higher usage require billing."); },
   },
 };
 
@@ -95,6 +96,7 @@ export function ConnectionWizard({
   onFinish: (setup: ConnectionSetup) => Promise<void>;
   onClose: () => void;
 }) {
+  useUiTextLanguage();
   const [step, setStep] = useState(1);
   const [provider, setProvider] = useState<ProviderKind | ''>('');
   const [settings, setSettings] = useState(initialSettings);
@@ -168,7 +170,7 @@ export function ConnectionWizard({
         ...(next === initialSettings.provider ? initialSettings : {}),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change provider.');
+      setError(e instanceof Error ? e.message : uiText("Could not change provider."));
     } finally {
       if (active.current) setPending(false);
     }
@@ -188,7 +190,7 @@ export function ConnectionWizard({
       }
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not change sign-in method.',
+        e instanceof Error ? e.message : uiText("Could not change sign-in method."),
       );
     } finally {
       if (active.current) setPending(false);
@@ -250,8 +252,8 @@ export function ConnectionWizard({
       if (!available.length)
         throw new Error(
           settings.provider === 'openai'
-            ? 'No Sol, Luna or Astra models are available for this key.'
-            : 'No models are available for this connection.',
+            ? uiText("No Sol, Luna or Astra models are available for this key.")
+            : uiText("No models are available for this connection."),
         );
       abort.signal.throwIfAborted();
       if (active.current)
@@ -271,17 +273,17 @@ export function ConnectionWizard({
       ) {
         setManualModel(true);
         setError(
-          'This endpoint does not list models. Enter a model ID, then click Next. A short greeting will verify it.',
+          uiText("This endpoint does not list models. Enter a model ID, then click Next. A short greeting will verify it."),
         );
       } else
         setError(
           abort.signal.aborted
-            ? 'Connection test timed out. Try again.'
+            ? uiText("Connection test timed out. Try again.")
             : settings.provider === 'ollama' && e instanceof TypeError
-            ? 'Could not reach local Ollama. Start Ollama, check its API URL and OLLAMA_ORIGINS setting, then try again.'
+            ? uiText("Could not reach local Ollama. Start Ollama, check its API URL and OLLAMA_ORIGINS setting, then try again.")
             : e instanceof Error
             ? e.message
-            : 'Could not connect.',
+            : uiText("Could not connect."),
         );
     } finally {
       clearTimeout(timeout);
@@ -305,7 +307,7 @@ export function ConnectionWizard({
     } catch (e) {
       committed.current = false;
       if (active.current)
-        setError(e instanceof Error ? e.message : 'Could not save connection.');
+        setError(e instanceof Error ? e.message : uiText("Could not save connection."));
     } finally {
       if (active.current) setPending(false);
     }
@@ -325,59 +327,47 @@ export function ConnectionWizard({
       }}
     >
       <div className="chat-wizard-heading">
-        <h2 id="chat-connection-title">AI settings</h2>
+        <h2 id="chat-connection-title">{uiText("AI settings")}</h2>
         <button
           type="button"
-          aria-label="Close AI settings"
+          aria-label={uiText("Close AI settings")}
           disabled={pending}
           onClick={onClose}
         >
           ×
         </button>
       </div>
-      <ol className="chat-wizard-steps" aria-label="Connection setup steps">
-        {[
-          'Provider',
-          chatGPTSignInAvailable ? 'Account or API key' : 'API key',
-          'Pick Model',
+      <ol className="chat-wizard-steps" aria-label={uiText("Connection setup steps")}>{[
+          uiText("Provider"),
+          chatGPTSignInAvailable ? uiText("Account or API key") : uiText("API key"),
+          uiText("Pick Model"),
         ].map((label, index) => (
           <li
             key={label}
             aria-current={step === index + 1 ? 'step' : undefined}
           >
             <span>{index + 1}</span>
-            {label}
+            {uiText(label)}
           </li>
-        ))}
-      </ol>
-      <h3 className={step === 2 ? 'chat-wizard-provider' : undefined}>
-        {step === 2
-          ? providerLabels[settings.provider]
-          : `Step ${step} — ${step === 1 ? 'Choose provider' : 'Pick Model'}`}
-      </h3>
+        ))}</ol>
+      <h3 className={step === 2 ? 'chat-wizard-provider' : undefined}>{step === 2
+          ? uiText(providerLabels[settings.provider])
+          : uiText("Step {{value0}} — {{value1}}", { value0: (step), value1: (step === 1 ? uiText('Choose provider') : uiText('Pick Model')) })}</h3>
       {step === 1 && (
         <>
           <div className="chat-provider-guidance">
             {chatGPTSignInAvailable && (
-              <p>
-                If you pay for ChatGPT, you can use your eligible subscription
-                allowance with this app.
-              </p>
+              <p>{uiText("If you pay for ChatGPT, you can use your eligible subscription allowance with this app.")}</p>
             )}
-            <p>
-              {chatGPTSignInAvailable
-                ? "If you don't have a subscription, Google Gemini offers a free API option, subject to model availability and usage limits."
-                : 'Google Gemini offers a free API option, subject to model availability and usage limits.'}
-            </p>
-            <p>Otherwise, use an API key from your preferred AI provider.</p>
-            <p>
-              To run a locally hosted LLM on your own computer, choose Ollama.
-            </p>
+            <p>{chatGPTSignInAvailable
+                ? uiText("If you don't have a subscription, Google Gemini offers a free API option, subject to model availability and usage limits.")
+                : uiText("Google Gemini offers a free API option, subject to model availability and usage limits.")}</p>
+            <p>{uiText("Otherwise, use an API key from your preferred AI provider.")}</p>
+            <p>{uiText("To run a locally hosted LLM on your own computer, choose Ollama.")}</p>
           </div>
           <label className="chat-wizard-field">
-            Provider
-            <select
-              aria-label="Provider"
+             {uiText("Provider")} <select
+              aria-label={uiText("Provider")}
               autoFocus
               value={provider}
               disabled={pending}
@@ -385,17 +375,13 @@ export function ConnectionWizard({
                 chooseProvider(event.target.value as ProviderKind)
               }
             >
-              <option value="" disabled>
-                Choose a provider
-              </option>
+              <option value="" disabled>{uiText("Choose a provider")}</option>
               {Object.entries(providerLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
+                <option key={value} value={value}>{uiText(label)}</option>
               ))}
             </select>
           </label>
-          <p className="chat-wizard-hint">Connect one AI provider at a time.</p>
+          <p className="chat-wizard-hint">{uiText("Connect one AI provider at a time.")}</p>
         </>
       )}
       {step === 2 && (
@@ -408,22 +394,18 @@ export function ConnectionWizard({
                   href={keyHelp.gemini.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                >
-                  Get a Gemini API key ↗
-                </a>{' '}
+                >{uiText("Get a Gemini API key ↗")}</a>{' '}
                 <a
                   href="https://ai.google.dev/gemini-api/docs/pricing"
                   target="_blank"
                   rel="noopener noreferrer"
-                >
-                  Free tier and pricing ↗
-                </a>
+                >{uiText("Free tier and pricing ↗")}</a>
               </p>
             </div>
           )}
           {chatGPTSignInAvailable && settings.provider === 'openai' && (
             <fieldset className="chat-auth-method">
-              <legend>Connect using:</legend>
+              <legend>{uiText("Connect using:")}</legend>
               <label>
                 <input
                   type="radio"
@@ -432,8 +414,7 @@ export function ConnectionWizard({
                   disabled={pending}
                   onChange={() => chooseMethod('account')}
                 />
-                Sign In with ChatGPT
-              </label>
+                 {uiText("Sign In with ChatGPT")} </label>
               <label>
                 <input
                   type="radio"
@@ -442,8 +423,7 @@ export function ConnectionWizard({
                   disabled={pending}
                   onChange={() => chooseMethod('api-key')}
                 />
-                Use API Key
-              </label>
+                 {uiText("Use API Key")} </label>
             </fieldset>
           )}
           {accountMethod ? (
@@ -459,59 +439,41 @@ export function ConnectionWizard({
           ) : settings.provider === 'ollama' ? (
             <>
               <div className="chat-key-help">
-                <p>
-                  Ollama runs models on your own computer. No API key or AI
-                  subscription is needed for local models.
-                </p>
+                <p>{uiText("Ollama runs models on your own computer. No API key or AI subscription is needed for local models.")}</p>
                 <ol>
                   <li>
                     <a
                       href="https://ollama.com/download"
                       target="_blank"
                       rel="noopener noreferrer"
-                    >
-                      Install Ollama
-                    </a>{' '}
-                    and start it.
-                  </li>
+                    >{uiText("Install Ollama")}</a>{' '}
+                     {uiText("and start it.")} </li>
                   <li>
-                    Download a local model that supports tools using{' '}
-                    <code>ollama pull MODEL_NAME</code>. For PDFs or images,
-                    choose a model with vision support.
-                  </li>
-                  <li>
-                    Use the local API URL below, then click Next to list your
-                    installed models.
-                  </li>
+                     {uiText("Download a local model that supports tools using")}{' '}
+                    <code>{"ollama pull MODEL_NAME"}</code>{uiText(". For PDFs or images, choose a model with vision support.")} </li>
+                  <li>{uiText("Use the local API URL below, then click Next to list your installed models.")}</li>
                 </ol>
                 <p>
-                  When using TinyCAD in a browser, allow its origin in Ollama
-                  with <code>OLLAMA_ORIGINS</code> and restart Ollama.{' '}
+                   {uiText("When using TinyCAD in a browser, allow its origin in Ollama with")} <code>{"OLLAMA_ORIGINS"}</code>  {uiText("and restart Ollama.")}{' '}
                   {window.location.protocol.startsWith('http') && (
-                    <code>{`OLLAMA_ORIGINS=${window.location.origin}`}</code>
+                    <code>{"OLLAMA_ORIGINS=" + String((window.location.origin))}</code>
                   )}{' '}
                   <a
                     href="https://docs.ollama.com/faq#how-can-i-allow-additional-web-origins-to-access-ollama"
                     target="_blank"
                     rel="noopener noreferrer"
-                  >
-                    Browser access instructions ↗
-                  </a>
+                  >{uiText("Browser access instructions ↗")}</a>
                 </p>
                 <p>
                   <a
                     href="https://docs.ollama.com/api/openai-compatibility"
                     target="_blank"
                     rel="noopener noreferrer"
-                  >
-                    Ollama API setup ↗
-                  </a>
-                  . Use enough model context for TinyCAD's circuit tools.
-                </p>
+                  >{uiText("Ollama API setup ↗")}</a>
+                   {uiText(". Use enough model context for TinyCAD's circuit tools.")} </p>
               </div>
               <label className="chat-wizard-field">
-                Ollama API URL
-                <input
+                 {uiText("Ollama API URL")} <input
                   type="url"
                   value={settings.endpoint}
                   disabled={pending}
@@ -522,8 +484,7 @@ export function ConnectionWizard({
               </label>
               {manualModel && (
                 <label className="chat-wizard-field">
-                  Model ID
-                  <input
+                   {uiText("Model ID")} <input
                     value={modelId}
                     disabled={pending}
                     onChange={(event) => setModelId(event.target.value)}
@@ -535,22 +496,15 @@ export function ConnectionWizard({
             <>
               {settings.provider !== 'gemini' && (
                 <div className="chat-key-help">
-                  <p>
-                    {settings.provider === 'compatible' ? (
+                  <p>{settings.provider === 'compatible' ? (
                       <>
-                        Sign in to your provider's developer dashboard, open API
-                        keys, and create a secret key. Copy the key and
-                        OpenAI-compatible API base URL below. For example,{' '}
+                         {uiText("Sign in to your provider's developer dashboard, open API keys, and create a secret key. Copy the key and OpenAI-compatible API base URL below. For example,")}{' '}
                         <a
                           href="https://platform.openai.com/api-keys"
                           target="_blank"
                           rel="noopener noreferrer"
-                        >
-                          create an OpenAI API key ↗
-                        </a>
-                        . Other providers supply keys through their own
-                        dashboards.
-                      </>
+                        >{uiText("create an OpenAI API key ↗")}</a>
+                         {uiText(". Other providers supply keys through their own dashboards.")} </>
                     ) : (
                       <>
                         {keyHelp[settings.provider].text}{' '}
@@ -559,17 +513,15 @@ export function ConnectionWizard({
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          {keyHelp[settings.provider].label} ↗
+                          {uiText(keyHelp[settings.provider].label)} ↗
                         </a>
                       </>
-                    )}
-                  </p>
+                    )}</p>
                 </div>
               )}
               <label className="chat-wizard-field">
-                API key
-                <input
-                  aria-label="API key"
+                 {uiText("API key")} <input
+                  aria-label={uiText("API key")}
                   type={showKey ? 'text' : 'password'}
                   autoComplete="off"
                   spellCheck={false}
@@ -585,18 +537,13 @@ export function ConnectionWizard({
                   disabled={pending || !key}
                   onChange={(event) => setShowKey(event.target.checked)}
                 />
-                Show API key
-              </label>
+                 {uiText("Show API key")} </label>
               {hasKey && !key && (
-                <small>
-                  The entered API key is kept private. Enter a new key to
-                  replace it.
-                </small>
+                <small>{uiText("The entered API key is kept private. Enter a new key to replace it.")}</small>
               )}
               {settings.provider === 'compatible' && (
                 <label className="chat-wizard-field">
-                  API base URL
-                  <input
+                   {uiText("API base URL")} <input
                     type="url"
                     value={settings.endpoint}
                     disabled={pending}
@@ -608,9 +555,8 @@ export function ConnectionWizard({
               )}
               {manualModel && (
                 <label className="chat-wizard-field">
-                  Model ID
-                  <input
-                    aria-label="Model ID"
+                   {uiText("Model ID")} <input
+                    aria-label={uiText("Model ID")}
                     value={modelId}
                     disabled={pending}
                     onChange={(event) => setModelId(event.target.value)}
@@ -618,14 +564,14 @@ export function ConnectionWizard({
                 </label>
               )}
               <p className="chat-wizard-hint">
-                Your connection is checked when you click Next.{' '}
+                 {uiText("Your connection is checked when you click Next.")}{' '}
                 {isElectron
                   ? secure === undefined
-                    ? 'Checking secure storage…'
+                    ? uiText("Checking secure storage…")
                     : secure
-                    ? 'Your API key will be saved using your operating system’s secure storage.'
-                    : 'Secure storage is unavailable. Your API key will stay in memory and you must enter it again after quitting TinyCAD.'
-                  : 'API keys stay in memory.'}
+                    ? uiText("Your API key will be saved using your operating system’s secure storage.")
+                    : uiText("Secure storage is unavailable. Your API key will stay in memory and you must enter it again after quitting TinyCAD.")
+                  : uiText("API keys stay in memory.")}
               </p>
             </>
           )}
@@ -634,7 +580,7 @@ export function ConnectionWizard({
       {step === 3 && (
         <>
           <p className="chat-connection-success" role="status">
-            Connected to {providerLabels[settings.provider]}.
+             {uiText("Connected to")} {uiText(providerLabels[settings.provider])}.
           </p>
           <ModelPicker
             inline
@@ -648,14 +594,10 @@ export function ConnectionWizard({
         </>
       )}
       {error && (
-        <p role="alert" className="chat-account-error">
-          {error}
-        </p>
+        <p role="alert" className="chat-account-error">{uiText(error)}</p>
       )}
       <div className="chat-wizard-footer">
-        <button type="button" disabled={pending} onClick={onClose}>
-          Cancel
-        </button>
+        <button type="button" disabled={pending} onClick={onClose}>{uiText("Cancel")}</button>
         {step > 1 && (
           <button
             type="button"
@@ -665,18 +607,14 @@ export function ConnectionWizard({
               setShowKey(false);
               setStep(step - 1);
             }}
-          >
-            Back
-          </button>
+          >{uiText("Back")}</button>
         )}
         {step === 1 && (
           <button
             type="button"
             disabled={!provider || pending}
             onClick={() => setStep(2)}
-          >
-            Next
-          </button>
+          >{uiText("Next")}</button>
         )}
         {step === 2 && !accountMethod && (
           <button
@@ -687,18 +625,14 @@ export function ConnectionWizard({
               (manualModel && !modelId.trim())
             }
             onClick={testAndNext}
-          >
-            {pending ? 'Connecting…' : 'Next'}
-          </button>
+          >{pending ? uiText("Connecting…") : uiText("Next")}</button>
         )}
         {step === 3 && (
           <button
             type="button"
             disabled={!settings.model || pending}
             onClick={finish}
-          >
-            Finish
-          </button>
+          >{uiText("Finish")}</button>
         )}
       </div>
     </dialog>

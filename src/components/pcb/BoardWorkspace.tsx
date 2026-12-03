@@ -2445,7 +2445,7 @@ export default function BoardWorkspace({
         {process.env.TARGET_SYSTEM !== 'electron' && (
           <EditorFileMenu>
             <EditorNewMenu submenu />
-            {process.env.TARGET_SYSTEM === 'filesystem' && (
+            {process.env.TARGET_SYSTEM === 'web' && onOpen && (
               <MenuItem icon={<FolderOpenRegular />} onClick={onOpen}>{t('toolbar.open')}</MenuItem>
             )}
             {onProjectFolder && <MenuItem icon={<FolderOpenRegular />} onClick={onProjectFolder}>

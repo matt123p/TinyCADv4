@@ -45,4 +45,4 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
-  await packageExamples();
+  await packageExamples(undefined, process.argv[2]);

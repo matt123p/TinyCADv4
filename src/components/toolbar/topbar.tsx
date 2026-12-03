@@ -1,4 +1,6 @@
 import { editorHeaderDocument } from '../../io/boardWorkspaceEvents';
+import { cloudActivityPending, subscribeCloudActivity } from '../../io/cloud/cloudActivity';
+import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
 import { tinycadUrl } from '../../io/apiServer';
 import {
   BookOpenRegular,
@@ -13,6 +15,7 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dispatch } from 'redux';
@@ -24,6 +27,7 @@ import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 interface TopbarProps {
   user: CurrentUser;
   file: CurrentFile;
+  projectRoot?: string;
   saveNeeded: boolean;
   canOpenExamples: boolean;
   hasExampleExplanation: boolean;
@@ -34,6 +38,7 @@ interface TopbarProps {
 export const Topbar: React.FC<TopbarProps> = ({
   user,
   file,
+  projectRoot,
   saveNeeded,
   canOpenExamples,
   hasExampleExplanation,
@@ -54,6 +59,18 @@ export const Topbar: React.FC<TopbarProps> = ({
     window.addEventListener(editorHeaderDocument, update);
     return () => window.removeEventListener(editorHeaderDocument, update);
   }, []);
+  const cloudBusy = useSyncExternalStore(subscribeCloudActivity, cloudActivityPending);
+  const [showCloudActivity, setShowCloudActivity] = useState(false);
+  const cloudActivityVisible = cloudBusy && showCloudActivity;
+
+  useEffect(() => {
+    if (!cloudBusy) {
+      setShowCloudActivity(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowCloudActivity(true), 250);
+    return () => clearTimeout(timer);
+  }, [cloudBusy]);
 
   useEffect(() => {
     setFilename(file.name);
@@ -93,7 +110,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       setFilename(file.name);
       setEdit(false);
     } else {
-      renameFile(filename, file.id, dispatch);
+      dispatch(renameFile(filename) as any);
       setEdit(false);
     }
   };
@@ -105,7 +122,13 @@ export const Topbar: React.FC<TopbarProps> = ({
   };
 
   let login;
-  if (user?.name) {
+  if (process.env.TARGET_SYSTEM === 'web') {
+      login = (
+        <div className="topbar-cloud-account">
+          <CloudAccountBadge location={projectRoot ?? (typeof file.id === 'string' ? file.id : undefined)} />
+        </div>
+      );
+  } else if (user?.name) {
     login = (
       <ul className="menu">
         <li>
@@ -139,7 +162,19 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <div>
-      <div className="top-bar">
+      <div className="top-bar" data-cloud-working={cloudActivityVisible || undefined}>
+        {process.env.TARGET_SYSTEM === 'web' && (
+          <span className="topbar-cloud-status" role="status">
+            {cloudActivityVisible ? t('cloudStorage.working') : ''}
+          </span>
+        )}
+        {cloudActivityVisible && (
+          <span className="topbar-cloud-track" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <span className="topbar-cloud-resistor" key={index} />
+            ))}
+          </span>
+        )}
         <div className="top-bar-left ">
           <ul className="menu">
             <li>
@@ -166,7 +201,8 @@ export const Topbar: React.FC<TopbarProps> = ({
               ) : (
                 <span
                   onClick={() => {
-                    if (process.env.TARGET_SYSTEM === 'google' && !editorDocument) {
+                    if (!editorDocument && !projectRoot && (process.env.TARGET_SYSTEM === 'workspace' ||
+                      process.env.TARGET_SYSTEM === 'web' && typeof file.id === 'string')) {
                       setEdit(true);
                     }
                   }}

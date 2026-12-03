@@ -6,9 +6,9 @@ Run TinyCAD in a browser with a persistent server filesystem, native Linux ngspi
 
 ## Application and workspace storage
 
-Serve the existing browser editor and a same-origin API from a Node.js process. Start from the `build:fs` browser target and add a self-hosted storage adapter to the [existing `UserManager` interface](../src/io/files.tsx). The existing browser file pickers operate on the client device. In the self-hosted target, the file tree, open and save dialogs, and Project Mode should use server-backed paths. Translate the [Project Mode storage contract](../src/io/projectStorage.ts) into HTTP operations and adapt desktop-only interactions to browser upload, download, and print flows.
+Serve the existing browser editor and a same-origin API from a Node.js process. Use the self-hosted storage adapter through the [existing `UserManager` interface](../src/io/files.tsx). The existing browser file pickers operate on the client device. In the self-hosted target, the file tree, open and save dialogs, and Project Mode should use server-backed paths. Translate the [Project Mode storage contract](../src/io/projectStorage.ts) into HTTP operations and adapt desktop-only interactions to browser upload, download, and print flows.
 
-Mount the workspace at `/workspace` and run TinyCAD as an unprivileged user with access to that mount. Store projects, `.dsn` and `.dzn` drawings, `.tcproject` settings, personal `.tclib` libraries, and workspace preferences there. Keep bundled assets in the versioned image. In the browser, users can create or import a project, browse it, open and save its files, and download copies. A project saved from one browser should be available from another browser connected to the same workspace.
+Mount the workspace at `/workspace` and run TinyCAD as an unprivileged user with access to that mount. Store projects, `.dsn` and `.dzn` drawings, `.tcproject` settings, personal `.tclib` libraries, and workspace preferences there. Keep bundled assets in the versioned image. In the browser, users can open a project folder, browse it, open and save its files, and download copies. A project saved from one browser should be available from another browser connected to the same workspace.
 
 Use workspace-relative identifiers and enforce the workspace boundary on the server, including symlinks and paths supplied by Git or uploads. Preserve Project Mode's version checks for concurrent edits and use atomic writes for changes. Use one named volume per workspace and keep a documented backup and restore path. For a shared server, isolate each workspace and require authenticated access to its app. Keep a standalone Compose install bound to localhost by default and document authenticated HTTPS for access from other machines. [Docker Compose volumes](https://docs.docker.com/reference/compose-file/volumes/)
 
@@ -43,3 +43,34 @@ Moving an entire decoded library to the browser still leaves all of its names an
 4. Verify a clean Compose install can pull the public image, create a workspace, and retain data through an upgrade. Verify that two Coder workspaces get separate storage and can only access their own app.
 
 If immediate Electron feature parity is needed for a prototype, the Linux desktop build can run in a virtual display and stream over noVNC. That gives browser access to the existing desktop UI and native engine. The design above gives the browser editor direct workspace file transfers and a query-based catalog. [noVNC project](https://github.com/novnc/noVNC)
+
+## Workspace development
+
+Run these commands from the repository root, each in its own terminal.
+
+```sh
+npm run start:workspace
+```
+
+```sh
+npm run workspace
+```
+
+Open the URL printed by Parcel, usually `http://localhost:1234`. Parcel rebuilds the editor as you edit and forwards storage requests to the development API at `127.0.0.1:8080`. Node restarts that API when its source changes.
+
+Development files and preferences go into the Git-ignored `.workspace/` directory. Set `TINYCAD_WORKSPACE` in the API terminal to use a different folder. To change the API port, set `TINYCAD_WORKSPACE_PORT` in both terminals. To change only the browser port, pass `-- --port 1235` to `npm run start:workspace`.
+
+## Running the workspace in production
+
+Use Node.js 22 or newer and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:web`. If they are missing, run `npm run engine:wasm` first.
+
+```sh
+npm run build:workspace
+TINYCAD_WORKSPACE="$PWD/.workspace" npm run run:workspace
+```
+
+Open `http://127.0.0.1:8080`. Use **File → Open Project** to open, create, or delete a project. Each project is a folder directly inside the workspace. Deleting a project moves the folder and all its files to Trash after you type its name. Drop local files onto the project explorer to copy them into the project. Drop onto a folder row to copy into that folder. Download saved files from the project file tree. The Settings menu controls whether the editor starts with a blank drawing or reopens the most recent project. The server stores files, preferences, and discarded items under the workspace root. Back up that directory, including its hidden files, with the service stopped.
+
+The production server defaults to `/workspace`, binds to `127.0.0.1`, and serves `build/workspace-web`. Set `TINYCAD_WORKSPACE`, `TINYCAD_HOST`, `PORT`, or `TINYCAD_ASSETS` to override those values. A Coder workspace can point `TINYCAD_WORKSPACE` at its persistent volume and expose the port through its authenticated application proxy. Each instance serves one workspace. Keep direct access private because the HTTP server relies on the deployment for authentication.
+
+The Google Drive build uses the same project editor and menus with Drive storage. The file picker lists the folders and files visible to the configured Drive integration. Drive launches through the existing Open with TinyCAD integration continue to work. Native Git commands, native simulation, server catalog search, and container packaging remain later work.

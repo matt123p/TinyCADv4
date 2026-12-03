@@ -216,10 +216,11 @@ export class ElectronUserManager implements UserManager {
     return Promise.resolve();
   }
 
-  public fileOpen(dispatch: Dispatch, file?: CurrentFile) {
+  public fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string) {
     window.electronAPI.loadFile({
       name: file?.name,
       id: file?.id as string,
+      project,
     });
   }
 

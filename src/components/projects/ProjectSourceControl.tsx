@@ -1,3 +1,6 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import { onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
@@ -59,7 +62,7 @@ const changed = (code: string) =>
     D: 'Deleted',
     R: 'Renamed',
     C: 'Copied',
-    T: 'Type changed',
+    T: uiText("Type changed"),
     U: 'Conflicted',
   }[code] ?? code);
 const description = ({ path, original }: GitChange) =>
@@ -75,6 +78,7 @@ export default function ProjectSourceControl({
   saveOpenFiles,
   refreshOpenFiles,
 }: Props) {
+  useUiTextLanguage();
   const { getState } = useStore<docDrawing>();
   const [snapshot, setSnapshot] = useState<GitSnapshot | null>();
   const [busy, setBusy] = useState(false);
@@ -157,7 +161,7 @@ export default function ProjectSourceControl({
   useEffect(() => {
     active.current = true;
     refresh();
-    const unwatch = window.electronAPI.onProjectFoldersChanged(refresh);
+    const unwatch = onProjectFoldersChanged(refresh);
     window.addEventListener(projectFilesChanged, refresh);
     window.addEventListener('focus', refresh);
     return () => {
@@ -215,10 +219,10 @@ export default function ProjectSourceControl({
       const commits = await projectGit(id, { command });
       const title =
         command === 'incoming'
-          ? 'Incoming commits'
+          ? uiText("Incoming commits")
           : command === 'outgoing'
-          ? 'Outgoing commits'
-          : 'Commit history';
+          ? uiText("Outgoing commits")
+          : uiText("Commit history");
       if (active.current) setHistory({ title, commits });
     });
   }
@@ -262,7 +266,7 @@ export default function ProjectSourceControl({
 
   function discard(file: GitChange) {
     if (schematicDirty() || supportingFilesDirty()) {
-      setError('Save or close open files before discarding Git changes.');
+      setError(uiText("Save or close open files before discarding Git changes."));
       return;
     }
     void run(async () => {
@@ -271,7 +275,7 @@ export default function ProjectSourceControl({
         path: file.path,
         staged: false,
       });
-      if (!window.confirm(`Discard the working changes to "${file.path}"?`))
+      if (!window.confirm(uiText("Discard the working changes to \"{{value0}}\"?", { value0: (file.path) })))
         return;
       const next = await projectGit(id, {
         command: 'discard',
@@ -292,8 +296,8 @@ export default function ProjectSourceControl({
       kind === 'working'
         ? 'Changes'
         : kind === 'index'
-        ? 'Staged Changes'
-        : 'Merge Changes';
+        ? uiText("Staged Changes")
+        : uiText("Merge Changes");
     const stageLabel = kind === 'index' ? 'Unstage' : 'Stage';
     const stageIcon = kind === 'index' ? <SubtractRegular /> : <AddRegular />;
     return (
@@ -305,13 +309,13 @@ export default function ProjectSourceControl({
             <Button
               aria-label={
                 kind === 'index'
-                  ? 'Unstage project files'
-                  : 'Stage project files'
+                  ? uiText("Unstage project files")
+                  : uiText("Stage project files")
               }
               title={
                 kind === 'index'
-                  ? 'Unstage project files'
-                  : 'Stage project files'
+                  ? uiText("Unstage project files")
+                  : uiText("Stage project files")
               }
               disabled={busy || !files.some(({ outside }) => !outside)}
               size="small"
@@ -324,8 +328,7 @@ export default function ProjectSourceControl({
             />
           )}
         </summary>
-        <ul aria-label={label}>
-          {files.map((file) => {
+        <ul aria-label={label}>{files.map((file) => {
             const code = kind === 'conflict' ? 'U' : file[kind];
             const lastSlash = file.path.lastIndexOf('/');
             return (
@@ -341,7 +344,7 @@ export default function ProjectSourceControl({
                 </div>
                 <span
                   className="project-git-file-code"
-                  title={file.outside ? 'Outside project' : changed(code)}
+                  title={file.outside ? uiText("Outside project") : changed(code)}
                   data-change={code}
                 >
                   {code === '?' ? 'U' : code}
@@ -353,7 +356,7 @@ export default function ProjectSourceControl({
                       appearance="subtle"
                       disabled={busy}
                       aria-label={stageLabel}
-                      title={`${stageLabel} ${file.path}`}
+                      title={String((stageLabel)) + " " + String((file.path))}
                       icon={stageIcon}
                       onClick={() =>
                         changeStaging(kind !== 'index', file.path)
@@ -364,8 +367,8 @@ export default function ProjectSourceControl({
                         size="small"
                         appearance="subtle"
                         disabled={busy}
-                        aria-label="Discard Changes"
-                        title={`Discard changes to ${file.path}`}
+                        aria-label={uiText("Discard Changes")}
+                        title={uiText("Discard changes to {{value0}}", { value0: (file.path) })}
                         icon={<ArrowUndoRegular />}
                         onClick={() => discard(file)}
                       />
@@ -374,8 +377,7 @@ export default function ProjectSourceControl({
                 )}
               </li>
             );
-          })}
-        </ul>
+          })}</ul>
       </details>
     );
   }
@@ -404,9 +406,9 @@ export default function ProjectSourceControl({
   }
 
   return (
-    <section className="project-source-control" aria-label="Source Control">
+    <section className="project-source-control" aria-label={uiText("Source Control")}>
       <header className="project-source-control-header side-panel-header">
-        <strong>Source Control</strong>
+        <strong>{uiText("Source Control")}</strong>
         {root && (
           <Button
             size="small"
@@ -418,8 +420,8 @@ export default function ProjectSourceControl({
                 apply(await projectGit(id, { command: 'status' })),
               );
             }}
-            aria-label="Refresh source control"
-            title="Refresh source control"
+            aria-label={uiText("Refresh source control")}
+            title={uiText("Refresh source control")}
           />
         )}
         <Menu>
@@ -428,7 +430,7 @@ export default function ProjectSourceControl({
               size="small"
               appearance="subtle"
               icon={<MoreHorizontalRegular />}
-              aria-label="Repository actions"
+              aria-label={uiText("Repository actions")}
               disabled={busy}
             />
           </MenuTrigger>
@@ -437,60 +439,46 @@ export default function ProjectSourceControl({
               <MenuItem
                 disabled={busy || !root || snapshot !== null}
                 onClick={initialize}
-              >
-                Initialize Repository
-              </MenuItem>
+              >{uiText("Initialize Repository")}</MenuItem>
               <MenuItem
                 onClick={() => {
                   setError('');
                   setClone({ source: '', name: '' });
                 }}
-              >
-                Clone Repository…
-              </MenuItem>
+              >{uiText("Clone Repository…")}</MenuItem>
               <MenuItem
                 disabled={!hasCommits || !!snapshot?.scope}
                 onClick={() => {
                   setError('');
                   setMaintenance('stash');
                 }}
-              >
-                Stashes…
-              </MenuItem>
+              >{uiText("Stashes…")}</MenuItem>
               <MenuItem
                 disabled={!hasCommits}
                 onClick={() => {
                   setError('');
                   setMaintenance('worktrees');
                 }}
-              >
-                Worktrees…
-              </MenuItem>
+              >{uiText("Worktrees…")}</MenuItem>
               <MenuItem
                 disabled={!hasCommits || hasUpstream || !hasRemotes}
                 onClick={() => {
                   setError('');
                   setMaintenance('publish');
                 }}
-              >
-                Publish Branch…
-              </MenuItem>
-              <MenuItem disabled={!hasCommits} onClick={() => showHistory()}>
-                Commit History
-              </MenuItem>
+              >{uiText("Publish Branch…")}</MenuItem>
+              <MenuItem disabled={!hasCommits} onClick={() => showHistory()}>{uiText("Commit History")}</MenuItem>
             </MenuList>
           </MenuPopover>
         </Menu>
       </header>
       {!root ? (
-        <Button onClick={openFolder}>Open Project Folder…</Button>
+        <Button onClick={openFolder}>{uiText("Open Project Folder…")}</Button>
       ) : (
         <>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{uiText(error)}</p>}
           {snapshot === null && (
-            <Button disabled={busy} onClick={initialize}>
-              Initialize Repository
-            </Button>
+            <Button disabled={busy} onClick={initialize}>{uiText("Initialize Repository")}</Button>
           )}
           {snapshot && (
             <>
@@ -499,7 +487,7 @@ export default function ProjectSourceControl({
                   className="project-current-branch"
                   appearance="secondary"
                   icon={<BranchForkRegular />}
-                  title="Manage branches"
+                  title={uiText("Manage branches")}
                   disabled={busy}
                   onClick={() => {
                     setError('');
@@ -508,7 +496,7 @@ export default function ProjectSourceControl({
                   }}
                 >
                   <span>
-                    <small>Current branch</small>
+                    <small>{uiText("Current branch")}</small>
                     <strong>{snapshot.branch}</strong>
                   </span>
                 </Button>
@@ -518,22 +506,18 @@ export default function ProjectSourceControl({
                       appearance="subtle"
                       size="small"
                       icon={<ChevronDownRegular />}
-                      aria-label="Synchronize repository"
-                      title="Synchronize repository"
+                      aria-label={uiText("Synchronize repository")}
+                      title={uiText("Synchronize repository")}
                       disabled={busy}
                     />
                   </MenuTrigger>
                   <MenuPopover>
                     <MenuList>
-                      <MenuItem disabled={!hasRemotes} onClick={fetchChanges}>
-                        Fetch
-                      </MenuItem>
+                      <MenuItem disabled={!hasRemotes} onClick={fetchChanges}>{uiText("Fetch")}</MenuItem>
                       <MenuItem
                         disabled={!hasUpstream}
                         onClick={() => setCheckout({ command: 'pull' })}
-                      >
-                        Pull
-                      </MenuItem>
+                      >{uiText("Pull")}</MenuItem>
                       <MenuItem
                         disabled={!hasUpstream}
                         onClick={() => {
@@ -541,15 +525,11 @@ export default function ProjectSourceControl({
                             apply(await projectGit(id, { command: 'push' })),
                           );
                         }}
-                      >
-                        Push
-                      </MenuItem>
+                      >{uiText("Push")}</MenuItem>
                       <MenuItem
                         disabled={!hasUpstream}
                         onClick={() => setCheckout({ command: 'sync' })}
-                      >
-                        Sync Changes
-                      </MenuItem>
+                      >{uiText("Sync Changes")}</MenuItem>
                     </MenuList>
                   </MenuPopover>
                 </Menu>
@@ -562,20 +542,18 @@ export default function ProjectSourceControl({
                     disabled={busy || !snapshot.behind}
                     onClick={() => showHistory('incoming')}
                   >
-                    {snapshot.behind} incoming
-                  </Button>
+                    {snapshot.behind}  {uiText("incoming")} </Button>
                   <Button
                     size="small"
                     disabled={busy || !snapshot.ahead}
                     onClick={() => showHistory('outgoing')}
                   >
-                    {snapshot.ahead} outgoing
-                  </Button>
+                    {snapshot.ahead}  {uiText("outgoing")} </Button>
                 </div>
               )}
               {hasUnsaved && (
                 <div>
-                  <p>Open project files have unsaved edits.</p>
+                  <p>{uiText("Open project files have unsaved edits.")}</p>
                   <Button
                     size="small"
                     disabled={busy}
@@ -585,15 +563,13 @@ export default function ProjectSourceControl({
                         apply(await projectGit(id, { command: 'status' }));
                       });
                     }}
-                  >
-                    Save open project files
-                  </Button>
+                  >{uiText("Save open project files")}</Button>
                 </div>
               )}
               <Textarea
                 className="project-git-commit-message"
-                placeholder="Commit message"
-                aria-label="Commit message"
+                placeholder={uiText("Commit message")}
+                aria-label={uiText("Commit message")}
                 value={message}
                 onChange={(_, data) => setMessage(data.value)}
               />
@@ -614,12 +590,10 @@ export default function ProjectSourceControl({
                     if (next) setConfirmation(next);
                   });
                 }}
-              >
-                Review Commit
-              </Button>
+              >{uiText("Review Commit")}</Button>
               {!!conflicts.length && (
                 <>
-                  <p role="status">Resolve the listed conflicts in Git.</p>
+                  <p role="status">{uiText("Resolve the listed conflicts in Git.")}</p>
                   {changeGroup(conflicts, 'conflict')}
                 </>
               )}
@@ -639,7 +613,7 @@ export default function ProjectSourceControl({
           folder={id}
           snapshot={snapshot}
           busy={busy}
-          error={error}
+          error={uiText(error)}
           close={() => setMaintenance(undefined)}
           run={(operation) => {
             void run(operation);
@@ -656,11 +630,10 @@ export default function ProjectSourceControl({
         >
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>Clone Repository</DialogTitle>
+              <DialogTitle>{uiText("Clone Repository")}</DialogTitle>
               <DialogContent className="git-dialog-fields">
                 <label>
-                  Repository URL or local path
-                  <Input
+                   {uiText("Repository URL or local path")} <Input
                     value={clone.source}
                     onChange={(_, data) =>
                       setClone({ ...clone, source: data.value })
@@ -668,15 +641,14 @@ export default function ProjectSourceControl({
                   />
                 </label>
                 <label>
-                  Destination folder name
-                  <Input
+                   {uiText("Destination folder name")} <Input
                     value={clone.name}
                     onChange={(_, data) =>
                       setClone({ ...clone, name: data.value })
                     }
                   />
                 </label>
-                {error && <p role="alert">{error}</p>}
+                {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
                 <Button
@@ -692,12 +664,8 @@ export default function ProjectSourceControl({
                       if (folder && active.current) setClone(undefined);
                     });
                   }}
-                >
-                  Choose parent folder and clone
-                </Button>
-                <Button disabled={busy} onClick={() => setClone(undefined)}>
-                  Cancel
-                </Button>
+                >{uiText("Choose parent folder and clone")}</Button>
+                <Button disabled={busy} onClick={() => setClone(undefined)}>{uiText("Cancel")}</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
@@ -709,7 +677,7 @@ export default function ProjectSourceControl({
           folder={id}
           snapshot={snapshot}
           busy={busy}
-          error={error}
+          error={uiText(error)}
           notice={branchNotice}
           announce={setBranchNotice}
           close={() => setBranchesOpen(false)}
@@ -737,29 +705,23 @@ export default function ProjectSourceControl({
         >
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>
-                {checkout.command === 'merge-branch'
-                  ? 'Merge branches'
+              <DialogTitle>{checkout.command === 'merge-branch'
+                  ? uiText("Merge branches")
                   : checkout.command === 'switch-branch'
-                  ? 'Switch branch'
+                  ? uiText("Switch branch")
                   : checkout.command === 'pull'
-                  ? 'Pull changes'
-                  : 'Sync Changes'}
-              </DialogTitle>
+                  ? uiText("Pull changes")
+                  : uiText("Sync Changes")}</DialogTitle>
               <DialogContent>
-                <p>
-                  {checkout.command === 'merge-branch'
-                    ? `Merge ${checkout.branch} into ${checkout.into}.`
+                <p>{checkout.command === 'merge-branch'
+                    ? uiText("Merge {{value0}} into {{value1}}.", { value0: (checkout.branch), value1: (checkout.into) })
                     : checkout.command === 'switch-branch'
-                  ? `Switch from ${snapshot.branch} to ${checkout.branch}.`
-                    : 'Update this checkout from ' + snapshot.upstream + '.'}
-                </p>
+                  ? uiText("Switch from {{value0}} to {{value1}}.", { value0: (snapshot.branch), value1: (checkout.branch) })
+                    : uiText("Update this checkout from ") + snapshot.upstream + '.'}</p>
                 {hasUnsaved && (
-                  <p>
-                    Open edits can be saved first or retained in their editors.
-                  </p>
+                  <p>{uiText("Open edits can be saved first or retained in their editors.")}</p>
                 )}
-                {error && <p role="alert">{error}</p>}
+                {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
                 {hasUnsaved && (
@@ -767,28 +729,22 @@ export default function ProjectSourceControl({
                     appearance="primary"
                     disabled={busy}
                     onClick={() => performCheckout(true)}
-                  >
-                    Save and continue
-                  </Button>
+                  >{uiText("Save and continue")}</Button>
                 )}
                 <Button
                   appearance={hasUnsaved ? 'secondary' : 'primary'}
                   disabled={busy}
                   onClick={() => performCheckout(false)}
-                >
-                  {hasUnsaved
-                    ? 'Keep edits and continue'
+                >{hasUnsaved
+                    ? uiText("Keep edits and continue")
                     : checkout.command === 'merge-branch'
-                    ? 'Merge branches'
+                    ? uiText("Merge branches")
                     : checkout.command === 'switch-branch'
-                    ? 'Switch branch'
+                    ? uiText("Switch branch")
                     : checkout.command === 'pull'
-                    ? 'Pull changes'
-                    : 'Sync changes'}
-                </Button>
-                <Button disabled={busy} onClick={() => setCheckout(undefined)}>
-                  Cancel
-                </Button>
+                    ? uiText("Pull changes")
+                    : uiText("Sync changes")}</Button>
+                <Button disabled={busy} onClick={() => setCheckout(undefined)}>{uiText("Cancel")}</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
@@ -803,28 +759,21 @@ export default function ProjectSourceControl({
         >
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>Stage with unsaved edits?</DialogTitle>
+              <DialogTitle>{uiText("Stage with unsaved edits?")}</DialogTitle>
               <DialogContent>
-                <p>
-                  Open project files have unsaved edits. Git will stage the
-                  versions currently saved on disk.
-                </p>
-                {error && <p role="alert">{error}</p>}
+                <p>{uiText("Open project files have unsaved edits. Git will stage the versions currently saved on disk.")}</p>
+                {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
                 <Button
                   appearance="primary"
                   disabled={busy}
                   onClick={() => setPendingStage(undefined)}
-                >
-                  Cancel
-                </Button>
+                >{uiText("Cancel")}</Button>
                 <Button
                   disabled={busy}
                   onClick={() => stage(true, pendingStage.path)}
-                >
-                  Stage Saved Changes
-                </Button>
+                >{uiText("Stage Saved Changes")}</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
@@ -839,28 +788,23 @@ export default function ProjectSourceControl({
         >
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>Commit staged changes</DialogTitle>
+              <DialogTitle>{uiText("Commit staged changes")}</DialogTitle>
               <DialogContent>
                 {hasUnsaved && (
-                  <p role="alert">
-                    Open project files have unsaved edits. This commit will
-                    include only the versions already staged in Git.
-                  </p>
+                  <p role="alert">{uiText("Open project files have unsaved edits. This commit will include only the versions already staged in Git.")}</p>
                 )}
                 <p className="git-message">{message}</p>
-                <ul>
-                  {confirmation.changes
+                <ul>{confirmation.changes
                     .filter(
                       ({ index, conflicted }) => index !== '.' && !conflicted,
                     )
                     .map((file) => (
                       <li key={file.path}>
                         {description(file)}
-                        {file.outside ? ' · Outside project' : ''}
+                        {file.outside ? uiText(" · Outside project") : ''}
                       </li>
-                    ))}
-                </ul>
-                {error && <p role="alert">{error}</p>}
+                    ))}</ul>
+                {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
                 <Button
@@ -879,15 +823,11 @@ export default function ProjectSourceControl({
                       setMessage('');
                     });
                   }}
-                >
-                  Commit
-                </Button>
+                >{uiText("Commit")}</Button>
                 <Button
                   disabled={busy}
                   onClick={() => setConfirmation(undefined)}
-                >
-                  Cancel
-                </Button>
+                >{uiText("Cancel")}</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
@@ -902,26 +842,24 @@ export default function ProjectSourceControl({
             <DialogBody>
               <DialogTitle>{history.title}</DialogTitle>
               <DialogContent>
-                {!history.commits.length && <p>No commits yet.</p>}
-                <ul className="git-history">
-                  {history.commits.map((commit) => (
+                {!history.commits.length && <p>{uiText("No commits yet.")}</p>}
+                <ul className="git-history">{history.commits.map((commit) => (
                     <li key={commit.id}>
                       <span>{commit.subject}</span>
                       <small>
                         {commit.short} · {commit.date}
                         {commit.parents.length > 0 &&
-                          ' · Parents ' +
+                          uiText(" · Parents ") +
                             commit.parents
                               .map((parent) => parent.slice(0, 7))
                               .join(', ')}
                       </small>
                     </li>
-                  ))}
-                </ul>
-                {error && <p role="alert">{error}</p>}
+                  ))}</ul>
+                {error && <p role="alert">{uiText(error)}</p>}
               </DialogContent>
               <DialogActions>
-                <Button onClick={() => setHistory(undefined)}>Close</Button>
+                <Button onClick={() => setHistory(undefined)}>{uiText("Close")}</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

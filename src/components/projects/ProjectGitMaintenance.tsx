@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useState } from 'react';
 import { useStore } from 'react-redux';
 import type { docDrawing } from '../../state/undo/undo';
@@ -52,6 +54,7 @@ export default function ProjectGitMaintenance({
   hasUnsaved,
   refreshFiles,
 }: Props) {
+  useUiTextLanguage();
   const { getState } = useStore<docDrawing>();
   const [stashes, setStashes] = useState<GitStash[]>([]);
   const [worktrees, setWorktrees] = useState<GitWorktree[]>([]);
@@ -97,12 +100,12 @@ export default function ProjectGitMaintenance({
     >
       <DialogSurface>
         <DialogBody>
-          <DialogTitle>{title[mode]}</DialogTitle>
+          <DialogTitle>{uiText(title[mode])}</DialogTitle>
           <DialogContent className="project-git-maintenance">
-            {error && <p role="alert">{error}</p>}
+            {error && <p role="alert">{uiText(error)}</p>}
             {mode === 'stash' && (
               <>
-                <Field label="Stash message">
+                <Field label={uiText("Stash message")}>
                   <Input
                     value={message}
                     onChange={(_, { value }) => setMessage(value)}
@@ -122,11 +125,9 @@ export default function ProjectGitMaintenance({
                       setMessage('');
                     })
                   }
-                >
-                  Stash Changes
-                </Button>
-                {!stashes.length && <p>No stashes.</p>}
-                <ul aria-label="Stashes">
+                >{uiText("Stash Changes")}</Button>
+                {!stashes.length && <p>{uiText("No stashes.")}</p>}
+                <ul aria-label={uiText("Stashes")}>
                   {stashes.map((stash) => (
                     <li key={stash.ref}>
                       <strong>{stash.subject}</strong>
@@ -141,7 +142,7 @@ export default function ProjectGitMaintenance({
                                 if (action !== 'drop') requireSavedFiles();
                                 if (
                                   action === 'drop' &&
-                                  !window.confirm(`Drop "${stash.subject}"?`)
+                                  !window.confirm(uiText("Drop \"{{value0}}\"?", { value0: (stash.subject) }))
                                 )
                                   return;
                                 try {
@@ -174,7 +175,7 @@ export default function ProjectGitMaintenance({
             )}
             {mode === 'worktrees' && (
               <>
-                <ul aria-label="Worktrees">
+                <ul aria-label={uiText("Worktrees")}>
                   {worktrees
                     .filter((entry) => !entry.bare && !entry.prunable)
                     .map((entry) => (
@@ -199,15 +200,14 @@ export default function ProjectGitMaintenance({
                     ))}
                 </ul>
                 <Checkbox
-                  label="Create a new branch"
+                  label={uiText("Create a new branch")}
                   checked={newBranch}
                   onChange={(_, { checked }) => {
                     setNewBranch(checked === true);
                     setBranch('');
                   }}
                 />
-                <Field label="Branch">
-                  {newBranch ? (
+                <Field label={uiText("Branch")}>{newBranch ? (
                     <Input
                       value={branch}
                       onChange={(_, { value }) => setBranch(value)}
@@ -217,7 +217,7 @@ export default function ProjectGitMaintenance({
                       value={branch}
                       onChange={(_, { value }) => setBranch(value)}
                     >
-                      <option value="">Select a branch</option>
+                      <option value="">{uiText("Select a branch")}</option>
                       {snapshot.branches
                         .filter(
                           ({ name }) =>
@@ -229,9 +229,8 @@ export default function ProjectGitMaintenance({
                           </option>
                         ))}
                     </Select>
-                  )}
-                </Field>
-                <Field label="New worktree folder name">
+                  )}</Field>
+                <Field label={uiText("New worktree folder name")}>
                   <Input
                     value={directory}
                     onChange={(_, { value }) => setDirectory(value)}
@@ -249,18 +248,14 @@ export default function ProjectGitMaintenance({
                       close();
                     })
                   }
-                >
-                  Choose Location and Create
-                </Button>
+                >{uiText("Choose Location and Create")}</Button>
               </>
             )}
             {mode === 'publish' && (
               <>
                 <p>
-                  Push <strong>{snapshot.branch}</strong> to the selected remote
-                  and set its upstream.
-                </p>
-                <Field label="Remote">
+                   {uiText("Push")} <strong>{snapshot.branch}</strong>  {uiText("to the selected remote and set its upstream.")} </p>
+                <Field label={uiText("Remote")}>
                   <Select
                     value={remote}
                     onChange={(_, { value }) => setRemote(value)}
@@ -276,9 +271,7 @@ export default function ProjectGitMaintenance({
             )}
           </DialogContent>
           <DialogActions>
-            <Button disabled={busy} onClick={close}>
-              Close
-            </Button>
+            <Button disabled={busy} onClick={close}>{uiText("Close")}</Button>
             {mode === 'publish' && (
               <Button
                 appearance="primary"
@@ -294,9 +287,7 @@ export default function ProjectGitMaintenance({
                     close();
                   })
                 }
-              >
-                Publish Branch
-              </Button>
+              >{uiText("Publish Branch")}</Button>
             )}
           </DialogActions>
         </DialogBody>

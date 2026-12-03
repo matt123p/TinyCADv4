@@ -307,7 +307,7 @@ secret is needed for the desktop/local flow.
 ### Run locally
 
 `npm run dev` provides Electron sign-in through its main process. Browser commands
-`npm run start:fs` and `npm run start:ga` run only the editor without a chat runtime.
+`npm run start:web` runs only the editor without a chat runtime.
 Use Node 22 or newer for development.
 
 The temporary OAuth callback uses a separately selected loopback port and stops
@@ -375,7 +375,7 @@ to `dist`. Build and packaging commands must not delete the shared
 while a dev server is running.
 
 If an older running server reports `Got unexpected null` in `loadConfig`, stop
-it and restart the same `npm run start:ga`, `start:fs` or `start:electron`
+it and restart the same `npm run start:web` or `start:electron`
 command. The updated commands use isolated caches and bypass the damaged legacy
 cache. No dependency reinstall or credential changes are required.
 

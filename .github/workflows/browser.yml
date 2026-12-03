@@ -41,29 +41,21 @@ jobs:
         with:
           name: ngspice-wasm
           path: public/engines/ngspice
-      - run: mkdir -p browser-artifact
-      - run: npm run build:ga
-        env:
-          GOOGLE_CLIENT_ID_DEV: ${{ secrets.GOOGLE_CLIENT_ID_DEV }}
-          GOOGLE_CLIENT_ID_PROD: ${{ secrets.GOOGLE_CLIENT_ID_PROD }}
-          GOOGLE_ANALYTICS_ID: ${{ secrets.GOOGLE_ANALYTICS_ID }}
-      - run: mv dist browser-artifact/ga
-      - run: npm run build:fs
+      - run: npm run build:web
         env:
           GOOGLE_ANALYTICS_ID: ${{ secrets.GOOGLE_ANALYTICS_ID }}
-      - run: mv dist browser-artifact/fs
       - name: Upload Browser Artifact
         if: github.ref == 'refs/heads/production' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v6
         with:
           name: tinycad-browser
-          path: browser-artifact
+          path: dist
           if-no-files-found: error
       - name: Upload Pages Artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/production'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: browser-artifact
+          path: dist
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/production'

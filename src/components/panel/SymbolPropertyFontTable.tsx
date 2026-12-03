@@ -106,8 +106,7 @@ export function SymbolPropertyFontTable({ symbols, savedDefaults, drafts, onEdit
           <TableHeaderCell className={styles.resetColumn} />
         </TableRow>
       </TableHeader>
-      <TableBody>
-        {rows.map((row) => {
+      <TableBody>{rows.map((row) => {
           const key = rowKey(row);
           const name = row.description;
           const draft = drafts?.get(row.description);
@@ -120,7 +119,7 @@ export function SymbolPropertyFontTable({ symbols, savedDefaults, drafts, onEdit
                 <FontDropdown
                   className={styles.font}
                   size="small"
-                  aria-label={`${name} — ${t('panel.style.font')}`}
+                  aria-label={String((name)) + " — " + String((t('panel.style.font')))}
                   value={font.value ?? ''}
                   placeholder={font.placeholder}
                   onFontChange={(value) => edit(row, { font_name: value })}
@@ -130,7 +129,7 @@ export function SymbolPropertyFontTable({ symbols, savedDefaults, drafts, onEdit
                 <FontSizeSpinButton
                   className={styles.size}
                   size="small"
-                  aria-label={`${name} — ${t('panel.style.size')}`}
+                  aria-label={String((name)) + " — " + String((t('panel.style.size')))}
                   value={size.value ?? null}
                   placeholder={size.placeholder}
                   onSizeChange={(value) => edit(row, { font_size: value })}
@@ -139,7 +138,7 @@ export function SymbolPropertyFontTable({ symbols, savedDefaults, drafts, onEdit
               </TableCell>
               <TableCell>
                 <Button size="small" appearance="subtle"
-                  aria-label={`${t('panel.symbol.resetFont')} — ${name}`}
+                  aria-label={String((t('panel.symbol.resetFont'))) + " — " + String((name))}
                   onClick={() => edit(row, { font_name: null, font_size: null })}
                 >
                   {t('panel.symbol.resetFont')}
@@ -147,8 +146,7 @@ export function SymbolPropertyFontTable({ symbols, savedDefaults, drafts, onEdit
               </TableCell>
             </TableRow>
           );
-        })}
-      </TableBody>
+        })}</TableBody>
     </Table>
   );
 }

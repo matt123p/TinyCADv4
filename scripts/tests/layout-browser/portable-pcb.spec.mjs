@@ -107,15 +107,17 @@ async function desktopFiles(page, source, destination) {
     receive('file-saved', (window) => saveFile(window, { ...request, content: Uint8Array.from(content) })));
   await page.exposeFunction('portableBoardMenuCommand', (menus, menuName, label) => {
     let command;
+    const displayLabel = (value) => process.platform === 'darwin' ? value : value?.replaceAll('&&', '&');
     const menu = boardWorkspaceMenus(menus, (value) => { command = value; })
-      .find((item) => item.label === menuName);
-    const item = menu?.submenu.find((entry) => entry.label === label);
+      .find((item) => displayLabel(item.label) === menuName);
+    const item = menu?.submenu.find((entry) => displayLabel(entry.label) === label);
     if (!item?.enabled) throw new Error('PCB menu command unavailable: ' + label);
     item.click();
     return command;
   });
   await page.addInitScript(() => {
     const api = window.electronAPI;
+    api.setTitle = (title) => { document.title = title; };
     let loaded;
     let saved;
     let menuCommand;
@@ -159,7 +161,7 @@ async function browserFiles(page, source, destination) {
   }, { sourceName: path.basename(source), destinationName: path.basename(destination) });
 }
 
-for (const target of ['filesystem', 'electron']) {
+for (const target of ['web', 'electron']) {
   test(`opens and re-saves a portable PCB offline in ${target}`, async ({ page: browserPage }, info) => {
     test.setTimeout(180000);
     await mkdir(info.project.outputDir, { recursive: true });
@@ -233,9 +235,9 @@ for (const target of ['filesystem', 'electron']) {
         if (target === 'electron') url.searchParams.set('file', source);
         await page.goto(url.href);
       }
-      if (target === 'filesystem') {
+      if (target === 'web') {
         await page.getByRole('button', { name: 'File', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Open File', exact: true }).click();
       }
 
       async function nativeCommand(...labels) {
@@ -267,7 +269,7 @@ for (const target of ['filesystem', 'electron']) {
       const editor = page.getByRole('region', { name: 'PCB layout' });
       async function runPcbCommand(label) {
         if (electron) return nativeCommand(pcbMenuName(label), label);
-        if (target === 'filesystem') return clickPcbCommand(editor, label);
+        if (target === 'web') return clickPcbCommand(editor, label);
         await expect.poll(() => page.evaluate(() => window.portableBoardMenus.map(({ title }) => title)))
           .toEqual(['Board', 'Copper', 'Fabrication']);
         return page.evaluate(([menu, label]) => window.invokePortableBoardMenu(menu, label), [pcbMenuName(label), label]);
@@ -280,7 +282,7 @@ for (const target of ['filesystem', 'electron']) {
       await expect(page.getByRole('group', { name: 'Project activity bar' })).toHaveCount(0);
       await expect(editor.locator('[data-track]')).toHaveCount(3);
       const fileMenu = editor.getByRole('button', { name: 'File', exact: true });
-      if (target === 'filesystem') await expect(fileMenu).toBeVisible();
+      if (target === 'web') await expect(fileMenu).toBeVisible();
       else await expect(fileMenu).toHaveCount(0);
 
       if (electron) {

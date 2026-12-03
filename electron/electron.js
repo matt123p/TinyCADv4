@@ -19,7 +19,7 @@ import { registerLicenseHandlers } from './licenses.js';
 import fs from 'fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'child_process';
-import { loadFile, saveFile, sendRecentFiles } from './io.js';
+import { loadFile, saveFile, sendRecentFiles, removeRecentFile } from './io.js';
 import { loadLibrary, loadLibraryToWebContents, saveLibrary, sendLibraries, removeLibrary, saveLibraryConfig } from './libraries.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -188,7 +188,6 @@ function createWindow({ openAbout = false } = {}) {
           { label: getMenuLabel('open', 'Open'), accelerator: 'CmdOrCtrl+O', click: () => mainWindow.webContents.send('menu-command', 'file-open') },
           { label: 'Open Project Folder…', click: () => mainWindow.webContents.send('menu-command', 'file-open-project-folder') },
           { label: 'Recent Projects', submenu: recentProjects.length ? recentProjects : [{ label: 'No Recent Projects', enabled: false }] },
-          { label: 'Close Project', enabled: project, click: () => mainWindow.webContents.send('menu-command', 'file-close-project') },
           ...drawingOpenMenu(getMenuLabel, recentMenu, command => mainWindow.webContents.send('menu-command', command)),
           { label: getMenuLabel('save', 'Save'), accelerator: 'CmdOrCtrl+S', enabled: canSave, click: () => mainWindow.webContents.send('menu-command', 'file-save') },
           ...(project ? [{ label: 'Save All', click: () => mainWindow.webContents.send('menu-command', 'file-save-all') }] : []),
@@ -243,11 +242,6 @@ function createWindow({ openAbout = false } = {}) {
       ...(isLibraryMode || pcbMode ? [] : [{
         label: getMenuLabel('tools', 'Tools'),
         submenu: [
-          ...(project ? [
-            { label: 'Add Hierarchical Symbol', enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-add-hierarchical-symbol') },
-            { label: 'Insert Another Design as a Symbol…', enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-insert-hierarchical-symbol') },
-            { type: 'separator' },
-          ] : []),
           { label: getMenuLabel('autoLayout', 'Auto-layout'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-auto-layout') },
           { label: getMenuLabel('annotateSymbols', 'Annotate Symbols...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-annotate') },
           { label: getMenuLabel('billOfMaterials', 'Bill of Materials...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-bom') },
@@ -450,6 +444,7 @@ function createWindow({ openAbout = false } = {}) {
       ipcMain, getWindow: () => mainWindow, dialog, shell, store,
       documents: app.getPath('documents'), onRecentProjectsChanged: () => refreshMenu(),
       exampleSources,
+      onForgetRecentDrawing: removeRecentFile,
       openLibrary: spawnNewWindow,
       takeProjectOpen: () => {
         const filename = projectToOpen;
@@ -508,7 +503,7 @@ function createWindow({ openAbout = false } = {}) {
         return;
       }
 
-      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow, queueProjectOpen);
+      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow, queueProjectOpen, editorMenuState.project, file?.project);
     });
 
     ipcMain.on('save-file', (event, data) => {
@@ -516,7 +511,7 @@ function createWindow({ openAbout = false } = {}) {
         return;
       }
 
-      saveFile(mainWindow, data);
+      saveFile(mainWindow, data, editorMenuState.project);
     });
 
     ipcMain.on('load-library', (event, filePath) => {

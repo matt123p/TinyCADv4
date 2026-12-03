@@ -1,3 +1,7 @@
+import i18n from '../../i18n';
+import { rememberBrowserDrawing } from '../recentBrowserDrawings';
+import { DriveWorkspace } from './driveWorkspace';
+import { openWorkspaceFile, saveWorkspaceFile } from '../workspace/workspaceFiles';
 import { normalizeUserConfig } from '../libraryConfig';
 import { drawingFileName, isCompressedDrawing, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
@@ -8,180 +12,57 @@ import {
   actionEditLibrary,
   actionSetDocument,
   actionSetFileData,
-  userLoginLoginError,
-  userLoginOK,
 } from '../../state/dispatcher/AppDispatcher';
 import {
   CurrentFile,
   CurrentUser,
   UserConfig,
 } from '../../state/stores/altStoreReducer';
-import { XMLBuilder } from '../../util/xmlbuilder';
-import { logWebUser, UserManager } from '../files';
-import { ioXML } from '../ioXml';
-import update from 'immutability-helper';
+import { googleFileFetch } from '../cloud/cloudSession';
 
-// The Browser API Key obtained from the Google API Console.
-const getGoogleClientId = () => {
-  const envId =
-    process.env.NODE_ENV === 'development'
-      ? process.env.GOOGLE_CLIENT_ID_DEV
-      : process.env.GOOGLE_CLIENT_ID_PROD;
+export class GoogleUserManager {
+  readonly workspace = new DriveWorkspace(() => this.accountId, () => this.loadConfig(), googleFileFetch);
 
-  if (!envId) {
-    throw new Error(
-      'Missing Google client ID. Set GOOGLE_CLIENT_ID_DEV/GOOGLE_CLIENT_ID_PROD in your secrets file.',
-    );
+  constructor(readonly account: CurrentUser) {}
+
+  get accountId() {
+    return this.account.id;
   }
 
-  return envId;
-};
-
-export class GoogleUserManager implements UserManager {
-  // Scope to use to access user's Drive items.
-  public scope = [
-    'https://www.googleapis.com/auth/drive.file',
-    'https://www.googleapis.com/auth/drive.install',
-    'https://www.googleapis.com/auth/drive.appdata',
-  ];
-
-  public initialize(dispatch: Dispatch): Promise<void> {
-    return this.signin(dispatch).then(
-      () => {
-        this.loadFileOrNew(dispatch);
-      },
-      () => {
-        dispatch(
-          userLoginLoginError(
-            'Cannot load Google API - Turn off any Ad Blockers',
-          ),
-        );
-      },
-    );
-  }
-
-  public login() {
-    return Promise.resolve();
-  }
-
-  public fileOpen() {}
-
-  // Sign in the user to Google and make sure they are correctly
-  // authorized.
-  private signin(dispatch: Dispatch) {
-    return new Promise<void>((resolve, reject) => {
-      if (!window.gapi?.load) {
-        // Failed to load Google API
-        reject();
-        return;
-      }
-
-      window.gapi.load('auth2', () => {
-        gapi.auth2
-          .init({
-            client_id: getGoogleClientId(),
-            scope: this.scope.join(' '),
-          })
-          .then(() => {
-            const auth2 = gapi.auth2.getAuthInstance();
-            return auth2.signIn();
-          })
-          .then(
-            () => {
-              const user = this.getUser();
-              dispatch(userLoginOK(user));
-              logWebUser({
-                provider: 'google',
-                email: user.email,
-                displayName: user.name,
-              });
-              resolve();
-            },
-            (error: any) => {
-              const user = this.getUser();
-              if (user) {
-                dispatch(userLoginOK(user));
-                logWebUser({
-                  provider: 'google',
-                  email: user.email,
-                  displayName: user.name,
-                });
-                resolve();
-              } else {
-                reject();
-              }
-            },
-          );
-      });
-    });
-  }
-
-  private getUser() {
-    const auth2 = gapi.auth2?.getAuthInstance();
-    const profile = auth2?.currentUser?.get().getBasicProfile();
-    if (profile) {
-      return {
-        id: profile.getId(),
-        name: profile.getName(),
-        imageUrl: profile.getImageUrl(),
-        email: profile.getEmail(),
-      } as CurrentUser;
-    }
-
-    return null;
-  }
-
-  // Load the file from Google
-  private loadFileOrNew(dispatch: Dispatch) {
+  // Handle files launched from Google Drive or another TinyCAD tab.
+  async loadFileOrNew(dispatch: Dispatch) {
     // Is there a file URL?
     const urlParams = new URLSearchParams(window.location.search);
+    const library = urlParams.get('library');
+    if (library) return openWorkspaceFile(dispatch, { id: library, name: library.split('/').pop() });
+    if (urlParams.get('action') === 'new-library') {
+      const library = this.newLibrary();
+      dispatch(actionEditLibrary(library, library.name, null, null));
+      return;
+    }
     const stateParam = urlParams.get('state');
     if (stateParam) {
       const state = JSON.parse(stateParam);
 
-      // Tidy up the URL
-      // window.history.replaceState(null, '', window.location.href.split('?')[0]);
-
-      // Determine the action
-      // console.log(state);
-
       switch (state.action) {
-        case 'open':
-          this.loadFileMetadata(state.ids[0]).then((meta) => {
-            if (meta.title.endsWith('.tclib')) {
-              this.loadLibrary(
-                state.ids[0],
-                meta.title,
-                meta.modifiedTime,
-              ).then((lib) => {
-                this.updateConfig((config) => {
-                  if (!config.libraries.find((l) => l.id === lib.fileId)) {
-                    config = update(config, {
-                      libraries: {
-                        $push: [
-                          {
-                            id: lib.fileId,
-                            name: lib.name,
-                            folderId: null,
-                          },
-                        ],
-                      },
-                    });
-                  }
-                  return config;
-                });
-                dispatch(actionEditLibrary(lib, meta.title, meta.id, null));
-              });
-            } else {
-              return fetch(`https://www.googleapis.com/drive/v3/files/${state.ids[0]}?alt=media`, { headers: { Authorization: `Bearer ${this.getToken()}` } }).then(r => { if (!r.ok) throw new Error('Unable to load drawing.'); return r.arrayBuffer(); }).then(decodeDrawing).then((doc) => {
-                dispatch(actionSetDocument(doc, meta.title, meta.id, null));
-                dispatch(ActionCreators.clearHistory());
-              });
-            }
-          });
+        case 'open': {
+          const id = state.ids[0];
+          const meta = await this.loadFileMetadata(id);
+          const workspacePath = await this.workspace.pathFor(id).catch((): undefined => undefined);
+          if (workspacePath) return openWorkspaceFile(dispatch, { id: workspacePath, name: meta.title });
+          if (/\.tclib$/i.test(meta.title)) {
+            const library = await this.loadLibrary(id, meta.title, meta.modifiedTime);
+            dispatch(actionEditLibrary(library, meta.title, id, null));
+          } else {
+            const [, bytes] = await this.loadFileArrayBuffer(id);
+            dispatch(actionSetDocument(await decodeDrawing(bytes), meta.title, id, null));
+            dispatch(rememberBrowserDrawing({ id, name: meta.title }) as any);
+            dispatch(ActionCreators.clearHistory());
+          }
           return;
+        }
         case 'create':
-          dispatch(actionSetFileData('tCad1.dsn', null, state.folderId, 0));
+          dispatch(actionSetFileData('tCad1.dsn', null, await this.workspace.pathFor(state.folderId).catch((): undefined => undefined) ?? null, 0));
           return;
         case 'newlib':
           const lib = this.newLibrary();
@@ -194,16 +75,9 @@ export class GoogleUserManager implements UserManager {
     dispatch(actionSetFileData('tCad1.dsn', null, null, 0));
   }
 
-  private getToken() {
-    return gapi.auth2.getAuthInstance().currentUser.get().getAuthResponse(true)
-      .access_token;
-  }
-
-  loadFileMetadata(fileId: string) {
-    return fetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
-      headers: new Headers({
-        Authorization: `Bearer ${this.getToken()}`,
-      }),
+  async loadFileMetadata(fileId: string) {
+    fileId = await this.workspace.driveId(fileId);
+    return googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
     }).then((response) => response.json());
   }
 
@@ -213,44 +87,38 @@ export class GoogleUserManager implements UserManager {
     }
     return (
       // now load the file's actual contents
-      fetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
-        headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
-        }),
+      googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
       }).then((response) => response.text())
     );
   }
 
-  loadFileArrayBuffer(fileId: string) {
+  async loadFileArrayBuffer(fileId: string) {
+    fileId = await this.workspace.driveId(fileId);
     return Promise.all(
       // Load the metadata
       [
-        fetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
-          headers: new Headers({
-            Authorization: `Bearer ${this.getToken()}`,
-          }),
+        googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}`, {
         }).then((response) => response.json()),
 
         // now load the file's actual contents
-        fetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
-          headers: new Headers({
-            Authorization: `Bearer ${this.getToken()}`,
-          }),
+        googleFileFetch(`https://www.googleapis.com/drive/v2/files/${fileId}?alt=media`, {
         }).then((response) => response.arrayBuffer()),
       ],
     );
   }
 
   saveFile(xml: string | Uint8Array, file: CurrentFile): Promise<any> {
-    return this.saveFileInternal(xml, { ...file, name: drawingFileName(file.name, isCompressedDrawing(xml)) }, drawingMimeType(xml));
+    const name = drawingFileName(file.name, isCompressedDrawing(xml));
+    if (typeof file.id === 'string' && !file.id.startsWith('/'))
+      return this.saveFileInternal(xml, { ...file, name }, drawingMimeType(xml));
+    return saveWorkspaceFile(typeof xml === 'string' ? new TextEncoder().encode(xml) : xml, { ...file, name }, drawingMimeType(xml));
   }
 
   async exportFolders(drawingId?: string) {
-    const headers = { Authorization: `Bearer ${this.getToken()}` };
+    drawingId = await this.workspace.driveId(drawingId);
     const folders: { id: string; name: string }[] = [];
-    const preferred = drawingId ? fetch(
+    const preferred = drawingId ? googleFileFetch(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(drawingId)}?fields=parents`,
-      { headers },
     ).then(async (response) => response.ok ? (await response.json()).parents?.[0] : undefined)
       .catch((): undefined => undefined) : Promise.resolve(undefined);
     let page: string | undefined;
@@ -262,8 +130,8 @@ export class GoogleUserManager implements UserManager {
         orderBy: 'name',
       });
       if (page) params.set('pageToken', page);
-      const response = await fetch('https://www.googleapis.com/drive/v3/files?' + params, { headers });
-      if (!response.ok) throw new Error(`Unable to list Drive folders (${response.status}).`);
+      const response = await googleFileFetch('https://www.googleapis.com/drive/v3/files?' + params);
+      if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
       const result: {
         files?: { id: string; name: string; capabilities?: { canAddChildren?: boolean } }[];
         nextPageToken?: string;
@@ -280,7 +148,7 @@ export class GoogleUserManager implements UserManager {
       id: destination.id,
       folderId: destination.folderId,
     }, mime);
-    if (typeof result.id !== 'string' || !result.id) throw new Error('Drive did not return a saved file ID.');
+    if (typeof result.id !== 'string' || !result.id) throw new Error(i18n.t('browserStorage.driveInvalidResponse'));
     return { id: result.id as string, name: result.name as string, folderId: destination.folderId };
   }
 
@@ -289,96 +157,47 @@ export class GoogleUserManager implements UserManager {
     file: CurrentFile,
     mimeType: string,
   ): Promise<any> {
-    const headers = new Headers({
-      Authorization: `Bearer ${this.getToken()}`,
-      'Content-Type': 'application/json; charset=UTF-8',
-      'X-Upload-Content-Type': mimeType,
-    });
-    const metadata = { name: file.name, mimeType, ...(!file.id && file.folderId ? {parents:[file.folderId]} : {}) };
-    const suffix = file.id ? `/${file.id}` : '';
-    // Include name, MIME type and content in the same resumable upload,
-    // including when a drawing changes between .dsn and .dzn.
-    return fetch(`https://www.googleapis.com/upload/drive/v3/files${suffix}?uploadType=resumable&fields=id,name,mimeType`, {
-      method: file.id ? 'PATCH' : 'POST', headers, body: JSON.stringify(metadata),
-    }).then(async response => {
-      if (!response.ok) throw new Error(`Unable to start Drive upload (${response.status}).`);
-      const location = response.headers.get('Location');
-      if (!location || !/^https:\/\/(?:www\.)?googleapis\.com\//.test(location)) throw new Error('Drive returned an invalid upload location.');
-      const uploaded = await fetch(location, {method:'PUT',headers:{Authorization:`Bearer ${this.getToken()}`,'Content-Type':mimeType},body:typeof xml === 'string' ? xml : new Blob([new Uint8Array(xml).buffer])});
-      if (!uploaded.ok) throw new Error(`Drive upload failed (${uploaded.status}).`);
-      const result = await uploaded.json();
-      return {...result,name:result.name || file.name,mimeType:result.mimeType || mimeType};
+    const boundary = 'tinycad-' + crypto.randomUUID();
+    const metadata = {
+      name: file.name,
+      mimeType,
+      ...(!file.id && file.folderId ? { parents: [file.folderId] } : {}),
+    };
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+      `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      typeof xml === 'string' ? xml : new Uint8Array(xml).buffer,
+      `\r\n--${boundary}--\r\n`,
+    ]);
+    const suffix = file.id ? '/' + encodeURIComponent(String(file.id)) : '';
+    return googleFileFetch(
+      `https://www.googleapis.com/upload/drive/v3/files${suffix}?uploadType=multipart&fields=id,name,mimeType`,
+      {
+        method: file.id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body,
+      },
+    ).then(async (response) => {
+      if (!response.ok) throw new Error(i18n.t('browserStorage.driveRequestFailed', { status: response.status }));
+      const result = await response.json();
+      return { ...result, name: result.name || file.name, mimeType: result.mimeType || mimeType };
     });
   }
 
   saveFileArrayBuffer(data: ArrayBuffer, file: CurrentFile): Promise<any> {
-    // Does this file already exist?
-    if (!file?.id) {
-      // Create a new file
-      const title = file.name.split('.')[0];
-      const headers = new Headers();
-      headers.append('Authorization', `Bearer ${this.getToken()}`);
-      headers.append('Content-Type', 'application/json');
-
-      const meta = {
-        title: title,
-        name: file.name,
-        mimeType: 'application/octet-stream',
-        parents: file?.folderId ? [file?.folderId] : undefined,
-      };
-
-      return fetch(`https://www.googleapis.com/drive/v3/files`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(meta),
-      })
-        .then((r) => r.json())
-        .then((response) => {
-          if (response.id) {
-            return this.saveFileArrayBuffer(data, {
-              name: file.name,
-              id: response.id,
-              folderId: file.folderId,
-            });
-          } else {
-            return null;
-          }
-        });
-    }
-
-    const headers = new Headers();
-    headers.append('Authorization', `Bearer ${this.getToken()}`);
-    headers.append('Content-Type', 'application/octet-stream');
-    headers.append('Content-Length', data.byteLength.toString());
-
-    return fetch(
-      `https://www.googleapis.com/upload/drive/v3/files/${file.id}?uploadType=media`,
-      {
-        method: 'PATCH',
-        headers,
-        body: data,
-      },
-    )
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.error) {
-          throw new Error(data.error.message || 'Drawing upload failed.');
-        }
-
-        return data;
-      });
+    return this.saveFileInternal(new Uint8Array(data), file, 'application/octet-stream');
   }
 
-  renameFile(title: string, fileId: string): Promise<boolean> {
+  async renameFile(title: string, fileId: string): Promise<boolean> {
+    fileId = await this.workspace.driveId(fileId);
     if (fileId) {
       const update = {
         name: title,
       };
 
-      return fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+      return googleFileFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
         method: 'PATCH',
         headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
           'Content-Type': 'application/json',
         }),
         body: JSON.stringify(update),
@@ -389,11 +208,11 @@ export class GoogleUserManager implements UserManager {
   }
 
   loadLibrary(fileId: string, name: string, modified: string): Promise<tclib> {
-    return this.loadFileArrayBuffer(fileId).then((r) =>
-      import('../tclib').then((module) =>
-        module.loadTcLibrary(fileId, name, modified, r[1]),
-      ),
-    );
+    return this.loadFileArrayBuffer(fileId).then(async ([, data]) => {
+      if (!data.byteLength) return { fileId, name, modified, names: [], symbols: [] };
+      const { loadTcLibrary } = await import('../tclib');
+      return loadTcLibrary(fileId, name, modified, data);
+    });
   }
 
   newLibrary(): tclib {
@@ -406,12 +225,12 @@ export class GoogleUserManager implements UserManager {
     };
   }
 
-  saveLibrary(lib: tclib, file: CurrentFile): Promise<any> {
-    return import('../tclib').then((module) =>
-      module
-        .saveTcLibrary(lib)
-        .then((data) => this.saveFileArrayBuffer(data, file)),
-    );
+  async saveLibrary(lib: tclib, file: CurrentFile): Promise<any> {
+    const { saveTcLibrary } = await import('../tclib');
+    const data = await saveTcLibrary(lib);
+    if (typeof file.id === 'string' && !file.id.startsWith('/'))
+      return this.saveFileArrayBuffer(data, file);
+    return saveWorkspaceFile(new Uint8Array(data), file);
   }
 
   saveConfig(config: UserConfig): Promise<void> {
@@ -435,13 +254,10 @@ export class GoogleUserManager implements UserManager {
     query.append('fields', 'files(id, kind, name, modifiedTime)');
     query.append('spaces', 'appDataFolder');
 
-    return fetch(
+    return googleFileFetch(
       `https://www.googleapis.com/drive/v3/files?${query.toString()}`,
       {
         method: 'GET',
-        headers: new Headers({
-          Authorization: `Bearer ${this.getToken()}`,
-        }),
       },
     )
       .then((response) => (response.status === 200 ? response.json() : null))

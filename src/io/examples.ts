@@ -24,7 +24,7 @@ import { ioXML } from './ioXml';
 import { decodeDrawing } from './dsnCodec';
 import { canOpenCircuit, circuitOpened } from './boardWorkspaceEvents';
 import { XMLBuilder } from '../util/xmlbuilder';
-import { activateProjectFolder, assertProjectCanOpen, projectRequest } from './projects';
+import { activateProjectFolder, assertProjectCanOpen, projectRequest, supportsProjects } from './projects';
 
 interface ExampleSource {
   catalog(): Promise<unknown>;
@@ -165,7 +165,7 @@ export function parseExampleDrawing(text: string): dsnDrawing {
 
 export const exampleResources = new ExampleResources(
   source,
-  () => typeof window.electronAPI?.projectFiles === 'function',
+  () => supportsProjects || typeof window.electronAPI?.projectFiles === 'function',
 );
 
 export interface PreparedExample {
@@ -199,11 +199,20 @@ export function openExample(
     if (!current()) return;
     if (entry.project) {
       assertProjectCanOpen(getState());
-      const project = await projectRequest({ operation: 'install-project-example', groupId, exampleId });
-      if (!project || !current()) return;
-      assertProjectCanOpen(getState());
+      // The browser destination dialogs take over from Welcome. Closing it
+      // also cancels its preview requests, so the install owns its own lifetime.
       dispatch(actionCancelDialog());
-      activateProjectFolder(project);
+      try {
+        const project = await projectRequest({ operation: 'install-project-example', groupId, exampleId });
+        if (!project) {
+          dispatch(actionSelectDialog('open_example', { groupId, exampleId }));
+          return;
+        }
+        assertProjectCanOpen(getState());
+        activateProjectFolder(project);
+      } catch (error) {
+        dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+      }
       return;
     }
     // Validate the selected drawing before asking to replace an unsaved document.

@@ -1,4 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import { CloudAccountBadge } from '../cloud/CloudAccountBadge';
+import { downloadWorkspaceFile } from '../../io/workspace/browserWorkspace';
+import { onProjectFoldersChanged } from '../../io/projects';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -9,6 +14,7 @@ import {
   DialogSurface,
   DialogTitle,
   Input,
+  Link,
   Menu,
   MenuDivider,
   MenuItem,
@@ -40,7 +46,7 @@ import {
 } from '../../../shared/projectFiles';
 import { isBoardFile, isDrawingFile } from '../../../shared/drawingFiles';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
-import { projectRequest } from '../../io/projects';
+import { browserProjectHost, projectRequest } from '../../io/projects';
 import { projectFilesChanged } from '../../io/projectStorage';
 import type { ProjectItem, ProjectLocation } from '../../io/projectStorage';
 
@@ -121,6 +127,7 @@ function InlineName({
   commit(name: string): Promise<void>;
   cancel(): void;
 }) {
+  useUiTextLanguage();
   const [name, setName] = useState(item.name);
   const input = useRef<HTMLInputElement>();
   useEffect(() => {
@@ -142,7 +149,7 @@ function InlineName({
         size="small"
         value={name}
         readOnly={busy}
-        aria-label={`Rename ${item.name}`}
+        aria-label={uiText("Rename {{value0}}", { value0: (item.name) })}
         aria-invalid={!valid || !!error}
         onChange={(_, { value }) => setName(value)}
         onKeyDown={(event) => {
@@ -153,15 +160,17 @@ function InlineName({
         }}
       />
       {(!valid || error) && (
-        <small role="alert">
-          {!valid ? 'Enter a valid file or folder name.' : error}
-        </small>
+        <small role="alert">{!valid ? uiText("Enter a valid file or folder name.") : error}</small>
       )}
     </form>
   );
 }
 
-export default function ProjectFileBrowser({
+export type ProjectFileBrowserHandle = {
+  createSchematic(): void;
+};
+
+export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileBrowser({
   root,
   active,
   gitChanges,
@@ -173,14 +182,16 @@ export default function ProjectFileBrowser({
   relocated,
   removed,
   report,
-}: Props) {
+}, ref) {
   const { t } = useTranslation();
   const expansionKey = 'tinycad.projectFolders.' + root.id;
   const [expanded, setExpanded] = useState<string[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(expansionKey));
       if (Array.isArray(saved))
-        return saved.filter((id): id is string => typeof id === 'string');
+        return saved.filter((id): id is string =>
+          typeof id === 'string' && id !== root.id && isWithin(id, root.id),
+        );
     } catch {
       // Folder expansion is optional.
     }
@@ -197,7 +208,6 @@ export default function ProjectFileBrowser({
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const filePicker = useRef<HTMLInputElement>();
   const treeRef = useRef<HTMLDivElement>();
   const invalidate = () => setRefresh((current) => current + 1);
 
@@ -219,11 +229,14 @@ export default function ProjectFileBrowser({
   }, [root.id, expanded]);
 
   useEffect(() => {
-    const unsubscribe = window.electronAPI.onProjectFoldersChanged(invalidate);
+    const unsubscribe = onProjectFoldersChanged(invalidate);
     window.addEventListener(projectFilesChanged, invalidate);
+    if (process.env.TARGET_SYSTEM === 'web')
+      window.addEventListener('focus', invalidate);
     return () => {
       unsubscribe();
       window.removeEventListener(projectFilesChanged, invalidate);
+      window.removeEventListener('focus', invalidate);
     };
   }, []);
 
@@ -327,6 +340,12 @@ export default function ProjectFileBrowser({
     });
   }
 
+  function createSchematic(folder = destination(selected)) {
+    create(folder, false, '.dsn');
+  }
+
+  useImperativeHandle(ref, () => ({ createSchematic }));
+
   async function relocate(entry: Entry, folder: string, name: string) {
     beforeChange(entry.item.id, 'relocate', name);
     if (folder === entry.parent && name === entry.item.name) return entry;
@@ -407,6 +426,10 @@ export default function ProjectFileBrowser({
   }
 
   function reveal(entry?: Entry) {
+    if (browserProjectHost && entry) {
+      void downloadWorkspaceFile(entry.item.id, entry.item.name).catch(report);
+      return;
+    }
     void projectRequest({
       operation: 'reveal',
       id: entry?.item.id ?? root.id,
@@ -435,7 +458,7 @@ export default function ProjectFileBrowser({
       const stem = ext ? item.name.slice(0, -ext.length) : item.name;
       let name = item.name;
       for (let number = 1; names.has(name.toLowerCase()); number++)
-        name = stem + (number === 1 ? ' copy' : ` copy ${number}`) + ext;
+        name = stem + (number === 1 ? uiText(" copy") : ` copy ${number}`) + ext;
       const location = await projectRequest({
         operation: 'copy',
         id: item.id,
@@ -454,33 +477,25 @@ export default function ProjectFileBrowser({
   function newFileMenu(folder: string, toolbar: boolean) {
     return (
       <Menu positioning={toolbar ? 'below-end' : 'after-top'}>
-        <MenuTrigger disableButtonEnhancement={!toolbar}>
-          {toolbar ? (
+        <MenuTrigger disableButtonEnhancement={!toolbar}>{toolbar ? (
             <Button
               size="small"
               appearance="subtle"
               icon={<DocumentAddRegular />}
-              aria-label="New File"
-              title="New File"
+              aria-label={uiText("New File")}
+              title={uiText("New File")}
               disabled={busy}
             />
           ) : (
-            <MenuItem icon={<DocumentAddRegular />} disabled={busy}>
-              New File
-            </MenuItem>
-          )}
-        </MenuTrigger>
+            <MenuItem icon={<DocumentAddRegular />} disabled={busy}>{uiText("New File")}</MenuItem>
+          )}</MenuTrigger>
         <MenuPopover>
-          <MenuList>
-            {newFileTypes.map(([label, extension]) => (
+          <MenuList>{newFileTypes.map(([label, extension]) => (
               <MenuItem
                 key={label}
                 onClick={() => create(folder, false, extension)}
-              >
-                {label}
-              </MenuItem>
-            ))}
-          </MenuList>
+              >{uiText(label)}</MenuItem>
+            ))}</MenuList>
         </MenuPopover>
       </Menu>
     );
@@ -488,55 +503,44 @@ export default function ProjectFileBrowser({
 
   function actions(entry?: Entry) {
     const restricted = !entry || entry.item.unsupported;
+    const showLocationAction = !browserProjectHost || (entry && !entry.item.folder);
     return (
       <MenuList>
         {newFileMenu(destination(entry), false)}
         <MenuItem
           disabled={busy}
           onClick={() => create(destination(entry), true)}
-        >
-          New Folder
-        </MenuItem>
+        >{uiText("New Folder")}</MenuItem>
         <MenuDivider />
         {entry && (
           <>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => startRename(entry)}
-            >
-              Rename
-            </MenuItem>
+            >{uiText("Rename")}</MenuItem>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => setClipboard({ ...entry, move: true })}
-            >
-              Cut
-            </MenuItem>
+            >{uiText("Cut")}</MenuItem>
             <MenuItem
               disabled={busy || restricted}
               onClick={() => setClipboard({ ...entry, move: false })}
-            >
-              Copy
-            </MenuItem>
+            >{uiText("Copy")}</MenuItem>
           </>
         )}
         <MenuItem
           disabled={busy || !clipboard}
           onClick={() => paste(destination(entry))}
-        >
-          Paste
-        </MenuItem>
-        <MenuDivider />
-        <MenuItem
-          disabled={!!entry?.item.unsupported}
-          onClick={() => reveal(entry)}
-        >
-          {entry ? rootReveal : rootReveal.replace('Reveal in', 'Open in')}
-        </MenuItem>
+        >{uiText("Paste")}</MenuItem>
+        {showLocationAction && <MenuDivider />}
+        {showLocationAction && (
+          <MenuItem
+            disabled={!!entry?.item.unsupported}
+            onClick={() => reveal(entry)}
+          >{browserProjectHost ? t('browserStorage.download') : uiText(entry ? rootReveal : rootReveal.replace("Reveal in", "Open in"))}</MenuItem>
+        )}
         {entry && !entry.item.folder && isDrawingFile(entry.item.name) && insertHierarchy && (
-          <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>
-            Insert as Hierarchical Symbol
-          </MenuItem>
+          <MenuItem disabled={busy || restricted} onClick={() => void insertHierarchy(entry.item.id).catch(report)}>{uiText("Insert as Hierarchical Symbol")}</MenuItem>
         )}
         {entry && !entry.item.folder && /\.tclib$/i.test(entry.item.name) && (
           <MenuItem disabled={busy || restricted} icon={<LibraryRegular />}
@@ -555,11 +559,6 @@ export default function ProjectFileBrowser({
             </MenuItem>
           </>
         )}
-        {!entry && (
-          <MenuItem disabled={busy} onClick={() => filePicker.current.click()}>
-            Import Files…
-          </MenuItem>
-        )}
       </MenuList>
     );
   }
@@ -572,25 +571,87 @@ export default function ProjectFileBrowser({
     );
   }
 
-  function moveTo(event: React.DragEvent, folder: string) {
-    event.stopPropagation();
-    if (!dragged || isWithin(folder, dragged.item.id)) return;
+  function dropFolder(target: EventTarget) {
+    const row =
+      target instanceof Element
+        ? target.closest<HTMLElement>('[data-project-drop-folder]')
+        : undefined;
+    return row ? row.dataset.projectDropFolder : root.id;
+  }
+
+  function canDrop(folder: string | undefined, external: boolean) {
+    return (
+      !!folder &&
+      !lock.current &&
+      (external || (!!dragged && !isWithin(folder, dragged.item.id)))
+    );
+  }
+
+  function dragOver(event: React.DragEvent) {
+    const external = event.dataTransfer.types.includes('Files');
+    if (!external && !dragged) return;
     event.preventDefault();
+    event.stopPropagation();
+    const folder = dropFolder(event.target);
+    const allowed = canDrop(folder, external);
+    event.dataTransfer.dropEffect = !allowed ? 'none' : external ? 'copy' : 'move';
+    setDropTarget(allowed ? folder : undefined);
+  }
+
+  async function copyDroppedFiles(files: File[], folder: string) {
+    const failures: string[] = [];
+    let copied = 0;
+    for (const file of files) {
+      try {
+        if (!validProjectName(file.name))
+          throw new Error(t('browserStorage.invalidProjectFileName'));
+        if (file.size > MAX_PROJECT_FILE_BYTES)
+          throw new Error(t('browserStorage.projectFileTooLarge'));
+        await projectRequest({
+          operation: 'write',
+          folder,
+          name: file.name,
+          data: new Uint8Array(await file.arrayBuffer()),
+        });
+        copied++;
+      } catch (error) {
+        failures.push(
+          `${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (failures.length) report(new Error(failures.join(' · ')));
+    if (!copied) return false as const;
+    ensureExpanded(folder);
+  }
+
+  function drop(event: React.DragEvent) {
+    const { types, files, items } = event.dataTransfer;
+    const external = files.length > 0 || types.includes('Files');
+    if (!external && !dragged) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTarget(undefined);
+    const folder = dropFolder(event.target);
+    if (!canDrop(folder, external)) return;
+
+    if (external) {
+      if (Array.from(items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+        report(new Error(t('browserStorage.dropFolderFiles')));
+        return;
+      }
+      const droppedFiles = Array.from(files);
+      if (droppedFiles.length)
+        void change(() => copyDroppedFiles(droppedFiles, folder));
+      return;
+    }
+
     const source = dragged;
     setDragged(undefined);
-    setDropTarget(undefined);
     void change(async () => {
       const next = await relocate(source, folder, source.item.name);
       focusRow(next.item.id);
     });
-  }
-
-  function dragOver(event: React.DragEvent, folder: string) {
-    event.stopPropagation();
-    if (!dragged || isWithin(folder, dragged.item.id)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    setDropTarget(folder);
   }
 
   function tree(folder: string, ancestors: string[]) {
@@ -632,9 +693,13 @@ export default function ProjectFileBrowser({
                   <MenuTrigger disableButtonEnhancement>
                     <button
                       type="button"
+                      className="project-file-row"
                       title={item.name}
                       aria-label={item.name}
                       data-project-entry={item.id}
+                      data-project-drop-folder={
+                        item.unsupported ? '' : destination(entry)
+                      }
                       data-cut={
                         (clipboard?.move && clipboard.item.id === item.id) ||
                         undefined
@@ -656,16 +721,6 @@ export default function ProjectFileBrowser({
                         setDragged(undefined);
                         setDropTarget(undefined);
                       }}
-                      onDragOver={
-                        item.folder
-                          ? (event) => dragOver(event, item.id)
-                          : undefined
-                      }
-                      onDrop={
-                        item.folder
-                          ? (event) => moveTo(event, item.id)
-                          : undefined
-                      }
                       onFocus={() => setSelected(entry)}
                       onClick={() => {
                         setSelected(entry);
@@ -716,7 +771,16 @@ export default function ProjectFileBrowser({
   }
 
   return (
-    <section className="project-browser" aria-label="Project Files">
+    <section
+      className="project-browser"
+      aria-label={t('browserStorage.projectFiles')}
+      onDragOver={dragOver}
+      onDrop={drop}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          setDropTarget(undefined);
+      }}
+    >
       <div className="project-explorer-header side-panel-header">
         <button
           type="button"
@@ -733,8 +797,8 @@ export default function ProjectFileBrowser({
           size="small"
           appearance="subtle"
           icon={<FolderAddRegular />}
-          aria-label="New Folder"
-          title="New Folder"
+          aria-label={uiText("New Folder")}
+          title={uiText("New Folder")}
           disabled={busy}
           onClick={() => create(destination(selected), true)}
         />
@@ -742,8 +806,8 @@ export default function ProjectFileBrowser({
           size="small"
           appearance="subtle"
           icon={<ArrowClockwiseRegular />}
-          aria-label="Refresh files"
-          title="Refresh files"
+          aria-label={uiText("Refresh files")}
+          title={uiText("Refresh files")}
           onClick={invalidate}
         />
         <Menu>
@@ -752,63 +816,27 @@ export default function ProjectFileBrowser({
               size="small"
               appearance="subtle"
               icon={<MoreHorizontalRegular />}
-              aria-label="Project file actions"
+              aria-label={uiText("Project file actions")}
             />
           </MenuTrigger>
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
       </div>
-      <input
-        ref={filePicker}
-        type="file"
-        multiple
-        hidden
-        disabled={busy}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files);
-          event.currentTarget.value = '';
-          if (!files.length) return;
-          void change(async () => {
-            try {
-              for (const file of files) {
-                if (file.size > MAX_PROJECT_FILE_BYTES)
-                  throw new Error(
-                    `${file.name} exceeds the project file size limit.`,
-                  );
-                await projectRequest({
-                  operation: 'write',
-                  folder: destination(selected),
-                  name: file.name,
-                  data: new Uint8Array(await file.arrayBuffer()),
-                });
-              }
-            } finally {
-              invalidate();
-            }
-          });
-        }}
-      />
+      {process.env.TARGET_SYSTEM === 'web' && (
+        <div className="project-cloud-account">
+          <CloudAccountBadge location={root.id} />
+        </div>
+      )}
       <div
         ref={treeRef}
         className="project-tree-body"
         data-drop-target={dropTarget === root.id || undefined}
-        onDragOver={(event) => dragOver(event, root.id)}
-        onDrop={(event) => moveTo(event, root.id)}
-        onDragLeave={(event) => {
-          if (
-            !(
-              event.relatedTarget instanceof Node &&
-              event.currentTarget.contains(event.relatedTarget)
-            )
-          )
-            setDropTarget(undefined);
-        }}
         onKeyDown={(event) => {
           if (
             event.defaultPrevented ||
             busy ||
             renaming ||
-            (event.target as HTMLElement).closest('input, [role="menu"]')
+            (event.target as HTMLElement).closest("input, [role=\"menu\"]")
           )
             return;
           const command = event.ctrlKey || event.metaKey;
@@ -851,7 +879,17 @@ export default function ProjectFileBrowser({
         {tree(root.id, [root.id])}
         <Menu openOnContext>
           <MenuTrigger disableButtonEnhancement>
-            <div className="project-tree-background" />
+            <div className="project-tree-background">
+              {folders[root.id]?.length === 0 && (
+                <p className="project-tree-drop-hint">
+                  {t('browserStorage.dropProjectFiles')}
+                  <br />
+                  <Link as="button" type="button" disabled={busy} onClick={() => createSchematic(root.id)}>
+                    {t('browserStorage.createProjectFileHere')}
+                  </Link>
+                </p>
+              )}
+            </div>
           </MenuTrigger>
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
@@ -867,8 +905,8 @@ export default function ProjectFileBrowser({
             <DialogBody>
               <DialogTitle>{t('common.delete')}</DialogTitle>
               <DialogContent>
-                Move “{deleteEntry.item.name}” to the{' '}
-                {/Win/i.test(navigator.platform) ? 'Recycle Bin' : 'Trash'}?
+                 {uiText("Move “")}{deleteEntry.item.name}{uiText("” to the")}{' '}
+                {/Win/i.test(navigator.platform) ? uiText("Recycle Bin") : uiText("Trash")}?
               </DialogContent>
               <DialogActions>
                 <Button onClick={cancelDelete}>{t('common.cancel')}</Button>
@@ -888,4 +926,4 @@ export default function ProjectFileBrowser({
       )}
     </section>
   );
-}
+});

@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   Button,
@@ -41,6 +43,7 @@ export default function ProjectFileTabs({
   keepOpen(key: string): void;
   togglePin(key: string): void;
 }) {
+  useUiTextLanguage();
   const list = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ left: false, right: false });
@@ -78,10 +81,9 @@ export default function ProjectFileTabs({
   }
 
   return (
-    <div className="project-file-tabs" aria-label="Open files">
+    <div className="project-file-tabs" aria-label={uiText("Open files")}>
       <div className="project-tab-list" ref={list} onScroll={updateScroll}>
-        <div className="project-tab-track" ref={track}>
-          {tabs.map(({ key, name, dirty, select }, index) => {
+        <div className="project-tab-track" ref={track}>{tabs.map(({ key, name, dirty, select }, index) => {
             const selected = key === selection;
             const appearance = selected ? 'primary' : 'subtle';
             const isPinned = pinned.includes(key);
@@ -99,7 +101,7 @@ export default function ProjectFileTabs({
                   <div
                     className={
                       selected
-                        ? 'project-file-tab selected'
+                        ? "project-file-tab selected"
                         : 'project-file-tab'
                     }
                     onKeyDown={(event) => {
@@ -125,7 +127,7 @@ export default function ProjectFileTabs({
                       size="small"
                       className={
                         key === preview
-                          ? 'project-file-tab-name preview'
+                          ? "project-file-tab-name preview"
                           : 'project-file-tab-name'
                       }
                       appearance={appearance}
@@ -144,8 +146,8 @@ export default function ProjectFileTabs({
                       className="project-file-tab-close"
                       appearance={appearance}
                       icon={<Dismiss12Regular />}
-                      aria-label={`Close ${name}`}
-                      title={`Close ${name}`}
+                      aria-label={uiText("Close {{value0}}", { value0: (name) })}
+                      title={uiText("Close {{value0}}", { value0: (name) })}
                       disabled={disabled}
                       onClick={() => closeTabs([key])}
                     />
@@ -156,59 +158,42 @@ export default function ProjectFileTabs({
                     <MenuItem
                       disabled={disabled}
                       onClick={() => closeTabs([key])}
-                    >
-                      Close
-                    </MenuItem>
+                    >{uiText("Close")}</MenuItem>
                     <MenuItem
                       disabled={disabled || !index}
                       onClick={() => moveTab(index, -1)}
-                    >
-                      Move Left
-                    </MenuItem>
+                    >{uiText("Move Left")}</MenuItem>
                     <MenuItem
                       disabled={disabled || index === tabs.length - 1}
                       onClick={() => moveTab(index, 1)}
-                    >
-                      Move Right
-                    </MenuItem>
+                    >{uiText("Move Right")}</MenuItem>
                     <MenuDivider />
                     <MenuItem
                       disabled={disabled || !left.length}
                       onClick={() => closeTabs(left)}
-                    >
-                      Close All to the Left
-                    </MenuItem>
+                    >{uiText("Close All to the Left")}</MenuItem>
                     <MenuItem
                       disabled={disabled || !right.length}
                       onClick={() => closeTabs(right)}
-                    >
-                      Close All to the Right
-                    </MenuItem>
+                    >{uiText("Close All to the Right")}</MenuItem>
                     <MenuItem
                       disabled={disabled || !others.length}
                       onClick={() => closeTabs(others)}
-                    >
-                      Close All but This
-                    </MenuItem>
+                    >{uiText("Close All but This")}</MenuItem>
                     <MenuItem
                       disabled={disabled || !all.length}
                       onClick={() => closeTabs(all)}
-                    >
-                      Close All
-                    </MenuItem>
+                    >{uiText("Close All")}</MenuItem>
                     <MenuDivider />
                     <MenuItem
                       disabled={disabled}
                       onClick={() => togglePin(key)}
-                    >
-                      {isPinned ? 'Unpin' : 'Pin'}
-                    </MenuItem>
+                    >{isPinned ? uiText("Unpin") : uiText("Pin")}</MenuItem>
                   </MenuList>
                 </MenuPopover>
               </Menu>
             );
-          })}
-        </div>
+          })}</div>
       </div>
       {(scroll.left || scroll.right) && (
         <div className="project-tab-scroll">
@@ -216,8 +201,8 @@ export default function ProjectFileTabs({
             size="small"
             appearance="subtle"
             icon={<ChevronLeftRegular />}
-            aria-label="Scroll tabs left"
-            title="Scroll tabs left"
+            aria-label={uiText("Scroll tabs left")}
+            title={uiText("Scroll tabs left")}
             disabled={!scroll.left}
             onClick={() => scrollTabs(-1)}
           />
@@ -225,8 +210,8 @@ export default function ProjectFileTabs({
             size="small"
             appearance="subtle"
             icon={<ChevronRightRegular />}
-            aria-label="Scroll tabs right"
-            title="Scroll tabs right"
+            aria-label={uiText("Scroll tabs right")}
+            title={uiText("Scroll tabs right")}
             disabled={!scroll.right}
             onClick={() => scrollTabs(1)}
           />
@@ -237,12 +222,10 @@ export default function ProjectFileTabs({
         appearance="subtle"
         className="project-save-all"
         icon={<SaveCopyRegular />}
-        title="Save All"
+        title={uiText("Save All")}
         disabled={disabled}
         onClick={saveAll}
-      >
-        Save All
-      </Button>
+      >{uiText("Save All")}</Button>
     </div>
   );
 }

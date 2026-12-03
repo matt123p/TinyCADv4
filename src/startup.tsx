@@ -42,7 +42,7 @@ const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next =
 const editorReducer = combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer });
 
 export const store = createStore(
-  process.env.TARGET_SYSTEM === 'electron' ? withSchematicTabs(editorReducer) : editorReducer,
+  ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM) ? withSchematicTabs(editorReducer) : editorReducer,
   // window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__()
   applyMiddleware(ReduxThunk, simulationLifecycle),
 );

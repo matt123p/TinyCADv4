@@ -5,7 +5,7 @@ import { serveLayoutApp } from './serve-app.mjs';
 import { installElectronBridge } from '../chat-browser/electron-bridge.mjs';
 
 const root = new URL('../../../', import.meta.url);
-for (const target of ['filesystem', 'electron'])
+for (const target of ['web', 'electron'])
   test.describe(target, () => {
     let app;
 

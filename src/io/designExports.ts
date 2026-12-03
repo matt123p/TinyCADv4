@@ -1,3 +1,5 @@
+import { providerOf, storageAccountId } from './cloud/storageProvider';
+import { saveWorkspaceFile } from './workspace/workspaceFiles';
 import { saveAs } from 'file-saver';
 import {
   designExportFormats,
@@ -18,17 +20,23 @@ export type DesktopDesignExport = {
   format: DesignExportFormat;
 };
 
+export function isLocalDesignExport(state: docDrawing) {
+  return process.env.TARGET_SYSTEM === 'web' &&
+    !state.schematicTabs?.projectRoot && typeof (state.altStore.file.id ?? state.altStore.file.folderId) !== 'string';
+}
+
 export const designExportChanged = 'tinycad:design-export-changed';
 
 export function designExportSource(
   state: docDrawing,
 ): Omit<DesktopDesignExport, 'format'> {
   const { file } = state.altStore;
+  const provider = providerOf(state.schematicTabs?.projectRoot ?? file.id ?? file.folderId);
   return {
     project: state.schematicTabs?.projectRoot,
     drawingId: typeof file.id === 'string' ? file.id : undefined,
     folderId: typeof file.folderId === 'string' ? file.folderId : undefined,
-    account: state.altStore.user?.id,
+    account: provider ? storageAccountId(provider) : state.altStore.user?.id,
     draftId: state.docStore.present.drawing.documentId || file.name,
     name: file.name,
   };
@@ -38,10 +46,11 @@ export type DriveExportLocation = {
   id: string;
   name: string;
   folderId?: string;
+  version?: string;
 };
 
 const driveKey = (source: DesktopDesignExport, drawingId?: string) =>
-  'tinycad.drive-export.' +
+  (process.env.TARGET_SYSTEM === 'workspace' ? 'tinycad.workspace-export.' : 'tinycad.drive-export.') +
   JSON.stringify([
     source.account,
     drawingId ?? 'draft:' + source.draftId,
@@ -81,7 +90,7 @@ export function rememberDriveExport(
 export async function designExportDestination(source: DesktopDesignExport) {
   if (process.env.TARGET_SYSTEM === 'electron')
     return projectRequest({ operation: 'export-destination', ...source });
-  if (process.env.TARGET_SYSTEM === 'google')
+  if (process.env.TARGET_SYSTEM === 'web' || process.env.TARGET_SYSTEM === 'workspace')
     return driveExportLocation(source)?.name ?? null;
   return null;
 }
@@ -106,6 +115,24 @@ export async function saveDesignExport(
     return saved;
   }
   const { mime } = designExportFormats[source.format];
+  const cloud = process.env.TARGET_SYSTEM === 'web' && providerOf(source.project ?? source.drawingId ?? source.folderId);
+  if (process.env.TARGET_SYSTEM === 'workspace' || cloud) {
+    const remembered = driveExportLocation(source);
+    const direct = !chooseLocation && remembered;
+    try {
+      const result = await saveWorkspaceFile(new TextEncoder().encode(text), {
+        name: remembered?.name ?? designExportName(source.name, source.format),
+        id: direct ? remembered.id : null,
+        folderId: remembered?.folderId ?? source.folderId ?? source.project,
+        projectVersion: direct ? remembered.version : undefined,
+      }, mime, cloud || undefined);
+      rememberDriveExport(source, result);
+      return true;
+    } catch (error) {
+      if (!error) return false;
+      throw error;
+    }
+  }
   saveAs(
     new Blob([text], { type: mime + ';charset=utf-8' }),
     designExportName(source.name, source.format),
@@ -122,7 +149,7 @@ export async function bindDrawingExports(
     window.dispatchEvent(new Event(designExportChanged));
     if (source.project) window.dispatchEvent(new Event(projectFilesChanged));
   }
-  if (process.env.TARGET_SYSTEM === 'google') {
+  if (process.env.TARGET_SYSTEM === 'web' || process.env.TARGET_SYSTEM === 'workspace') {
     for (const format of Object.keys(
       designExportFormats,
     ) as DesignExportFormat[]) {

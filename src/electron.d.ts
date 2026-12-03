@@ -35,7 +35,7 @@ declare global {
             stopSimulation: (runId: string) => void;
             onSimulation: (callback: (runId: string, event: import('./simulation/contracts').EngineEvent) => void) => () => void;
             // Files
-            loadFile: (file?: { name: string, id: string }) => void;
+            loadFile: (file?: { name: string, id: string, project?: string }) => void;
             saveFile: (data: {
                 name: string;
                 id: FileIdType | string;

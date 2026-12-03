@@ -10,6 +10,8 @@ import {
 import { connect } from 'react-redux';
 import { ActionCreators } from 'redux-undo';
 import { docDrawing } from '../undo/undo';
+import { hierarchySymbolEvent } from '../../io/projectStorage';
+
 const mapStateToProps = (state: docDrawing) => {
   let target = null;
   if (state.altStore.contextMenu?.position) {
@@ -47,7 +49,7 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
       if (key.startsWith('hierarchy:')) {
         dispatch(actionCommand(null));
         const [, command, symbolId] = key.split(':');
-        window.dispatchEvent(new CustomEvent('tinycad:hierarchy-symbol', {
+        window.dispatchEvent(new CustomEvent(hierarchySymbolEvent, {
           detail: { command, symbolId: Number(symbolId) },
         }));
       } else if (key === 'undo') {

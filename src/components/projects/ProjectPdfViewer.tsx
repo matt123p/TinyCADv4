@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Spinner } from '@fluentui/react-components';
 import workerUrl from 'url:pdfjs-dist/build/pdf.worker.min.mjs';
@@ -16,6 +18,7 @@ export default function ProjectPdfViewer({
   name: string;
   onPageChange?(page: number): void;
 }) {
+  useUiTextLanguage();
   const canvas = useRef<HTMLCanvasElement>();
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1);
@@ -85,8 +88,8 @@ export default function ProjectPdfViewer({
 
   return (
     <>
-      {error && <p role="alert">{error}</p>}
-      {!pdf && !error && <Spinner label="Opening PDF…" />}
+      {error && <p role="alert">{uiText(error)}</p>}
+      {!pdf && !error && <Spinner label={uiText("Opening PDF…")} />}
       {pdf && (
         <>
           <div className="project-preview-actions">
@@ -96,11 +99,9 @@ export default function ProjectPdfViewer({
                 setError('');
                 setPage(page - 1);
               }}
-            >
-              Previous page
-            </Button>
+            >{uiText("Previous page")}</Button>
             <span role="status">
-              Page {page} of {pdf.numPages}
+               {uiText("Page")} {page}  {uiText("of")} {pdf.numPages}
             </span>
             <Button
               disabled={page === pdf.numPages}
@@ -108,14 +109,12 @@ export default function ProjectPdfViewer({
                 setError('');
                 setPage(page + 1);
               }}
-            >
-              Next page
-            </Button>
+            >{uiText("Next page")}</Button>
           </div>
           <canvas
             ref={canvas}
             role="img"
-            aria-label={`${name}, page ${page}`}
+            aria-label={uiText("{{value0}}, page {{value1}}", { value0: (name), value1: (page) })}
           />
         </>
       )}

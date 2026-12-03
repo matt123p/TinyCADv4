@@ -2,6 +2,8 @@ import { useOpenBoards } from '../../io/useOpenBoards';
 import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, editorHeaderDocument, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
 import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import type { ProjectWorkspaceLayout } from '../projects/ProjectWorkspace';
 import React, {
   FunctionComponent,
@@ -34,7 +36,7 @@ const ChatPanel = process.env.TARGET_SYSTEM === 'electron'
   ? lazy(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })))
   : null;
 
-const ProjectWorkspace = process.env.TARGET_SYSTEM === 'electron'
+const ProjectWorkspace = ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM)
   ? lazy(() => import('../projects/ProjectWorkspace'))
   : null;
 
@@ -129,6 +131,7 @@ function saveSidePanelWidth(width: number) {
 }
 
 export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
+  useUiTextLanguage();
   const dispatch = useDispatch();
   const store = useStore<docDrawing>();
   const boards = useOpenBoards();
@@ -256,7 +259,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     const target = event.target as HTMLElement;
     if (
       target.closest(
-        'input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]',
+        "input, textarea, [contenteditable=\"true\"], [role=\"dialog\"], [role=\"menu\"]",
       )
     ) {
       return;
@@ -272,7 +275,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
       <>
         {projectSidebar?.activityBar}
         <div
-          className={`side-panel-container${visible ? '' : ' side-panel-collapsed'}${sidePanelResizing ? ' side-panel-resizing' : ''}${projectSidebar ? ' project-side-panel' : ''}`}
+          className={`side-panel-container${visible ? '' : " side-panel-collapsed"}${sidePanelResizing ? " side-panel-resizing" : ''}${projectSidebar ? " project-side-panel" : ''}`}
           style={visible ? { width: sidePanelWidth } : undefined}
         >
           {visible && (
@@ -315,7 +318,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
         </Suspense>
       )}
       {activeBoard && !splitBoard ? null : documentToolbar ? (
-        <EditorToolbarFrame label="Editor toolbar" {...chatControls}>
+        <EditorToolbarFrame label={uiText("Editor toolbar")} {...chatControls}>
           {documentToolbar}
         </EditorToolbarFrame>
       ) : (

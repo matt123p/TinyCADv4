@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useId, useMemo } from 'react';
 import { ResultData } from '../../simulation/contracts';
 import {
@@ -19,6 +21,7 @@ export function MeasurementDiagram({
   result?: MeasurementResult;
   captured?: boolean;
 }) {
+  useUiTextLanguage();
   const id = useId().replace(/:/g, '');
   const model = useMemo(
     () => measurementDiagram(definition, data, result),
@@ -28,7 +31,7 @@ export function MeasurementDiagram({
   if (!points.length || (captured && !data))
     return (
       <figure
-        aria-label={`${measurementLabels[definition.kind]} measurement diagram`}
+        aria-label={uiText("{{value0}} measurement diagram", { value0: (measurementLabels[definition.kind]) })}
         style={{
           margin: '8px 0',
           padding: 8,
@@ -37,14 +40,11 @@ export function MeasurementDiagram({
         }}
       >
         <figcaption>
-          {measurementLabels[definition.kind]} · Selected acquisition
-        </figcaption>
-        <p role="status" style={{ color: '#a4262c', fontSize: 12 }}>
-          {(result?.state !== 'valid' && result?.explanation) ||
+          {measurementLabels[definition.kind]}  {uiText("· Selected acquisition")} </figcaption>
+        <p role="status" style={{ color: '#a4262c', fontSize: 12 }}>{(result?.state !== 'valid' && result?.explanation) ||
             (!data
-              ? 'Numerical data for this acquisition is no longer available. Run a new acquisition to view the captured signal.'
-              : model.description)}
-        </p>
+              ? uiText("Numerical data for this acquisition is no longer available. Run a new acquisition to view the captured signal.")
+              : model.description)}</p>
         {data && result?.explanation && (
           <p style={{ fontSize: 11 }}>{model.description}</p>
         )}
@@ -80,7 +80,7 @@ export function MeasurementDiagram({
     right = Math.max(40, Math.min(580, px(model.to)));
   return (
     <figure
-      aria-label={`${measurementLabels[definition.kind]} measurement diagram`}
+      aria-label={uiText("{{value0}} measurement diagram", { value0: (measurementLabels[definition.kind]) })}
       style={{
         margin: '8px 0',
         padding: 8,
@@ -101,12 +101,12 @@ export function MeasurementDiagram({
         <strong>
           {measurementLabels[definition.kind]} ·{' '}
           {model.actual
-            ? 'Selected acquisition'
-            : 'Illustration — not acquired data'}
+            ? uiText("Selected acquisition")
+            : uiText("Illustration — not acquired data")}
         </strong>
         {model.annotations && (
           <span>
-            Highlighted: {definition.from || 'start'} – {definition.to || 'end'}
+             {uiText("Highlighted:")} {definition.from || 'start'} – {definition.to || 'end'}
           </span>
         )}
       </figcaption>
@@ -215,7 +215,7 @@ export function MeasurementDiagram({
               >
                 {line.label}
                 {model.actual
-                  ? ` ${scopeQuantity(line.reading ?? line.value, model.unit)}`
+                  ? " " + String((scopeQuantity(line.reading ?? line.value, model.unit)))
                   : ''}
               </text>
             </g>

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
 import { execSync } from 'node:child_process';
 
 const rootDir = process.cwd();
@@ -122,6 +123,21 @@ function collectUsedTranslationKeys() {
     }
   }
 
+  const catalog = JSON.parse(fs.readFileSync(path.join(srcDir, 'i18n/uiCatalog.json'), 'utf8'));
+  for (const key of Object.values(catalog)) keySet.add(key);
+  for (const file of sourceFiles.filter((file) => !file.includes('/i18n/'))) {
+    const source = fs.readFileSync(file, 'utf8');
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    function visit(node) {
+      if (ts.isCallExpression(node) && node.expression.getText(ast) === 'uiText' &&
+          node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && !catalog[node.arguments[0].text]) {
+        throw new Error(`Unregistered UI text in ${file}: ${node.arguments[0].text}`);
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(ast);
+  }
   return keySet;
 }
 
@@ -182,6 +198,17 @@ function main() {
 
     const localeObject = loadLocaleObject(filePath);
     const localeKeySet = new Set(flattenKeys(localeObject));
+    const valueAt = (object, key) => key.split('.').reduce((value, part) => value?.[part], object);
+    const placeholders = (value) => [...String(value).matchAll(/{{\s*([^{}]+?)\s*}}/g)]
+      .map((match) => match[1]).sort().join(',');
+    for (const key of defaultKeySet) {
+      const value = valueAt(localeObject, key);
+      if (typeof value !== 'string' || !value.trim() ||
+          placeholders(value) !== placeholders(valueAt(defaultLocaleObject, key))) {
+        console.error(`Invalid or mismatched placeholders: ${locale}/${key}`);
+        hasLocaleMismatch = true;
+      }
+    }
 
     const missingKeys = [...defaultKeySet].filter((key) => !localeKeySet.has(key)).sort();
     const extraKeys = [...localeKeySet].filter((key) => !defaultKeySet.has(key)).sort();

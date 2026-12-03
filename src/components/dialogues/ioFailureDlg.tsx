@@ -1,4 +1,5 @@
-﻿import React, { FunctionComponent } from 'react';
+﻿import { uiText } from '../../i18n/uiText';
+import React, { FunctionComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -34,7 +35,7 @@ export const IoFailureDialog: FunctionComponent<IoFailureDialogProps> = (
             <p>
               {t('dialogues.ioFailure.message')}
             </p>
-            <p>{props.message?.toString()}</p>
+            <p>{uiText(props.message?.toString())}</p>
           </DialogContent>
           <DialogActions>
             <Button

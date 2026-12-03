@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chart, registerables, ChartDataset, ChartOptions } from 'chart.js';
 import zoomPlugin from 'chartjs-plugin-zoom';
@@ -122,6 +124,7 @@ export function Waveform({
   scopeView?: boolean;
   scopeTrigger?: { source: string; level: number };
 }) {
+  useUiTextLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   const chart = useRef<Chart<'line'>>();
   const localViewport = useRef<{ min: number; max: number }>();
@@ -180,9 +183,9 @@ export function Waveform({
   const count = scale?.real.length || selected[0]?.real.length || 0;
   const xLabel =
     data.scale === 'time'
-      ? 'Time (s)'
+      ? uiText("Time (s)")
       : data.scale === 'frequency'
-      ? 'Frequency (Hz)'
+      ? uiText("Frequency (Hz)")
       : scale
       ? `${scale.name} (${scale.unit})`
       : 'Sample';
@@ -221,9 +224,7 @@ export function Waveform({
         channelScales?.[v.name]?.color || colors[index % colors.length];
       append(
         {
-          label: `${
-            signalLabels?.[v.name] || signalLabel(v.name)
-          } (${displayUnit(v, mode)})`,
+          label: String((signalLabels?.[v.name] || signalLabel(v.name))) + " (" + String((displayUnit(v, mode))) + ")",
           yAxisID: axis,
           data: [],
           borderColor: color,
@@ -241,9 +242,7 @@ export function Waveform({
       if (previous)
         append(
           {
-            label: `${
-              signalLabels?.[v.name] || signalLabel(v.name)
-            } baseline (${displayUnit(v, mode)})`,
+            label: uiText("{{value0}} baseline ({{value1}})", { value0: (signalLabels?.[v.name] || signalLabel(v.name)), value1: (displayUnit(v, mode)) }),
             yAxisID: axis,
             data: [],
             borderColor: color,
@@ -263,9 +262,7 @@ export function Waveform({
         if (source && overlay.data.scale === data.scale)
           append(
             {
-              label: `${overlay.label} · ${
-                signalLabels?.[v.name] || signalLabel(v.name)
-              }`,
+              label: String((overlay.label)) + " · " + String((signalLabels?.[v.name] || signalLabel(v.name))),
               yAxisID: `y${units.indexOf(axisKey(v))}`,
               data: [],
               borderColor: colors[(index + 1) % colors.length],
@@ -283,7 +280,7 @@ export function Waveform({
         title: {
           display: !scopeView,
           text:
-            axisLabels.x || (channelScales ? 'Time from trigger (ms)' : xLabel),
+            axisLabels.x || (channelScales ? uiText("Time from trigger (ms)") : xLabel),
           ...(channelScales ? { color: '#dbeaf4' } : {}),
         },
         grid: {
@@ -339,11 +336,11 @@ export function Waveform({
             ? `${unit} (V)`
             : axisLabels[unit] ||
               {
-                V: 'Voltage (V)',
-                A: 'Current (A)',
-                W: 'Power (W)',
-                '°': 'Phase (°)',
-                dB: 'Magnitude (dB)',
+                V: uiText("Voltage (V)"),
+                A: uiText("Current (A)"),
+                W: uiText("Power (W)"),
+                '°': uiText("Phase (°)"),
+                dB: uiText("Magnitude (dB)"),
               }[unit] ||
               unit,
         },
@@ -372,7 +369,7 @@ export function Waveform({
                   const { ctx, chartArea } = instance;
                   if (!chartArea) return;
                   ctx.save();
-                  ctx.font = 'bold 11px Consolas,monospace';
+                  ctx.font = "bold 11px Consolas,monospace";
                   units.forEach((unit, index) => {
                     const channel = channelScales?.[unit];
                     const axis = instance.scales[`y${index}`];
@@ -430,7 +427,7 @@ export function Waveform({
                       ctx.moveTo(x, chartArea.top);
                       ctx.lineTo(x, chartArea.bottom);
                       ctx.stroke();
-                      ctx.font = '10px Segoe UI';
+                      ctx.font = "10px Segoe UI";
                       ctx.fillText(
                         `Cursor ${i ? 'B' : 'A'}`,
                         Math.min(x + 3, chartArea.right - 48),
@@ -454,7 +451,7 @@ export function Waveform({
               layout: { padding: { left: 28, right: 16, top: 10, bottom: 10 } },
             }
           : {}),
-        font: { family: 'Segoe UI, sans-serif' },
+        font: { family: "Segoe UI, sans-serif" },
         interaction: { mode: 'nearest', intersect: false },
         scales,
         plugins: {
@@ -463,7 +460,7 @@ export function Waveform({
             position: 'top',
             labels: {
               boxWidth: 16,
-              font: { family: 'Segoe UI, sans-serif' },
+              font: { family: "Segoe UI, sans-serif" },
               ...(channelScales ? { color: '#dbeaf4' } : {}),
             },
           },
@@ -572,8 +569,8 @@ export function Waveform({
                   size="small"
                   appearance="subtle"
                   icon={<SearchRegular />}
-                  aria-label="Zoom"
-                  title="Zoom"
+                  aria-label={uiText("Zoom")}
+                  title={uiText("Zoom")}
                 />
               </MenuTrigger>
               <MenuPopover>
@@ -581,33 +578,23 @@ export function Waveform({
                   <MenuItem
                     icon={<ZoomFitRegular />}
                     onClick={() => chart.current?.resetZoom()}
-                  >
-                    Fit
-                  </MenuItem>
+                  >{uiText("Fit")}</MenuItem>
                   <MenuItem
                     icon={<ZoomInRegular />}
                     onClick={() => chart.current?.zoom(1.5)}
-                  >
-                    Zoom in
-                  </MenuItem>
+                  >{uiText("Zoom in")}</MenuItem>
                   <MenuItem
                     icon={<ZoomOutRegular />}
                     onClick={() => chart.current?.zoom(1 / 1.5)}
-                  >
-                    Zoom out
-                  </MenuItem>
+                  >{uiText("Zoom out")}</MenuItem>
                   <MenuItem
                     icon={<ArrowLeftRegular />}
                     onClick={() => chart.current?.pan({ x: 100 })}
-                  >
-                    Scroll left
-                  </MenuItem>
+                  >{uiText("Scroll left")}</MenuItem>
                   <MenuItem
                     icon={<ArrowRightRegular />}
                     onClick={() => chart.current?.pan({ x: -100 })}
-                  >
-                    Scroll right
-                  </MenuItem>
+                  >{uiText("Scroll right")}</MenuItem>
                 </MenuList>
               </MenuPopover>
             </Menu>
@@ -618,22 +605,20 @@ export function Waveform({
                 size="small"
                 appearance="subtle"
                 icon={<MoreHorizontalRegular />}
-                aria-label="Chart menu"
-                title="Chart menu"
+                aria-label={uiText("Chart menu")}
+                title={uiText("Chart menu")}
               />
             </MenuTrigger>
             <MenuPopover>
               <MenuList>
                 <Menu>
                   <MenuTrigger disableButtonEnhancement>
-                    <MenuItem icon={<OptionsRegular />}>
-                      Chart options and cursors
-                    </MenuItem>
+                    <MenuItem icon={<OptionsRegular />}>{uiText("Chart options and cursors")}</MenuItem>
                   </MenuTrigger>
                   <MenuPopover>
                     <div
                       role="group"
-                      aria-label="Chart options and cursors"
+                      aria-label={uiText("Chart options and cursors")}
                       style={{
                         padding: 12,
                         width: 320,
@@ -641,32 +626,32 @@ export function Waveform({
                         overflowY: 'auto',
                       }}
                     >
-                      <Field label="Display" size="small">
+                      <Field label={uiText("Display")} size="small">
                         <Select
                           size="small"
                           value={mode}
                           onChange={(_, d) => setMode(d.value as DisplayMode)}
                         >
-                          <option value="real">Real</option>
-                          <option value="magnitude">Magnitude</option>
-                          <option value="db">Magnitude (dB)</option>
-                          <option value="phase">Phase (°)</option>
+                          <option value="real">{uiText("Real")}</option>
+                          <option value="magnitude">{uiText("Magnitude")}</option>
+                          <option value="db">{uiText("Magnitude (dB)")}</option>
+                          <option value="phase">{uiText("Phase (°)")}</option>
                         </Select>
                       </Field>
 
                       {!channelScales && (
                         <div style={row}>
                           <Checkbox
-                            label="Logarithmic horizontal axis"
+                            label={uiText("Logarithmic horizontal axis")}
                             checked={logX}
                             onChange={(_, d) => setLogX(!!d.checked)}
                           />
                           <Checkbox
-                            label="Grid"
+                            label={uiText("Grid")}
                             checked={grid}
                             onChange={(_, d) => setGrid(!!d.checked)}
                           />
-                          <Field label="Horizontal axis" size="small">
+                          <Field label={uiText("Horizontal axis")} size="small">
                             <Input
                               size="small"
                               value={axisLabels.x ?? xLabel}
@@ -678,13 +663,13 @@ export function Waveform({
                           {units.map((unit) => (
                             <Field
                               key={unit}
-                              label={`${unit} axis label`}
+                              label={uiText("{{value0}} axis label", { value0: (unit) })}
                               size="small"
                             >
                               <Input
                                 size="small"
                                 value={axisLabels[unit] ?? ''}
-                                placeholder={`Automatic (${unit})`}
+                                placeholder={uiText("Automatic ({{value0}})", { value0: (unit) })}
                                 onChange={(_, d) =>
                                   setAxisLabels({
                                     ...axisLabels,
@@ -699,7 +684,7 @@ export function Waveform({
                       {count > 0 && (
                         <>
                           <label>
-                            Cursor A{' '}
+                             {uiText("Cursor A")}{' '}
                             <input
                               type="range"
                               min={0}
@@ -711,7 +696,7 @@ export function Waveform({
                             />
                           </label>
                           <label>
-                            Cursor B{' '}
+                             {uiText("Cursor B")}{' '}
                             <input
                               type="range"
                               min={0}
@@ -769,9 +754,7 @@ export function Waveform({
                       'text/csv;charset=utf-8',
                     )
                   }
-                >
-                  Download CSV
-                </MenuItem>
+                >{uiText("Download CSV")}</MenuItem>
                 <MenuItem
                   icon={<ImageRegular />}
                   onClick={() =>
@@ -785,9 +768,7 @@ export function Waveform({
                       setTimeout(() => URL.revokeObjectURL(url), 1000);
                     })
                   }
-                >
-                  Download image
-                </MenuItem>
+                >{uiText("Download image")}</MenuItem>
               </MenuList>
             </MenuPopover>
           </Menu>
@@ -805,11 +786,9 @@ export function Waveform({
         <canvas
           ref={canvas}
           role="img"
-          aria-label={`Simulation chart. Signals: ${
-            selected
+          aria-label={uiText("Simulation chart. Signals: {{value0}}. Use the controls to zoom and pan, or download CSV for all samples.", { value0: (selected
               .map((v) => signalLabels?.[v.name] || signalLabel(v.name))
-              .join(', ') || 'none selected'
-          }. Use the controls to zoom and pan, or download CSV for all samples.`}
+              .join(', ') || 'none selected') })}
         />
       </div>
     </div>

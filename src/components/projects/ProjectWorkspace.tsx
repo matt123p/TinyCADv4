@@ -1,6 +1,9 @@
 import { isBoardFile } from '../../../shared/drawingFiles';
 import { boardOpened } from '../../io/boardWorkspaceEvents';
 import type { useOpenBoards } from '../../io/useOpenBoards';
+import { uiText } from "../../i18n/uiText";
+import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
+import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useSelector, useStore } from 'react-redux';
 import { ActionCreators } from 'redux-undo';
@@ -11,6 +14,7 @@ import {
   ArrowUndoRegular,
   BranchForkRegular,
   DismissRegular,
+  DocumentAddRegular,
   FolderOpenRegular,
   FolderRegular,
   LibraryRegular,
@@ -19,7 +23,7 @@ import {
 } from '@fluentui/react-icons';
 import { isDrawingFile } from '../../../shared/drawingFiles';
 import { isProjectFile } from '../../../shared/projectFiles';
-import { fileSave, saveSchematicFile } from '../../io/files';
+import { fileSave, saveSchematicFile, rememberDrawingUse } from '../../io/files';
 import { bindDrawingExports } from '../../io/designExports';
 import type { GitSnapshot } from '../../io/projectGit';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
@@ -54,7 +58,9 @@ import {
   checkProjectOpen,
   projectFilesChanged,
   projectFolderOpened,
+  openProjectDrawing,
   hierarchyDropEvent,
+  hierarchySymbolEvent,
 } from '../../io/projectStorage';
 import type { ProjectItem, ProjectLocation, ProjectOpenLocation } from '../../io/projectStorage';
 import type { HierarchyDesign } from '../../io/projectHierarchyBrowser';
@@ -67,7 +73,7 @@ import {
   dirtyProjectDocument,
   useProjectDocuments,
 } from '../../io/useProjectDocuments';
-import { actionCommand, actionFindSelection, actionSetDocument, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
+import { actionCommand, actionFindSelection, actionSetDocument, actionSheetAdd, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
 import SidePanelContainer from '../../state/containers/sidePanelContainer';
 import {
   activeSchematicTabKey,
@@ -88,7 +94,7 @@ import ProjectDocumentEditor from './ProjectDocumentEditor';
 import type { ProjectTextEditor } from './ProjectDocumentEditor';
 import ProjectFileBrowser from './ProjectFileBrowser';
 import ProjectHierarchyBrowser from './ProjectHierarchyBrowser';
-import type { BrowserFile } from './ProjectFileBrowser';
+import type { BrowserFile, ProjectFileBrowserHandle } from './ProjectFileBrowser';
 import ProjectSourceControl from './ProjectSourceControl';
 import ProjectFileTabs from './ProjectFileTabs';
 import type { ChatProject } from '../../chat/project-context';
@@ -156,6 +162,7 @@ export default function ProjectWorkspace({
 }) {
   const { t } = useTranslation();
   const sidebarId = useId();
+  const fileBrowser = useRef<ProjectFileBrowserHandle>(null);
   const store = useStore<docDrawing>();
   const { dispatch } = store;
   const state = useSelector(
@@ -329,6 +336,18 @@ export default function ProjectWorkspace({
     );
   }
 
+  useEffect(() => {
+    if (!browserProjectHost || !root) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!hasDirtyDrawings() && !documents.hasDirty() && !documents.isSaving() &&
+          !store.getState().altStore.saveInProgress) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [root, documents.hasDirty, documents.isSaving]);
+
   function canReplace(message: string) {
     if (
       transition.current ||
@@ -398,6 +417,7 @@ export default function ProjectWorkspace({
         documents.select();
         dispatch(drawing);
         dispatch(ActionCreators.clearHistory());
+        rememberDrawingUse(dispatch, file, projectRoot.current?.id);
       }
     } else if (!(await documents.open(file, canOpen)) || !canOpen()) {
       return;
@@ -444,7 +464,7 @@ export default function ProjectWorkspace({
     setShowSidebar(true);
     setGitCount(0);
     setGitSnapshot(undefined);
-    saveStartupMode('project');
+    if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('project');
     try {
       await startProjectLibraries(next.id, dispatch, store.getState).catch(report);
       if (next.initialDrawing) {
@@ -525,7 +545,7 @@ export default function ProjectWorkspace({
   }
 
   function leave() {
-    if (!root || !canReplace('Close the project and discard unsaved changes?'))
+    if (!root || !canReplace(uiText("Close the project and discard unsaved changes?")))
       return;
     opening.current++;
     documents.clear();
@@ -540,7 +560,7 @@ export default function ProjectWorkspace({
     setPinned([]);
     markPreview();
     setError('');
-    saveStartupMode('single');
+    if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('single');
   }
 
   function closeSchematics(keys: ReadonlySet<string>) {
@@ -725,6 +745,7 @@ export default function ProjectWorkspace({
                 tab.history.present.drawingVersion,
               ),
             );
+            rememberDrawingUse(dispatch, meta, root?.id);
             const savedKey = schematicFileTabKey({ ...tab.file, id: meta.id, name: meta.name });
             if (savedKey && savedKey !== key) replaceTabKey(key, savedKey);
             if (!tab.file.id && typeof meta.id === 'string') {
@@ -834,13 +855,14 @@ export default function ProjectWorkspace({
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('project') === '1') {
+    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
       void openLaunchedProject(store.getState).catch(report);
       return;
     }
     if (
+      process.env.TARGET_SYSTEM === 'web' ||
       startupMode() !== 'project' ||
-      ['project', 'file', 'library', 'action', 'workspace'].some((name) => params.has(name))
+      ['project', 'file', 'library', 'action', 'state', 'workspace'].some((name) => params.has(name))
     )
       return;
     void projectRequest({ operation: 'recent-project-folder' })
@@ -853,6 +875,16 @@ export default function ProjectWorkspace({
   useEffect(() => {
     const onOpen = (event: CustomEvent<ProjectOpenLocation>) => {
       void enter(event.detail).catch(report);
+    };
+    const onOpenDrawing = (event: WindowEventMap[typeof openProjectDrawing]) => {
+      const location = projectRoot.current;
+      if (!location) return;
+      event.preventDefault();
+      if (!isInside(location.id, event.detail.id)) {
+        report(new Error(t('browserStorage.chooseSchematicInProject')));
+        return;
+      }
+      void open({ ...event.detail, ancestors: [] }, 'keep').catch(report);
     };
     const onCheckOpen = (event: Event) => {
       const boardsToClose = root ? projectBoards : boards.get().tabs;
@@ -890,7 +922,7 @@ export default function ProjectWorkspace({
         editHistory(event.detail);
     };
     const onConfirmClose = (event: Event) => {
-      if (root && !canReplace('Quit and discard unsaved project changes?'))
+      if (root && !canReplace(uiText("Quit and discard unsaved project changes?")))
         event.preventDefault();
     };
     const onBoard = (event: WindowEventMap[typeof boardOpened]) => {
@@ -915,6 +947,7 @@ export default function ProjectWorkspace({
     };
     window.addEventListener(boardOpened, onBoard);
     window.addEventListener(projectFolderOpened, onOpen);
+    window.addEventListener(openProjectDrawing, onOpenDrawing);
     window.addEventListener(checkProjectOpen, onCheckOpen);
     window.addEventListener(closeProjectMode, onClose);
     window.addEventListener(newProjectDesign, onNewDesign);
@@ -925,6 +958,7 @@ export default function ProjectWorkspace({
     return () => {
       window.removeEventListener(boardOpened, onBoard);
       window.removeEventListener(projectFolderOpened, onOpen);
+      window.removeEventListener(openProjectDrawing, onOpenDrawing);
       window.removeEventListener(checkProjectOpen, onCheckOpen);
       window.removeEventListener(closeProjectMode, onClose);
       window.removeEventListener(newProjectDesign, onNewDesign);
@@ -1020,7 +1054,7 @@ export default function ProjectWorkspace({
     const closing = new Set(keys);
     const dirty = tabs.filter((tab) => closing.has(tab.key) && tab.dirty);
     if (dirty.length && !window.confirm(
-      `Discard unsaved changes in ${dirty.map(({ name }) => name).join(', ')}?`,
+      uiText("Discard unsaved changes in {{value0}}?", { value0: (dirty.map(({ name }) => name).join(', ')) }),
     )) return;
     const index = tabs.findIndex(({ key }) => key === selection);
     const next = closing.has(selection)
@@ -1130,7 +1164,7 @@ export default function ProjectWorkspace({
     refresh();
     window.addEventListener('focus', refresh);
     window.addEventListener(projectFilesChanged, refresh);
-    const unsubscribe = window.electronAPI.onProjectFoldersChanged(refresh);
+    const unsubscribe = onProjectFoldersChanged(refresh);
     return () => {
       revision++;
       clearTimeout(timer);
@@ -1180,8 +1214,7 @@ export default function ProjectWorkspace({
 
   useEffect(() => {
     if (!root) return;
-    const listener = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
+    const listener = (event: WindowEventMap[typeof hierarchySymbolEvent]) => {
       const { command, symbolId } = event.detail;
       if (command !== 'open' && command !== 'refresh' && command !== 'change') return;
       const { altStore, docStore: { present } } = store.getState();
@@ -1203,7 +1236,9 @@ export default function ProjectWorkspace({
           });
           if (!stillCurrent()) return;
           const { id, folder } = linked;
-          await open({ id, name: id.split(/[\\/]/).at(-1), folder, ancestors: [] }, 'keep', linked);
+          const file: BrowserFile = { id, name: id.split(/[\\/]/).at(-1), folder, ancestors: [] };
+          await open(file, 'keep', linked);
+          showHierarchyCircuit(schematicFileTabKey(file));
         } else {
           let placement = item;
           if (command === 'change') {
@@ -1233,26 +1268,14 @@ export default function ProjectWorkspace({
       if (command === 'change') requestAnimationFrame(() => void handle().catch(report));
       else void handle().catch(report);
     };
-    const choose = () => {
-      if (!activeKey || documents.active || !hierarchySheet ||
-          hierarchySheet.hierarchicalSymbol || hierarchySheet.kind === 'simulation') return;
-      const drawing = store.getState().docStore.present.drawing;
-      void projectRequest({ operation: 'choose-hierarchical-drawing', project: root.id })
-        .then((file) => {
-          if (file && projectRoot.current === root && drawing === store.getState().docStore.present.drawing)
-            return insertHierarchy(file.id);
-        }).catch(report);
-    };
-    window.addEventListener('tinycad:hierarchy-symbol', listener);
-    window.addEventListener('tinycad:insert-hierarchical-symbol', choose);
+    window.addEventListener(hierarchySymbolEvent, listener);
     const drop = (event: WindowEventMap[typeof hierarchyDropEvent]) => {
       if (event.detail.project === root.id)
         void insertHierarchy(event.detail.id, event.detail.point).catch(report);
     };
     window.addEventListener(hierarchyDropEvent, drop);
     return () => {
-      window.removeEventListener('tinycad:hierarchy-symbol', listener);
-      window.removeEventListener('tinycad:insert-hierarchical-symbol', choose);
+      window.removeEventListener(hierarchySymbolEvent, listener);
       window.removeEventListener(hierarchyDropEvent, drop);
     };
   });
@@ -1263,6 +1286,16 @@ export default function ProjectWorkspace({
     .find((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol && !!item._hierarchicalError);
   const canInsertHierarchy = !!(activeKey && (!activeBoard || splitBoard && !boardFocus) && !openDocument && hierarchySheet &&
     !hierarchySheet.hierarchicalSymbol && hierarchySheet.kind !== 'simulation');
+  const canAddHierarchySymbol = !!(activeKey && !openDocument &&
+    !state.docStore.present.drawing.sheets.some((part) => part.hierarchicalSymbol));
+
+  function addHierarchySymbol() {
+    const current = store.getState();
+    if (projectRoot.current !== root || transition.current || saveLock.current ||
+        current.altStore.saveInProgress || activeSchematicTabKey(current) !== activeKey ||
+        current.docStore.present.drawing.sheets.some((part) => part.hierarchicalSymbol)) return;
+    dispatch(actionSheetAdd(uiText("Hierarchical Symbol"), true));
+  }
 
   async function insertHierarchy(fileId: string, point?: Coordinate) {
     const currentState = store.getState();
@@ -1290,16 +1323,21 @@ export default function ProjectWorkspace({
       const folder = design.id.slice(0, Math.max(root.id.length, design.id.lastIndexOf(pathSeparator(root.id))));
       await open({ id: design.id, name: design.filename, folder, ancestors: [] }, 'keep');
     }
+    const key = design.tab ?? schematicFileTabKey({ id: design.id, name: design.filename });
+    if (showHierarchyCircuit(key) && design.tab) keepOpen(design.tab);
+  }
+
+  function showHierarchyCircuit(key: string) {
     const current = store.getState();
     if (projectRoot.current !== root ||
-        activeSchematicTabKey(current) !== (design.tab ?? schematicFileTabKey({ id: design.id, name: design.filename })))
-      return;
-    if (design.tab) keepOpen(design.tab);
+        activeSchematicTabKey(current) !== key)
+      return false;
     const { drawing, view } = current.docStore.present;
     if (drawing.sheets[view.selected_sheet]?.hierarchicalSymbol) {
       const circuit = drawing.sheets.findIndex((sheet) => !sheet.hierarchicalSymbol && sheet.kind !== 'simulation');
       if (circuit !== -1) dispatch(actionSheetSelect(circuit));
     }
+    return true;
   }
 
   return children({
@@ -1314,7 +1352,7 @@ export default function ProjectWorkspace({
       visible: showSidebar,
       showFootprints: () => { setPanel('libraries'); setShowSidebar(true); },
       activityBar: (
-        <nav className="project-activity-bar" aria-label="Project views">
+        <nav className="project-activity-bar" aria-label={t('browserStorage.projectViews')}>
           <SidePanelToggle
             className="project-sidebar-toggle"
             expanded={showSidebar}
@@ -1324,17 +1362,17 @@ export default function ProjectWorkspace({
           <Button
             appearance="subtle"
             icon={<FolderRegular />}
-            aria-label="Files"
-            title="Files"
+            aria-label={t('browserStorage.files')}
+            title={t('browserStorage.files')}
             aria-controls={sidebarId}
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
           />
-          <Button
+          {process.env.TARGET_SYSTEM === 'electron' && <Button
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
-            title={gitCount ? `Git (${gitCount} changes)` : 'Git'}
+            title={gitCount ? uiText("Git ({{value0}} changes)", { value0: (gitCount) }) : 'Git'}
             aria-controls={sidebarId}
             aria-pressed={showSidebar && panel === 'git'}
             onClick={() => selectPanel('git')}
@@ -1344,7 +1382,7 @@ export default function ProjectWorkspace({
                 {gitCount}
               </span>
             )}
-          </Button>
+          </Button>}
           <Button
             appearance="subtle"
             icon={<LibraryRegular />}
@@ -1366,15 +1404,15 @@ export default function ProjectWorkspace({
           <Button
             appearance="subtle"
             icon={<FolderOpenRegular />}
-            aria-label="Open Project Folder…"
-            title="Open Project Folder…"
+            aria-label={t('browserStorage.openProjectFolder')}
+            title={t('browserStorage.openProjectFolder')}
             onClick={openFolder}
           />
           <Button
             appearance="subtle"
             icon={<DismissRegular />}
-            aria-label="Close project"
-            title="Close project"
+            aria-label={t('browserStorage.closeProject')}
+            title={t('browserStorage.closeProject')}
             onClick={leave}
           />
         </nav>
@@ -1382,7 +1420,7 @@ export default function ProjectWorkspace({
       content: (
         <aside
           className="project-workspace-sidebar side-panel-surface"
-          aria-label="Project sidebar"
+          aria-label={t('browserStorage.projectSidebar')}
           id={sidebarId}
           hidden={!showSidebar}
         >
@@ -1391,6 +1429,7 @@ export default function ProjectWorkspace({
             hidden={panel !== 'files' || restoring}
           >
             <ProjectFileBrowser
+              ref={fileBrowser}
               key={root.id}
               root={root}
               active={selectedId}
@@ -1424,7 +1463,7 @@ export default function ProjectWorkspace({
               removed={closeRemovedFiles}
             />
           </div>
-          <div
+          {process.env.TARGET_SYSTEM === 'electron' && <div
             className="project-git-panel"
             hidden={panel !== 'git' || restoring}
           >
@@ -1439,13 +1478,14 @@ export default function ProjectWorkspace({
               saveOpenFiles={saveAll}
               refreshOpenFiles={refreshOpenFiles}
             />
-          </div>
+          </div>}
           <div
             className="project-hierarchy-panel"
             hidden={panel !== 'hierarchy' || restoring}
           >
             <ProjectHierarchyBrowser key={root.id} project={root.id} state={state}
               showActive={!openDocument} canInsert={canInsertHierarchy}
+              addSymbol={canAddHierarchySymbol ? addHierarchySymbol : undefined}
               open={openHierarchyDesign} insert={insertHierarchy} report={report} />
           </div>
           <div
@@ -1458,11 +1498,9 @@ export default function ProjectWorkspace({
       ),
     },
     status: error ? (
-      <p className="project-error" role="alert">
-        {error}
-      </p>
+      <p className="project-error" role="alert">{uiText(error)}</p>
     ) : restoring ? (
-      <p role="status">Restoring project tabs…</p>
+      <p role="status">{uiText("Restoring project tabs…")}</p>
     ) : unresolvedLink ? (
       <p className="project-error" role="status">
         {unresolvedLink.hierarchicalFile} · {unresolvedLink._hierarchicalError}
@@ -1492,6 +1530,7 @@ export default function ProjectWorkspace({
     saveBlocked: saveAllAction?.disabled,
     documentToolbar: root && (openDocument || !tabs.length) && (
       <>
+        {browserProjectHost && <WorkspaceDocumentMenus />}
         <ToolbarButton
           icon={<SaveRegular />}
           aria-label={t('toolbar.save')}
@@ -1504,15 +1543,15 @@ export default function ProjectWorkspace({
         <EditorToolbarDivider />
         <ToolbarButton
           icon={<ArrowUndoRegular />}
-          aria-label="Undo"
-          title="Undo"
+          aria-label={uiText("Undo")}
+          title={uiText("Undo")}
           disabled={!textEditor?.canUndo}
           onClick={() => editHistory('undo')}
         />
         <ToolbarButton
           icon={<ArrowRedoRegular />}
-          aria-label="Redo"
-          title="Redo"
+          aria-label={uiText("Redo")}
+          title={uiText("Redo")}
           disabled={!textEditor?.canRedo}
           onClick={() => editHistory('redo')}
         />
@@ -1520,7 +1559,23 @@ export default function ProjectWorkspace({
     ),
     document: root && (documents.files.length > 0 || !tabs.length) && (
       <div className="project-document-area" hidden={!openDocument && !!tabs.length}>
-        {!tabs.length && <p className="project-empty-editor">Open a project file to get started.</p>}
+        {!tabs.length && (
+          <div className="project-empty-editor">
+            <p>{uiText("Open a project file to get started.")}</p>
+            <Button
+              appearance="primary"
+              icon={<DocumentAddRegular />}
+              disabled={restoring}
+              onClick={() => {
+                selectPanel('files');
+                setShowSidebar(true);
+                fileBrowser.current?.createSchematic();
+              }}
+            >
+              {t('toolbar.newDesign')}
+            </Button>
+          </div>
+        )}
         {documents.files.map((file) => (
           <ProjectDocumentEditor
             key={file.id}

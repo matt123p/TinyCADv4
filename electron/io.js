@@ -10,12 +10,23 @@ import Store from 'electron-store';
 
 const store = new Store();
 
-export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject) {
+export function isFileInsideProject(project, file) {
+    if (!project) return false;
+    try {
+        const relative = path.relative(fs.realpathSync(project), fs.realpathSync(file));
+        return relative !== '' && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    } catch {
+        // Unknown or unavailable paths must never replace an active project's drawing.
+        return false;
+    }
+}
+
+export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode = false, projectRoot) {
     if (typeof file === 'string') {
-        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject);
+        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else if (file?.id) {
-        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject);
+        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else {
         dialog.showOpenDialog({
@@ -28,13 +39,17 @@ export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openPro
         }).then(result => {
             if (!result.canceled && result.filePaths.length > 0) {
                 const currentFilePath = result.filePaths[0];
-                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject);
+                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
             }
         });
     }
 }
 
-function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject) {
+function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot) {
+    if (projectMode && !isFileInsideProject(projectRoot, filePath)) {
+        openNewWindow(filePath);
+        return;
+    }
     if (isProjectFile(filePath) && openProject) {
         openProject(filePath);
         return;
@@ -55,14 +70,20 @@ function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, ope
     }
 
     // Otherwise load normally
-    readFileInternal(mainWindow, filePath);
+    readFileInternal(mainWindow, filePath, projectMode);
 }
 
-function readFileInternal(mainWindow, currentFilePath) {
+function readFileInternal(mainWindow, currentFilePath, projectMode) {
     fs.readFile(currentFilePath, (err, data) => {
         if (!err) {
-            addRecentFile(mainWindow, currentFilePath);
-            mainWindow.webContents.send('file-loaded', { name: path.basename(currentFilePath), id: currentFilePath, folderId: path.dirname(currentFilePath), content: data });
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
+            mainWindow.webContents.send('file-loaded', {
+                name: path.basename(currentFilePath),
+                id: currentFilePath,
+                ...(isBoardFile(currentFilePath) && { folderId: path.dirname(currentFilePath) }),
+                content: data,
+            });
         }
         else {
             removeRecentFile(mainWindow, currentFilePath);
@@ -71,14 +92,14 @@ function readFileInternal(mainWindow, currentFilePath) {
     });
 }
 
-export function saveFile(mainWindow, data) {
+export function saveFile(mainWindow, data, projectMode = false) {
     const pcb = isBoardFile(data.name);
     const compressed = !pcb && isCompressedDrawing(data.content);
     const normalizePath = pcb ? boardFileName : (filename) => drawingFileName(filename, compressed);
     const name = normalizePath(data.name);
     const folder = data.id ? path.dirname(data.id) : typeof data.folderId === 'string' ? ((isDrawingFile(data.folderId) || isBoardFile(data.folderId)) ? path.dirname(data.folderId) : data.folderId) : '';
     if (data.id && path.basename(data.id) === name) {
-        saveFileInternal(mainWindow, data.id, data.content, normalizePath, pcb ? data.expectedVersion : undefined);
+        saveFileInternal(mainWindow, data.id, data.content, normalizePath, projectMode, pcb ? data.expectedVersion : undefined);
     }
     else {
         dialog.showSaveDialog({
@@ -86,7 +107,7 @@ export function saveFile(mainWindow, data) {
             defaultPath: path.join(folder, name),
         }).then(result => {
             if (!result.canceled && result.filePath) {
-                saveFileInternal(mainWindow, result.filePath, data.content, normalizePath);
+                saveFileInternal(mainWindow, result.filePath, data.content, normalizePath, projectMode);
             }
             else {
                 mainWindow.webContents.send('file-saved', { success: false });
@@ -95,7 +116,7 @@ export function saveFile(mainWindow, data) {
     }
 }
 
-function saveFileInternal(mainWindow, currentFilePath, content, normalizePath, expectedVersion) {
+function saveFileInternal(mainWindow, currentFilePath, content, normalizePath, projectMode, expectedVersion) {
     const normalizedPath = normalizePath(currentFilePath);
     if (normalizedPath !== currentFilePath && fs.existsSync(normalizedPath)) {
         mainWindow.webContents.send('file-saved', { success: false });
@@ -121,7 +142,8 @@ function saveFileInternal(mainWindow, currentFilePath, content, normalizePath, e
             mainWindow.webContents.send('file-saved', { success: false, error: err.message });
             if (!expectedVersion) error(mainWindow, err);
         } else {
-            addRecentFile(mainWindow, currentFilePath);
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
             mainWindow.webContents.send('file-saved', { success: true, name: path.basename(currentFilePath), id: currentFilePath });
         }
     });
@@ -141,8 +163,9 @@ function addRecentFile(mainWindow, filePath) {
     sendRecentFiles(mainWindow);
 }
 
-function removeRecentFile(mainWindow, filePath) {
+export function removeRecentFile(mainWindow, filePath) {
     let recentFiles = store.get('recentFiles') || [];
+    if (!recentFiles.includes(filePath)) return;
     recentFiles = recentFiles.filter(file => file !== filePath);
     store.set('recentFiles', recentFiles);
     sendRecentFiles(mainWindow);

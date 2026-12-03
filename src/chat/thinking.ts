@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/uiText";
 import { ProviderSettings, ProviderKind } from './types';
 export const thinkingLevels: Record<ProviderKind, string[]> = {
   openai: [
@@ -91,9 +92,9 @@ export function sliderThinkingLevel(
 export function thinkingLabel(provider: ProviderKind, level?: string): string {
   const levels = sliderThinkingLevels(provider),
     value = sliderThinkingLevel(provider, level);
-  if (value === levels[0]) return 'Minimal';
-  if (value === levels[levels.length - 1]) return 'Max';
+  if (value === levels[0]) return uiText('Minimal');
+  if (value === levels[levels.length - 1]) return uiText('Max');
   return value === 'xhigh'
-    ? 'Very high'
-    : value.charAt(0).toUpperCase() + value.slice(1);
+    ? uiText("Very high")
+    : uiText(value.charAt(0).toUpperCase() + value.slice(1));
 }

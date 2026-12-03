@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import {
   GeminiGoogleConnection as Connection,
@@ -22,6 +24,7 @@ export function GeminiGoogleConnection({
   onConnected: (connection: Connection, models: string[]) => void;
   onDisconnected: () => void;
 }) {
+  useUiTextLanguage();
   const [project, setProject] = useState(
     () => connection?.projectId || defaultGeminiProject(),
   );
@@ -78,7 +81,7 @@ export function GeminiGoogleConnection({
         setError(
           e instanceof Error
             ? e.message
-            : 'Could not connect Gemini with Google.',
+            : uiText("Could not connect Gemini with Google."),
         );
     } finally {
       if (active.current) setPending(false);
@@ -88,30 +91,23 @@ export function GeminiGoogleConnection({
   return (
     <section
       className="chat-chatgpt-connection"
-      aria-label="Gemini Google authorization"
+      aria-label={uiText("Gemini Google authorization")}
     >
-      <strong>Use your Google account</strong>
-      <small>
-        Connect the Google account already signed in to TinyCAD. Gemini uses
-        this project's API quota and billing.
-      </small>
+      <strong>{uiText("Use your Google account")}</strong>
+      <small>{uiText("Connect the Google account already signed in to TinyCAD. Gemini uses this project's API quota and billing.")}</small>
       <label>
-        Google Cloud project
-        <input
-          aria-label="Google Cloud project"
+         {uiText("Google Cloud project")} <input
+          aria-label={uiText("Google Cloud project")}
           value={project}
           disabled={disabled || pending}
-          placeholder="my-google-cloud-project"
+          placeholder={uiText("my-google-cloud-project")}
           onChange={(event) => setProject(event.target.value)}
         />
       </label>
       {googleEmail ? (
-        <small>Google account: {googleEmail}</small>
+        <small>{uiText("Google account:")} {googleEmail}</small>
       ) : (
-        <small>
-          Sign in to the Google Drive version of TinyCAD to enable account
-          access.
-        </small>
+        <small>{uiText("Sign in to the Google Drive version of TinyCAD to enable account access.")}</small>
       )}
       <div className="chat-chatgpt-actions">
         <button
@@ -123,28 +119,20 @@ export function GeminiGoogleConnection({
             !validGoogleProject(project.trim())
           }
           onClick={connect}
-        >
-          {pending ? 'Connecting Google…' : 'Use Google account for Gemini'}
-        </button>
+        >{pending ? uiText("Connecting Google…") : uiText("Use Google account for Gemini")}</button>
         {pending && (
-          <button type="button" onClick={() => controller.current?.abort()}>
-            Cancel Google authorization
-          </button>
+          <button type="button" onClick={() => controller.current?.abort()}>{uiText("Cancel Google authorization")}</button>
         )}
         {connection && (
           <button
             type="button"
             disabled={disabled || pending}
             onClick={onDisconnected}
-          >
-            Disconnect Gemini
-          </button>
+          >{uiText("Disconnect Gemini")}</button>
         )}
       </div>
       {error && (
-        <p role="alert" className="chat-account-error">
-          {error}
-        </p>
+        <p role="alert" className="chat-account-error">{uiText(error)}</p>
       )}
     </section>
   );

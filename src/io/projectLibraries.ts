@@ -13,7 +13,8 @@ import {
   type NormalizedUserConfig,
 } from './libraryConfig';
 import { projectFilesChanged } from './projectStorage';
-import { projectRequest } from './projects';
+import { browserProjectHost, projectRequest } from './projects';
+import { loadLibraries as loadGlobalLibraries } from './files';
 
 type GetState = () => docDrawing;
 type Session = {
@@ -68,6 +69,7 @@ async function loadLibraries(
           operation: 'read-project-library',
           project: active.project,
           id,
+          name,
         });
       } catch (error) {
         library = {
@@ -113,7 +115,8 @@ export async function startProjectLibraries(
 export function endProjectLibraries(dispatch: Dispatch, getState: GetState) {
   session = undefined;
   applyConfig(normalizeUserConfig(null), dispatch, getState);
-  window.electronAPI.requestStartupLists?.();
+  if (browserProjectHost) loadGlobalLibraries(dispatch, getState);
+  else window.electronAPI.requestStartupLists?.();
 }
 
 function persist(

@@ -1,4 +1,6 @@
 import { confirmBoardClose, editorHeaderDocument } from '../../io/boardWorkspaceEvents';
+import { useUiTextLanguage } from '../../i18n/useUiTextLanguage';
+import { uiText } from "../../i18n/uiText";
 import { closeProjectMode, confirmProjectClose, editProjectHistory, saveActiveProjectFile, saveProjectTabs } from '../../io/projectMode';
 import { openLaunchedProject, openProjectFolder } from '../../io/projects';
 import { useStore } from 'react-redux';
@@ -33,6 +35,7 @@ export interface MainAppElectronProps {
 export const MainAppElectron: FunctionComponent<MainAppElectronProps> = (
   props: MainAppElectronProps,
 ) => {
+  useUiTextLanguage();
   let content = null;
   const store = useStore<docDrawing>();
 
@@ -139,7 +142,7 @@ export const MainAppElectron: FunctionComponent<MainAppElectronProps> = (
         if (props.saveNeeded) {
           event.preventDefault();
           return (event.returnValue =
-            'Design not saved - are you sure you wish to leave?');
+            uiText("Design not saved - are you sure you wish to leave?"));
         }
       };
       addEventListener('beforeunload', beforeUnloadListener);

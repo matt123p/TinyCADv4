@@ -66,9 +66,9 @@ export const DetailedLibraryView: React.FunctionComponent<DetailedLibraryViewPro
               <li
                 key={n.NameID}
                 className={
-                  'edit-library-entry edit-library-entry-level1' +
+                  "edit-library-entry edit-library-entry-level1" +
                   (state.selectedId === `${n.NameID}`
-                    ? ' edit-library-entry--active'
+                    ? " edit-library-entry--active"
                     : '')
                 }
                 role="button"

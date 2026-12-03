@@ -9,6 +9,7 @@ const mapStateToProps = (state: docDrawing) => {
   const view = state.docStore.present.view;
   const update_view = new updateView();
   return {
+    projectOpen: !!state.schematicTabs?.projectRoot,
     hierarchicalSymbolSheet: !!state.schematicTabs?.projectRoot && !!sheet?.hierarchicalSymbol,
     simulationPanelVisible: state.altStore.simulationPanelVisible,
     simulationSheet: !state.docStore.present.editSymbol && sheet?.kind === 'simulation',

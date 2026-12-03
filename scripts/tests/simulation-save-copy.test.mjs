@@ -56,10 +56,14 @@ async function fixture(failure) {
       },
     },
   });
-  await files.initialise()(
-    () => {},
-    () => state,
-  );
+  const previousWindow = globalThis.window;
+  globalThis.window = { location: { search: '' } };
+  try {
+    await files.initialise()(() => {}, () => state);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
   return {
     files,
     state,

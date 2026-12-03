@@ -1,10 +1,16 @@
 import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, showOpenedBoard } from './boardWorkspaceEvents';
+import { uiText } from "../i18n/uiText";
+import i18n from '../i18n';
+import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
+import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
+import { browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
-import { newProjectDesign } from './projectMode';
+import { newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
-import { drawingFileName, isCompressedDrawing } from '../../shared/drawingFiles.js';
+import { drawingFileName, drawingMimeType, isCompressedDrawing, isDrawingFile } from '../../shared/drawingFiles.js';
 import { encodeDrawing } from './dsnCodec';
 import React from 'react';
 
@@ -13,7 +19,6 @@ import { ioXML } from './ioXml';
 import {
   actionAddImage,
   actionBomGenerate,
-  actionSheetAdd,
   actionCommand,
   actionMenuBrowserOpen,
   actionRename,
@@ -26,12 +31,13 @@ import {
   actionUpdateConfig,
   actionUpdateCurrentLibrary,
   actionUpdateNetlistHints,
+  userLoginOK,
 } from '../state/dispatcher/AppDispatcher';
 import { Dispatch } from 'redux';
 import { docDrawing } from '../state/undo/undo';
 import { CurrentFile, UserConfig, LibraryFile } from '../state/stores/altStoreReducer';
 import { saveAs } from 'file-saver';
-import { tclib, tclibLibraryEntry, tclibSymbol } from '../model/tclib';
+import { normalizeTclibLoadError, tclib, tclibLibraryEntry, tclibSymbol } from '../model/tclib';
 import { libCache } from './libCache';
 import TPrintSheet from '../components/svg/PrintSheet';
 import { flushSync } from 'react-dom';
@@ -45,11 +51,15 @@ import { blank } from './ioXml';
 import { updateLibrary } from '../manipulators/updateLibrary';
 import { updateDrawing } from '../manipulators/updateDrawing';
 import { updateFactory } from '../manipulators/updateFactory';
-import { GoogleUserManager } from './google/googleUserManager';
-import { FileSystemUserManager } from './filesystem/filesystemUserManager';
+import { connectGoogleDrive, connectedDrive, driveConnected, restoreGoogleDrive } from './google/driveConnection';
+import { chooseBrowserFileLocation } from './browserFileLocation';
+import { pickWebFile } from './workspace/browserWorkspace';
+import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
+import { connectStorage, connectedStorage, providerOf, providerPath, storagePath, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
+import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
 import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
-import { bindDrawingExports, designExportSource, driveExportLocation, rememberDriveExport, saveDesignExport } from './designExports';
+import { bindDrawingExports, designExportSource, driveExportLocation, isLocalDesignExport, rememberDriveExport, saveDesignExport } from './designExports';
 import type { DesktopDesignExport, DesignExportFormat } from './designExports';
 import { designExportFormats, designExportName } from '../../shared/designExports';
 import { findImporter, ImportedSymbol, type SymbolImportFile } from './kicad/importer';
@@ -65,7 +75,7 @@ export type FileIdType = string | FileSystemFileHandle;
 
 export interface UserManager {
   initialize(dispatch: Dispatch): Promise<void>;
-  fileOpen(dispatch: Dispatch, file?: CurrentFile): void;
+  fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string): void;
   saveFile(xml: string | Uint8Array, file: CurrentFile, expectedVersion?: string): Promise<any>;
   login(): Promise<void>;
   renameFile(title: string, fileId: FileIdType): Promise<boolean>;
@@ -86,27 +96,65 @@ let startupWelcomeHandled = false;
 
 export function initialise() {
   return (dispatch: Dispatch, getState: { (): docDrawing }): Promise<void> => {
-    if (process.env.TARGET_SYSTEM === 'google') {
-      userManager = new GoogleUserManager();
-    } else if (process.env.TARGET_SYSTEM === 'electron') {
+    if (process.env.TARGET_SYSTEM === 'electron') {
       userManager = new ElectronUserManager();
+    } else if (process.env.TARGET_SYSTEM === 'workspace') {
+      userManager = new ServerUserManager();
     } else {
       userManager = new FileSystemUserManager();
     }
 
-    return Promise.resolve(userManager.initialize(dispatch)).then(() => {
+    if (process.env.TARGET_SYSTEM === 'web') {
+      window.addEventListener(storageConnectionChanged, () => publishRecentBrowserDrawings(dispatch));
+      window.addEventListener(driveConnected, () => {
+        dispatch(userLoginOK(connectedDrive()?.account ?? { id: null, name: null, email: null, imageUrl: null }));
+        publishRecentBrowserDrawings(dispatch);
+        loadLibraries(dispatch, getState);
+      });
+    }
+
+    return Promise.resolve(userManager.initialize(dispatch)).then(async () => {
+      if (browserProjectHost) publishRecentBrowserDrawings(dispatch);
+      const launch = new URLSearchParams(globalThis.window?.location?.search);
+      const web = process.env.TARGET_SYSTEM === 'web';
+      if (web && ['state', 'library', 'file'].some(key => launch.has(key))) {
+        try {
+          const library = launch.get('file') ?? launch.get('library');
+          const provider = providerOf(library);
+          if (provider) {
+            if (await connectStorage(provider)) await openWorkspaceFile(dispatch, {
+              id: library, name: library.split('/').pop(),
+            }, false, undefined, provider);
+          } else {
+            const drive = await connectGoogleDrive();
+            if (drive && launch.has('file')) await openWorkspaceFile(dispatch, {
+              id: library, name: library.split('/').pop(),
+            }, false, undefined, 'google');
+            else if (drive) await drive.loadFileOrNew(dispatch);
+          }
+        } catch (error) {
+          dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+        }
+      }
+      if (web) {
+        // Resolve an explicit cloud launch before restoring a remembered provider.
+        for (const provider of [...rememberedCloudProviders()].slice(0, 1)) {
+          const restore = provider === 'google' ? restoreGoogleDrive() : restoreStorage(provider);
+          void restore.catch((): void => {});
+        }
+      }
       if (startupWelcomeHandled) return;
       startupWelcomeHandled = true;
 
-      const launch = new URLSearchParams(globalThis.window?.location?.search);
       const { altStore, docStore } = getState();
       if (
         showWelcomeOnStartup() &&
+        (process.env.TARGET_SYSTEM === 'web' || !supportsProjects || startupMode() !== 'project') &&
         altStore.loginState === 3 &&
         !altStore.file.id &&
         !altStore.show_dialogue &&
         !docStore.present.editLibrary &&
-        !['about', 'file', 'library', 'action', 'state', 'project', 'workspace'].some((key) => launch.has(key))
+        !['about', 'file', 'library', 'action', 'state', 'project', 'local-file', 'workspace'].some((key) => launch.has(key))
       ) {
         dispatch(actionSelectDialog('open_example', null));
       }
@@ -140,11 +188,18 @@ export function performPendingAction(pendingAction: UnsavedAction) {
         dispatch(ActionCreators.clearHistory());
         break;
       case 'file-open':
-        userManager.fileOpen(dispatch);
+      case 'file-open-recent': {
+        const file = pendingAction.type === 'file-open-recent' ? pendingAction.file : undefined;
+        if (process.env.TARGET_SYSTEM === 'web') {
+          const source = pendingAction.type === 'file-open' ? pendingAction.source : undefined;
+          void openBrowserFile(dispatch, getState, file, source).catch((error) => {
+            dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+          });
+        } else {
+          userManager.fileOpen(dispatch, file, getState().schematicTabs?.projectRoot);
+        }
         break;
-      case 'file-open-recent':
-        userManager.fileOpen(dispatch, pendingAction.file);
-        break;
+      }
       case 'app-close':
         if (process.env.TARGET_SYSTEM === 'electron' && window.electronAPI) {
           window.electronAPI.sendAppClosingResponse(true);
@@ -156,12 +211,12 @@ export function performPendingAction(pendingAction: UnsavedAction) {
 
 export function fileNew() {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
-    if (process.env.TARGET_SYSTEM === 'electron' && getState().schematicTabs?.enabled &&
+    if (supportsProjects && getState().schematicTabs?.enabled &&
         !window.dispatchEvent(new Event(newProjectDesign, { cancelable: true })))
       return;
     const pendingAction: UnsavedAction = { type: 'file-new' };
     
-    if (!getState().schematicTabs?.enabled && checkSaveNeeded(getState)) {
+    if ((!getState().schematicTabs?.enabled || getState().docStore.present.editLibrary) && checkSaveNeeded(getState)) {
       dispatch(actionSelectDialog('unsaved_changes', { pendingAction }));
       return;
     }
@@ -171,13 +226,53 @@ export function fileNew() {
   };
 }
 
-export function fileOpen(file?: CurrentFile) {
+async function openBrowserFile(
+  dispatch: Dispatch,
+  getState: () => docDrawing,
+  file?: CurrentFile,
+  source?: 'cloud',
+) {
+  const project = getState().schematicTabs?.projectRoot;
+  const localFiles = userManager as FileSystemUserManager;
+  if (!file) {
+    if (source !== 'cloud' && supportsLocalFileAccess()) {
+      await localFiles.fileOpen(dispatch, undefined, project);
+      return;
+    }
+    const selected = await pickWebFile(project, source !== 'cloud');
+    if (!selected) return;
+    if ('localFile' in selected) {
+      await localFiles.openLocalFile(selected.localFile, null, dispatch, () => true, project);
+    } else {
+      await openWorkspaceFile(dispatch, { ...selected, folderId: selected.folder }, !!project, project);
+    }
+    return;
+  }
+  if (typeof file.id !== 'string') {
+    await localFiles.fileOpen(dispatch, file, project);
+    return;
+  }
+  const provider = providerOf(file.id) ?? 'google';
+  const connection = provider === 'google' ? await connectGoogleDrive() : await connectStorage(provider);
+  if (!connection) return;
+  if (project) {
+    const nativeId = providerPath(file.id);
+    if (!nativeId.startsWith('/')) {
+      const storage = provider === 'google' ? connectedDrive()?.workspace : connectedStorage(provider);
+      const path = await storage?.pathFor(nativeId);
+      if (path) file = { ...file, id: provider === 'google' ? path : storagePath(provider, path) };
+    }
+  }
+  await openWorkspaceFile(dispatch, file, !!project, project, provider);
+}
+
+export function fileOpen(file?: CurrentFile, source?: 'cloud') {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
     const pendingAction: UnsavedAction = file 
       ? { type: 'file-open-recent', file }
-      : { type: 'file-open' };
+      : { type: 'file-open', source };
     
-    if (!getState().schematicTabs?.enabled && checkSaveNeeded(getState)) {
+    if ((!getState().schematicTabs?.enabled || getState().docStore.present.editLibrary) && checkSaveNeeded(getState)) {
       dispatch(actionSelectDialog('unsaved_changes', { pendingAction }));
       return;
     }
@@ -187,11 +282,77 @@ export function fileOpen(file?: CurrentFile) {
   }
 }
 
+export function openRecentDrawing(file: CurrentFile) {
+  return (dispatch: Dispatch, getState: () => docDrawing) => {
+    try {
+      dispatch(fileOpen(file) as any);
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
+}
+
+export function rememberDrawingUse(dispatch: Dispatch, file: CurrentFile, project?: string) {
+  if (browserProjectHost && typeof file.id === 'string') dispatch(rememberBrowserDrawing(file, !!project) as any);
+  else if (process.env.TARGET_SYSTEM === 'electron' && project && typeof file.id === 'string')
+    void projectRequest({ operation: 'forget-recent-drawing', id: file.id }).catch(() => {});
+}
+
+export function usesLocalDownloads(state: docDrawing) {
+  return isLocalDesignExport(state) && !supportsLocalFileAccess();
+}
+
+function remoteFileManager(provider: AdditionalProvider) {
+  return {
+    provider,
+    saveFile(data: string | Uint8Array, file: CurrentFile) {
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      return saveWorkspaceFile(bytes, file, drawingMimeType(bytes), provider);
+    },
+    async saveLibrary(library: tclib, file: CurrentFile) {
+      const { saveTcLibrary } = await import('./tclib');
+      return saveWorkspaceFile(new Uint8Array(await saveTcLibrary(library)), file, undefined, provider);
+    },
+  };
+}
+
+async function saveFileManager(file: CurrentFile, chooseLocation: boolean, project?: string) {
+  if (process.env.TARGET_SYSTEM !== 'web') return userManager;
+  const source = file.id ?? file.folderId ?? project;
+  const cloud = providerOf(source);
+  const location = chooseLocation && !project && supportsLocalFileAccess()
+    ? await chooseBrowserFileLocation('save')
+    : cloud ?? (typeof source === 'string' ? 'drive' : 'local');
+  if (location === 'local') return userManager;
+  if (location === 'drive') {
+    const drive = await connectGoogleDrive();
+    if (drive) return drive;
+  } else if (location && await connectStorage(location)) {
+    return remoteFileManager(location);
+  }
+  throw undefined;
+}
+
+function saveTarget(file: CurrentFile, manager: Awaited<ReturnType<typeof saveFileManager>>, copy: boolean) {
+  if (process.env.TARGET_SYSTEM === 'web') {
+    const source = file.id ?? file.folderId;
+    if (typeof source === 'string' && (manager === userManager
+      || providerOf(source) !== ('provider' in manager ? manager.provider : undefined)))
+      return { ...file, id: null, folderId: null, projectVersion: undefined };
+  }
+  return copy ? { ...file, id: null, projectVersion: undefined } : file;
+}
+
+export function libraryConfigManager(): Pick<UserManager, 'loadConfig' | 'updateConfig' | 'loadFileMetadata' | 'loadLibrary'> {
+  return (process.env.TARGET_SYSTEM === 'web' && connectedDrive()) || userManager;
+}
+
 export function fileSave(dispatch: Dispatch, getState: { (): docDrawing }) {
   return internalfileSave(dispatch, getState, false);
 }
 
 export function fileSaveAs(dispatch: Dispatch, getState: { (): docDrawing }) {
+  if (usesLocalDownloads(getState())) return Promise.resolve(false);
   return internalfileSave(dispatch, getState, true);
 }
 
@@ -215,12 +376,13 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
       }
     }
     const bytes = await encodeDrawing(copy);
-    await userManager.saveFile(bytes, {
-      ...file, id: null,
+    const manager = await saveFileManager(file, !file.id, project);
+    await manager.saveFile(bytes, {
+      ...saveTarget(file, manager, true),
       name: drawingFileName(name, isCompressedDrawing(bytes)),
     });
   } catch (error) {
-    if (error) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    if (error && !(error instanceof DOMException && error.name === 'AbortError')) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
   } finally {
     dispatch(actionSetSaveInProgress(false, null));
   }
@@ -229,7 +391,7 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
 export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, saveAs = false, project?: string) {
   const netlist = await wkrGenerateNetlist(drawing, !!project);
   const updated = new updateDrawing().updateNetlistHints(drawing, netlist);
-  const projectSave = process.env.TARGET_SYSTEM === 'electron' && file.projectVersion && !saveAs;
+  const projectSave = supportsProjects && file.projectVersion && !saveAs;
   let bytes = await encodeDrawing(updated, projectSave ? (/\.dzn$/i.test(file.name) ? 'zip-v1' : 'xml') : undefined);
   if (project) {
     const { hasProjectHierarchy, rebaseProjectHierarchy } = await import('./projectHierarchy');
@@ -260,10 +422,10 @@ export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, 
       name: file.name, version: file.projectVersion, data: bytes,
     });
   }
-  return userManager.saveFile(bytes, {
-    ...file,
+  const manager = await saveFileManager(file, saveAs || !file.id && !file.folderId, project);
+  return manager.saveFile(bytes, {
+    ...saveTarget(file, manager, saveAs),
     name: drawingFileName(file.name, isCompressedDrawing(bytes)),
-    id: saveAs ? null : file.id,
   });
 }
 
@@ -279,11 +441,12 @@ async function internalfileSave(
   dispatch(actionSetSaveInProgress(true, null));
   try {
     const meta = await saveSchematicFile(file, present.drawing, saveAs, state.schematicTabs?.projectRoot);
-    dispatch(actionSetFileData(meta.name, meta.id, meta.version ? meta.folderId ?? file.folderId : file.folderId,
-      present.drawingVersion, meta.version));
+    const folderId = typeof meta.id === 'string' ? meta.folderId ?? file.folderId : null;
+    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
+    rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
-      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch((error) =>
-        dispatch(actionSelectDialog('io_failure', { message: `The drawing was saved, but its export locations could not be remembered. ${String(error)}` })),
+      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
+        dispatch(actionSelectDialog('io_failure', { message: i18n.t('browserStorage.exportLocationNotSaved') })),
       );
     }
     if (meta.version)
@@ -291,7 +454,7 @@ async function internalfileSave(
     return true;
   } catch (error) {
     dispatch(actionSetSaveInProgress(false, null));
-    if (error) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    if (error && !(error instanceof DOMException && error.name === 'AbortError')) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
     return false;
   }
 }
@@ -304,6 +467,7 @@ export function librarySaveAs(
   dispatch: Dispatch,
   getState: { (): docDrawing },
 ) {
+  if (usesLocalDownloads(getState())) return;
   return internalLibrarySave(dispatch, getState, true);
 }
 
@@ -336,35 +500,57 @@ function internalLibrarySave(
 
   dispatch(actionSetSaveInProgress(true, null));
 
-  userManager
-    .saveLibrary(library, { ...file, id: saveAs ? null : file.id })
+  saveFileManager(file, saveAs || !file.id && !file.folderId)
+    .then((manager) => manager.saveLibrary(library, saveTarget(file, manager, saveAs)))
     .then(
       (meta) => {
         dispatch(
-          actionSetFileData(meta.name, meta.id, file.folderId, drawingVerison),
+          actionSetFileData(meta.name, meta.id, typeof meta.id === 'string' ? meta.folderId ?? file.folderId : null, drawingVerison, meta.version),
         );
       },
-      (error: string) => {
+      (error: unknown) => {
         dispatch(actionSetSaveInProgress(false, null));
-        dispatch(actionSelectDialog('io_failure', { message: error }));
+        if (error && !(error instanceof DOMException && error.name === 'AbortError')) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       },
     );
 }
 
-export function renameFile(
-  title: string,
-  fileId: FileIdType,
-  dispatch: Dispatch,
-) {
-  userManager.renameFile(title, fileId).then(
-    (ok) => {
-      if (ok) {
-        dispatch(actionRename(title));
+export function renameFile(title: string) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
+    const { file, saveInProgress } = getState().altStore;
+    if (saveInProgress) return;
+    try {
+      if (browserProjectHost && typeof file.id === 'string' && (file.id.startsWith('/') || providerOf(file.id))) {
+        const folder = workspaceParent(file.id);
+        const extension = file.name.match(/\.[^.]+$/)?.[0];
+        const name = extension && !title.toLowerCase().endsWith(extension.toLowerCase())
+          ? title + extension : title;
+        const result = await projectRequest({
+          operation: 'rename', id: file.id, folder, from: folder, name,
+          directory: false, version: file.projectVersion,
+        });
+        const current = getState().altStore;
+        if (current.file === file) {
+          dispatch(actionSetFileData(result.name, result.id, folder, current.savedVersion, result.version ?? file.projectVersion));
+          if (isDrawingFile(result.name)) {
+            dispatch(rememberBrowserDrawing(file, true) as any);
+            rememberDrawingUse(dispatch, { name: result.name, id: result.id, folderId: folder }, getState().schematicTabs?.projectRoot);
+          }
+        }
+        window.dispatchEvent(new Event(projectFilesChanged));
+      } else if (await (process.env.TARGET_SYSTEM === 'web' && typeof file.id === 'string'
+        ? (await connectGoogleDrive())?.renameFile(title, file.id)
+        : userManager.renameFile(title, file.id))) {
+        if (getState().altStore.file === file) {
+          dispatch(actionRename(title));
+          if (isDrawingFile(title))
+            rememberDrawingUse(dispatch, { ...file, name: title }, getState().schematicTabs?.projectRoot);
+        }
       }
-    },
-    (error: string) =>
-      dispatch(actionSelectDialog('io_failure', { message: error })),
-  );
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
 }
 
 async function exportDrawingData(
@@ -373,8 +559,12 @@ async function exportDrawingData(
   chooseLocation: boolean,
   contents: () => string | Promise<string>,
 ): Promise<boolean> {
-  if (process.env.TARGET_SYSTEM !== 'google') return saveDesignExport(source, chooseLocation, contents);
-  const manager = userManager as GoogleUserManager;
+  if (process.env.TARGET_SYSTEM !== 'web' || !(source.project || source.drawingId || source.folderId))
+    return saveDesignExport(source, chooseLocation, contents);
+  if (providerOf(source.project ?? source.drawingId ?? source.folderId))
+    return saveDesignExport(source, chooseLocation, contents);
+  const manager = await connectGoogleDrive();
+  if (!manager) return false;
   const remembered = driveExportLocation(source);
   const { mime, extension } = designExportFormats[source.format];
   if (!chooseLocation && remembered) {
@@ -383,12 +573,17 @@ async function exportDrawingData(
   }
   dispatch(actionSelectDialog('drive_export', {
     filename: remembered?.name ?? designExportName(source.name, source.format),
-    folderId: remembered ? remembered.folderId : source.folderId,
-    load: () => manager.exportFolders(remembered ? undefined : source.drawingId),
+    folderId: remembered?.folderId,
+    load: async () => {
+      const options = await manager.exportFolders(remembered ? undefined : source.drawingId);
+      if (!remembered && !options.preferred && source.folderId)
+        options.preferred = await manager.workspace.driveId(source.folderId);
+      return options;
+    },
     save: async (enteredName: string, folderId?: string) => {
       const name = /\.[^/.]+$/.test(enteredName) ? enteredName : enteredName + extension;
       if (!name.toLowerCase().endsWith(extension) && !(source.format === 'VHDL' && /\.vhd$/i.test(name)))
-        throw new Error(`Choose a filename ending in ${extension}.`);
+        throw new Error(i18n.t('browserStorage.wrongExtension', { extension }));
       const id = remembered?.name === name && remembered.folderId === folderId ? remembered.id : undefined;
       const saved = await manager.saveExport(await contents(), { id, name, folderId }, mime);
       rememberDriveExport(source, saved);
@@ -455,7 +650,7 @@ export function removeLibrary(fileId: string) {
     dispatch(actionUpdateConfig(updatedConfig));
     dispatch(actionSetLibraryList(sortLibrariesByConfig(libraries, updatedConfig)));
 
-    userManager.updateConfig(() => updatedConfig);
+    libraryConfigManager().updateConfig(() => updatedConfig);
   };
 }
 
@@ -474,7 +669,7 @@ export function saveLibraryConfig(config: UserConfig) {
     dispatch(actionUpdateConfig(normalizedConfig));
     dispatch(actionSetLibraryList(libraries));
 
-    userManager.updateConfig(() => normalizedConfig);
+    libraryConfigManager().updateConfig(() => normalizedConfig);
   };
 }
 
@@ -590,7 +785,7 @@ function mergeImportedSymbolsIntoLibrary(
 
   for (const symbol of imported) {
     const normalizedSymbolData = offsetImportedSymbolDataToPage(symbol.symbolData);
-    let symbolName = symbol.name.Name || 'Imported Symbol';
+    let symbolName = symbol.name.Name || uiText("Imported Symbol");
     let suffix = 2;
     while (usedNames.has(symbolName.toLowerCase())) {
       symbolName = `${symbol.name.Name} ${suffix}`;
@@ -628,7 +823,7 @@ export function importSelectedSymbolsToCurrentLibrary(selectedSymbols: ImportedS
     if (!selectedSymbols || selectedSymbols.length === 0) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: 'No symbols were selected for import.',
+          message: uiText("No symbols were selected for import."),
         }),
       );
       return;
@@ -639,7 +834,7 @@ export function importSelectedSymbolsToCurrentLibrary(selectedSymbols: ImportedS
     if (!editLibrary) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: 'No library is currently open for editing.',
+          message: uiText("No library is currently open for editing."),
         }),
       );
       return;
@@ -697,7 +892,7 @@ export function importSymbolsFromFile() {
       if (!importer) {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'No importer is available for this file type.',
+            message: uiText("No importer is available for this file type."),
           }),
         );
         return;
@@ -712,7 +907,7 @@ export function importSymbolsFromFile() {
       if (importedSymbols.length === 0) {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'No symbols were found in the selected file.',
+            message: uiText("No symbols were found in the selected file."),
           }),
         );
         return;
@@ -737,7 +932,7 @@ export function importSymbolsFromFile() {
     } catch (error) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: `Failed to import symbols: ${error}`,
+          message: uiText("Failed to import symbols: {{value0}}", { value0: (error) }),
         }),
       );
     }
@@ -752,11 +947,12 @@ export function loadLibraries(
   // during initialization (in ElectronUserManager.initialize). We should not call
   // loadConfig() here as it returns an empty library list, which would overwrite
   // the actual libraries that Electron provides.
-  if (process.env.TARGET_SYSTEM === 'electron') {
-    return;
-  }
+  const inProject = () => !!getState().schematicTabs?.projectRoot;
+  if (process.env.TARGET_SYSTEM === 'electron' || inProject()) return;
 
-  userManager.loadConfig().then((config) => {
+  const manager = libraryConfigManager();
+  manager.loadConfig().then((config) => {
+    if (inProject() || manager !== libraryConfigManager()) return;
     config = normalizeUserConfig(config);
     dispatch(actionUpdateConfig(config));
     const libraries: tclib[] = config.libraries.map((l) => ({
@@ -774,12 +970,12 @@ export function loadLibraries(
             .then(() => lc.getLibrary(file.fileId as string))
             .then((cachedLib) => {
               // Do we have a cached version of this library?
-              if (cachedLib) {
+              if (cachedLib && !inProject()) {
                 dispatch(actionSetLibraryData(cachedLib));
               }
 
               // Now fetch the metadata for this library
-              return userManager
+              return manager
                 .loadFileMetadata(file.fileId)
                 .then((libMetaData) => {
                   // Has the cached version of the library changed?
@@ -788,35 +984,32 @@ export function loadLibraries(
                     !cachedLib ||
                     libMetaData.modifiedDate !== cachedLib?.modified
                   ) {
-                    return userManager
+                    return manager
                       .loadLibrary(
                         file.fileId,
                         file.name,
                         libMetaData.modifiedDate,
                       )
                       .then((loadedLib) => {
-                        dispatch(actionSetLibraryData(loadedLib));
+                        if (!inProject()) dispatch(actionSetLibraryData(loadedLib));
                         lc.addLibrary(loadedLib);
                       });
                   } else {
                     return null;
                   }
+                }).catch((error) => {
+                  if (!inProject()) dispatch(actionSetLibraryData({ ...file, bad: true, loadError: normalizeTclibLoadError(error) }));
                 });
             }),
         Promise.resolve(),
       );
     });
-  });
+  }).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
 }
 
 export function print(dispatch: Dispatch<any>, getState: { (): docDrawing }) {
   import('./print').then((module) => {
-    if (process.env.TARGET_SYSTEM === 'electron') {
-      module.pdfPrint(dispatch, getState);
-      return;
-    }
-
-    module.pdfExport(dispatch, getState);
+    module.pdfPrint(dispatch, getState);
   });
 }
 
@@ -892,7 +1085,7 @@ export function importImageFromFile() {
       } catch {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'Could not open the image file.',
+            message: uiText("Could not open the image file."),
           }),
         );
       }
@@ -928,7 +1121,7 @@ export function imageFile(
       dispatch(
         actionSelectDialog('io_failure', {
           message:
-            'Could not read the image. Select an image format supported by your browser.',
+            uiText("Could not read the image. Select an image format supported by your browser."),
         }),
       );
     const reader = new FileReader();
@@ -997,7 +1190,7 @@ export interface WebUserModel {
 
 export function logWebUser(user: WebUserModel) {
   // It is not that important to us if this fails...
-  fetch(`${apiServer}/api/Account/webUser`, {
+  void fetch(`${apiServer}/api/Account/webUser`, {
     credentials: 'include',
     mode: 'cors',
     method: 'POST',
@@ -1005,7 +1198,7 @@ export function logWebUser(user: WebUserModel) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(user),
-  });
+  }).catch(() => {});
 }
 
 let lastWindowLaunchTime = 0;
@@ -1152,14 +1345,6 @@ export function handleMenuCommand(command: string) {
           dispatch(actionBomGenerate());
         }
         break;
-      case 'tools-add-hierarchical-symbol':
-        if (state.schematicTabs?.projectRoot)
-          dispatch(actionSheetAdd('Hierarchical Symbol', true));
-        break;
-      case 'tools-insert-hierarchical-symbol':
-        if (state.schematicTabs?.projectRoot)
-          window.dispatchEvent(new Event('tinycad:insert-hierarchical-symbol'));
-        break;
       case 'tools-netlist':
         dispatch(actionSelectDialog('netlist', null));
         break;
@@ -1232,7 +1417,7 @@ export function handleMenuCommandWithData(command: string, data: any) {
             return;
           }
           lastWindowLaunchTime = now;
-          dispatch(fileOpen({ name: data.name, id: data.id } as CurrentFile) as any);
+          dispatch(openRecentDrawing({ name: data.name, id: data.id }) as any);
         }
         break;
     }

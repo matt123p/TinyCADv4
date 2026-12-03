@@ -13,12 +13,24 @@ const { version } = JSON.parse(
 const welcomeTitle = `TinyCAD v${version}`;
 test.beforeAll(async () => {
   test.setTimeout(120000);
-  app = await serveLayoutApp('layout-browser', 'filesystem', 'development', {
+  app = await serveLayoutApp('layout-browser', 'web', 'development', {
     testStartupWelcome: true,
   });
 });
 test.afterAll(async () => {
   await app?.close();
+});
+
+test('the welcome page opens the project picker while signed out', async ({ page }) => {
+  await page.route('**/api/cloud-storage/google/session', route =>
+    route.fulfill({ status: 401 }),
+  );
+  await page.goto(app.baseURL);
+  const welcome = page.getByRole('dialog', { name: welcomeTitle });
+  await welcome.getByRole('button', { name: 'Open project…', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Open Project', exact: true });
+  await expect(picker.getByRole('button', { name: 'Connect to Google Drive' })).toBeEnabled();
+  await expect(picker.getByRole('button', { name: 'New project', exact: true })).toBeDisabled();
 });
 
 test('example controls live in the browser title bar and explanation survives hiding', async ({
@@ -269,6 +281,7 @@ test('example controls live in the browser title bar and explanation survives hi
   await about.getByRole('button', { name: 'Close', exact: true }).click();
   await open.click();
   await page.evaluate(() => {
+    window.showSaveFilePicker = async () => {};
     window.showOpenFilePicker = async () => {
       window.filePickerOpened = true;
       return [];

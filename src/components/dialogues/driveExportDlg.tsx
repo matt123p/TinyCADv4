@@ -55,7 +55,7 @@ export function DriveExportDialog({
           setFolder(preferred);
       })
       .catch((error) => {
-        if (active) setError(String(error));
+        if (active) setError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -78,7 +78,7 @@ export function DriveExportDialog({
               await save(name.trim(), folder || undefined);
               close();
             } catch (error) {
-              setError(String(error));
+              setError(error instanceof Error ? error.message : String(error));
             } finally {
               setBusy(false);
             }
@@ -87,22 +87,22 @@ export function DriveExportDialog({
           <DialogBody>
             <DialogTitle>{t('toolbar.saveAs')}</DialogTitle>
             <DialogContent>
-              <Field label="File name">
+              <Field label={t('browserStorage.fileName')}>
                 <Input
                   value={name}
                   disabled={busy}
                   onChange={(_, data) => setName(data.value)}
                 />
               </Field>
-              <Field label="Google Drive folder">
+              <Field label={t('browserStorage.driveFolder')}>
                 <Select
                   value={folder}
                   disabled={busy || loading}
                   onChange={(_, data) => setFolder(data.value)}
                 >
-                  <option value="">My Drive</option>
+                  <option value="">{t('browserStorage.myDrive')}</option>
                   {folder && !folders.some(({ id }) => id === folder) && (
-                    <option value={folder}>Previously selected folder</option>
+                    <option value={folder}>{t('browserStorage.previousFolder')}</option>
                   )}
                   {folders.map(({ id, name }) => (
                     <option key={id} value={id}>

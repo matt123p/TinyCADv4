@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useMemo } from 'react';
 import { dsnDrawing } from '../../model/dsnDrawing';
 import { NetlistData } from '../../io/netlists/netlistGenerator';
@@ -22,6 +24,7 @@ export function MeasurementResults(props: {
   checking: boolean;
   running: boolean;
 }) {
+  useUiTextLanguage();
   const evaluation = useMemo(
     () =>
       props.setup
@@ -42,12 +45,11 @@ export function MeasurementResults(props: {
   if (!definitions.length) return null;
   return (
     <section
-      aria-label="Measurement results"
-      style={{ padding: '10px 12px', borderBottom: '1px solid #dde3e9' }}
+      aria-label={uiText("Measurement results")}
+      style={{ padding: '10px 12px', borderBottom: "1px solid #dde3e9" }}
     >
-      <strong style={{ fontSize: 12 }}>Measurements</strong>
-      <dl style={{ margin: '4px 0 0', fontSize: 12 }}>
-        {definitions.map((def) => {
+      <strong style={{ fontSize: 12 }}>{uiText("Measurements")}</strong>
+      <dl style={{ margin: '4px 0 0', fontSize: 12 }}>{definitions.map((def) => {
           const result = evaluation?.results.find((r) => r.id === def.id);
           return (
             <div
@@ -79,16 +81,13 @@ export function MeasurementResults(props: {
                   fontVariantNumeric: 'tabular-nums',
                   fontWeight: 600,
                 }}
-              >
-                {result?.state === 'valid'
+              >{result?.state === 'valid'
                   ? measurementValue(result)
                   : result?.explanation ||
-                    'No measurement result is available.'}
-              </dd>
+                    uiText("No measurement result is available.")}</dd>
             </div>
           );
-        })}
-      </dl>
+        })}</dl>
     </section>
   );
 }

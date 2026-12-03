@@ -590,10 +590,17 @@ $scrollbar-size: 9px;
   border-block-start: 1px solid var(--colorNeutralStroke2);
 }
 
-.project-child-designs h3 {
+.project-child-designs-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-shrink: 0;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+.project-child-designs-heading h3 {
   margin: 0;
-  padding: 6px 8px;
   font-size: 13px;
   font-weight: 600;
 }
@@ -675,7 +682,16 @@ $scrollbar-size: 9px;
 .project-file-tab-name .fui-Button__icon { font-size: 12px; }
 .project-tab-scroll { display: flex; flex-shrink: 0; }
 .project-tab-scroll .fui-Button { min-width: 24px; padding: 2px; }
-.project-empty-editor { margin: auto; color: var(--colorNeutralForeground3); }
+.project-empty-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: auto;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
+}
+.project-empty-editor p { margin: 0; }
 
 .project-file-tabs {
   flex-shrink: 0;
@@ -732,7 +748,7 @@ $scrollbar-size: 9px;
   list-style: none;
 }
 
-.project-files button {
+.project-file-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -747,13 +763,13 @@ $scrollbar-size: 9px;
   text-align: start;
 }
 
-.project-files button:hover { background: var(--colorNeutralBackground1Hover); }
-.project-files button[aria-current] {
+.project-file-row:hover { background: var(--colorNeutralBackground1Hover); }
+.project-file-row[aria-current] {
   background: var(--colorBrandBackground2);
   color: var(--colorBrandForeground2);
 }
 
-.project-files button span {
+.project-file-row span {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -1098,6 +1114,14 @@ $scrollbar-size: 9px;
   background: var(--colorNeutralBackground2Hover);
 }
 
+.project-cloud-account {
+  display: flex;
+  padding: 5px 12px;
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+}
+
 .project-tree-body {
   display: flex;
   flex: 1;
@@ -1109,16 +1133,22 @@ $scrollbar-size: 9px;
 
 .project-tree-background { flex: 1 0 24px; }
 
+.project-tree-drop-hint {
+  margin: 12px;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
+}
+
 .project-tree-body > .project-files { padding-inline-start: 0; }
 
 .project-tree-spacer { flex: 0 0 12px; }
 
-.project-files button > svg { flex-shrink: 0; }
+.project-file-row > svg { flex-shrink: 0; }
 
-.project-files button[data-cut] { opacity: 0.54; }
+.project-file-row[data-cut] { opacity: 0.54; }
 
 .project-tree-body[data-drop-target],
-.project-files button[data-drop-target] {
+.project-file-row[data-drop-target] {
   outline: 1px solid var(--colorBrandStroke1);
   outline-offset: -1px;
   background: var(--colorBrandBackground2);
