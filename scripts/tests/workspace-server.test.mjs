@@ -186,6 +186,23 @@ test('workspace persists projects, protects versions and resolves linked drawing
   );
 });
 
+test('creates uniquely named files with initial contents', async (t) => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-create-file-'));
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const url = await start(t, workspace);
+  const input = { operation: 'create-entry', folder: '/', directory: false, extension: '.dpn' };
+  const files = await Promise.all([
+    request(url, input, 'first board'),
+    request(url, input, 'second board'),
+  ]);
+  assert.deepEqual(files.map(({ status }) => status), [200, 200]);
+  assert.deepEqual(files.map(({ value }) => value.name).sort(), ['New File 2.dpn', 'New File.dpn']);
+  const contents = await Promise.all(files.map(({ value }) =>
+    request(url, { operation: 'read', id: value.id }),
+  ));
+  assert.deepEqual(contents.map(({ value }) => value.data), ['first board', 'second board']);
+});
+
 test('workspace API confines requests and leaves symlinks out of listings and copies', async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-boundary-'));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));

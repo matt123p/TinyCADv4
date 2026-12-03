@@ -152,7 +152,7 @@ export function blank() {
 }
 
 export class ioXML {
-  constructor(private readonly readOptions: { migrateEntityIds?: boolean } = {}) {}
+  constructor(private readonly readOptions: { migrateEntityIds?: boolean; fallbackDocumentId?: string } = {}) {}
   // IO operations
   //
 
@@ -160,7 +160,7 @@ export class ioXML {
   public from_dsn(xmlBuilder: XMLBuilder) {
     let r: dsnDrawing = {
       sheets: [],
-      documentId: newIdentity(),
+      documentId: this.readOptions.fallbackDocumentId ?? newIdentity(),
       settings: {
         showRulers: true,
       },

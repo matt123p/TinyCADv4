@@ -376,7 +376,7 @@ for (const target of ['web', 'electron']) {
       await fabrication.getByLabel('Board thickness (mm)').fill('1.2');
       await fabrication.getByRole('button', { name: 'Apply', exact: true }).click();
       await expect(fabrication).toBeHidden();
-      await runPcbCommand('Hole or slot…');
+      await clickPcbCommand(editor, 'Hole or slot…');
       const drill = page.getByRole('dialog', { name: 'Add hole or slot' });
       await drill.getByText('Advanced', { exact: true }).click();
       await drill.getByLabel('Screw-head diameter (mm)').fill('2');

@@ -68,7 +68,7 @@ try {
       path.join(project, 'Charging.dzn'),
     ),
     writeFile(path.join(project, 'Notes.md'), '# Initial\n'),
-    writeFile(path.join(project, 'tCad2.dzn'), ''),
+    mkdir(path.join(project, 'Layouts')),
     writeFile(
       path.join(project, 'Preview.svg'),
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
@@ -207,7 +207,9 @@ try {
   await button('Close Parts.xml').click();
   await expect(page.getByText('Open a project file to get started.')).toBeVisible();
   await menu('File', 'New', 'New Design');
-  await expect(tab('tCad1.dsn')).toBeVisible();
+  await files().getByRole('textbox', { name: 'Rename New File.dsn' }).press('Enter');
+  await open('New File.dsn');
+  await expect(tab('New File.dsn')).toBeVisible();
 
   const background = files().locator('.project-tree-background');
   await background.click({ button: 'right' });
@@ -216,12 +218,17 @@ try {
   ).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await menu('File', 'New', 'New Design');
-  await expect(tab('tCad3.dsn')).toBeVisible();
-  await menu('File', 'New', 'New Design');
-  await expect(tab('tCad4.dsn')).toBeVisible();
-  await button('Close tCad4.dsn').click();
-  await button('Close tCad3.dsn').click();
+  await open('Layouts');
+  for (const [label, extension] of [
+    ['New Design', '.dsn'],
+    ['New PCB', '.dpn'],
+    ['New Custom Symbol Library', '.tclib'],
+  ]) {
+    await menu('File', 'New', label);
+    const name = 'New File' + extension;
+    await files().getByRole('textbox', { name: 'Rename ' + name }).press('Enter');
+    assert.ok((await stat(path.join(project, 'Layouts', name))).isFile());
+  }
   const toolbarHeight = (
     await page.locator('.toolbar-container:visible').boundingBox()
   ).height;

@@ -76,16 +76,14 @@ export default function FirstBoardGuide({
                   a reviewed device.
                 </p>
               )}
-              <Button disabled={busy || dirty || routing} onClick={onUpdate}>
-                Review schematic changes…
+              <Button disabled={busy || routing} onClick={onUpdate}>
+                Link project circuit…
               </Button>
-              {dirty && <p>Save the PCB to review schematic changes.</p>}
             </>
           ) : (
             <p>
-              Choose <strong>Import schematic or netlist…</strong> from the Board
-              menu. For a linked board, use <strong>Create PCB from Schematic…</strong>
-              {' '}from the project schematic’s actions.
+              Choose <strong>Link project circuit…</strong> from the Board menu
+              to select a schematic or Protel netlist inside the project.
             </p>
           )}
         </>

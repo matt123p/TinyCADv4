@@ -401,7 +401,7 @@ export async function createWorkspaceServer({
       request.filename = linkedName(request.filename);
     if (operation === 'save-project-library-config')
       request.config = libraryConfig(request.config, true);
-    if (operation === 'write') request.data = bytes;
+    if (operation === 'write' || operation === 'create-entry') request.data = bytes;
     if (operation === 'delete-project-folder') {
       if (request.name !== path.basename(request.id))
         throw new RequestError(
@@ -549,14 +549,15 @@ export async function createWorkspaceServer({
       !input ||
       typeof input !== 'object' ||
       typeof input.operation !== 'string' ||
-      (input.operation === 'write') !== binary
+      (input.operation === 'write' && !binary) ||
+      (binary && input.operation !== 'write' && input.operation !== 'create-entry')
     )
       throw new RequestError(400, 'Invalid workspace operation.');
 
     const job = queue.then(async () => {
       const previous = JSON.stringify(settings);
       try {
-        const result = await run(input, bytes);
+        const result = await run(input, binary ? bytes : undefined);
         await flushSettings(previous);
         if (changedOperations.has(input.operation)) revision = randomUUID();
         return result;
@@ -644,10 +645,11 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const development = process.argv.includes('--dev');
+  const local = development || process.argv.includes('--local');
   const repository = fileURLToPath(new URL('../', import.meta.url));
   const workspace =
     process.env.TINYCAD_WORKSPACE ??
-    (development ? path.join(repository, '.workspace') : '/workspace');
+    (local ? path.join(repository, '.workspace') : '/workspace');
   const assets = development
     ? undefined
     : process.env.TINYCAD_ASSETS ?? 'build/workspace-web';

@@ -1,3 +1,4 @@
+import { validProjectName } from '../../shared/projectFiles';
 import { isEntityId } from '../model/schematicIdentity';
 import { validatePadMap } from './footprint';
 import type {
@@ -119,6 +120,7 @@ export interface BoardModelAsset {
 
 export interface BoardAssets {
   readonly sourceCircuit?: CircuitSource;
+  readonly circuitLink?: string;
   readonly appliedCircuit?: CircuitSnapshot;
   readonly components?: readonly BoardComponent[];
   readonly nets?: readonly BoardNet[];
@@ -163,6 +165,10 @@ export function validateBoardAssets(
     deviceDefinitions,
     footprints,
   } = board;
+  if (board.circuitLink !== undefined &&
+      (typeof board.circuitLink !== 'string' || !/\.(dsn|dzn|net)$/i.test(board.circuitLink) ||
+        !board.circuitLink.split('/').every(validProjectName)))
+    throw new Error('The PCB circuit source must be a file inside its project.');
   if (
     sourceCircuit !== undefined &&
     (!isEntityId(sourceCircuit?.documentId) ||

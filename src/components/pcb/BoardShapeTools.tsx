@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { rectangleImage, ellipseImage, lineImage } from '../toolbar/shapeToolImages';
 
 export const areaToolShapes = [
@@ -21,11 +21,12 @@ export const areaTools = [
   { kind: 'cutout', label: 'Cutout' },
 ] as const;
 
-export function BoardShapeMenu<Shape extends BoardDrawShape>({ label, choices, disabled, onDraw }: {
+export function BoardShapeMenu<Shape extends BoardDrawShape>({ label, choices, disabled, onDraw, children }: {
   label: string;
   choices: readonly { key: Shape; text: string; image: string }[];
   disabled: boolean;
   onDraw(shape: Shape): void;
+  children?: React.ReactNode;
 }) {
   return (
     <Menu>
@@ -38,6 +39,7 @@ export function BoardShapeMenu<Shape extends BoardDrawShape>({ label, choices, d
             <MenuItem key={key} icon={<img src={image} width={18} height={18} alt="" />}
               onClick={() => onDraw(key)}>{text}</MenuItem>
           ))}
+          {children && <><MenuDivider />{children}</>}
         </MenuList>
       </MenuPopover>
     </Menu>

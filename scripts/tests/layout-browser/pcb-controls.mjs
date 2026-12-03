@@ -1,9 +1,7 @@
 const menus = {
   Board: [
     'Close board',
-    'PCB Size & Shape…', 'Add cutout…', 'Hole or slot…', 'Add dimension…',
-    'Draw cutout: Rectangle', 'Draw cutout: Polygon', 'Draw cutout: Circle / ellipse',
-    'Draw round hole', 'Draw slot',
+    'PCB Size & Shape…', 'Add dimension…',
     'Set measurement datum…', 'Pick overlapping objects', 'Update PCB from Schematic…',
     'Edit PCB references…', 'Update Schematic from PCB…', 'Board connections…',
     'Import schematic or netlist…', 'View board tools',
@@ -16,6 +14,16 @@ const menus = {
     'Fabrication settings…', 'Manufacturing preview…', 'Inspect in 3D…', 'Manufacturing revisions…',
     'Review KiCad board…', 'Export KiCad board…',
   ],
+};
+
+const drawCommands = {
+  'Add cutout…': ['Cutout', 'Add cutout…'],
+  'Hole or slot…': ['Hole or slot', 'Hole or slot…'],
+  'Draw cutout: Rectangle': ['Cutout', 'Rectangle'],
+  'Draw cutout: Polygon': ['Cutout', 'Polygon'],
+  'Draw cutout: Circle / ellipse': ['Cutout', 'Circle / ellipse'],
+  'Draw round hole': ['Hole or slot', 'Round hole'],
+  'Draw slot': ['Hole or slot', 'Slot'],
 };
 
 export async function pcbMoreCommand(workspace, label) {
@@ -49,13 +57,14 @@ export async function pcbMenuItem(workspace, label) {
 }
 
 export async function clickPcbCommand(workspace, label) {
+  if (drawCommands[label]) return drawPcbShape(workspace, ...drawCommands[label]);
   if (label === 'View components' || label === 'View netlist') {
     const target = label === 'View components' ? 'Components' : 'Netlist';
     const current = target === 'Components' ? 'Netlist' : 'Components';
-    const back = workspace.getByRole('button', { name: /^Back to (Components|Netlist)$/ });
-    if (await back.isVisible()) await back.click();
     const panel = workspace.getByRole('region', { name: 'Board properties' });
     const switcher = panel.getByRole('button', { name: current, exact: true });
+    if (!(await switcher.isVisible()) && !(await panel.getByRole('button', { name: target, exact: true }).isVisible()))
+      await workspace.getByRole('img', { name: 'Board layout' }).click({ position: { x: 4, y: 4 } });
     if (await switcher.isVisible()) {
       await switcher.click();
       await workspace.page().getByRole('menuitem', { name: target, exact: true }).click();
@@ -68,16 +77,7 @@ export async function clickPcbCommand(workspace, label) {
 export async function pcbNetRow(workspace, net) {
   const table = workspace.getByRole('grid', { name: 'Board netlist' });
   if (!(await table.isVisible())) {
-    const back = workspace.getByRole('button', { name: /^Back to (Components|Netlist)$/ });
-    if (await back.isVisible()) await back.click();
-    const mode = workspace.getByRole('region', { name: 'Board properties' })
-      .getByRole('button', { name: 'Components', exact: true });
-    if (await mode.isVisible()) {
-      await mode.click();
-      await workspace.page().getByRole('menuitem', { name: 'Netlist', exact: true }).click();
-    } else if (!(await table.isVisible())) {
-      await clickPcbCommand(workspace, 'View netlist');
-    }
+    await clickPcbCommand(workspace, 'View netlist');
   }
   return typeof net === 'string'
     ? table.locator(`[data-rowid="${net}"]`)

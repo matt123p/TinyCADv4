@@ -68,6 +68,17 @@ export interface BoardReleaseParent {
   readonly boardSha256: string;
 }
 
+export interface BoardViewSettings {
+  readonly showGrid: boolean;
+  readonly snapToGrid: boolean;
+  readonly gridNm: number;
+  readonly units: 'mm' | 'in';
+}
+
+export const defaultBoardViewSettings: BoardViewSettings = {
+  showGrid: true, snapToGrid: true, gridNm: 250_000, units: 'mm',
+};
+
 export interface BoardDocument extends BoardAssets {
   readonly format: typeof boardFormat.format;
   readonly schemaVersion: typeof boardFormat.schemaVersion;
@@ -91,6 +102,7 @@ export interface BoardDocument extends BoardAssets {
   readonly waivers?: readonly BoardWaiver[];
   readonly fabrication?: BoardFabrication;
   readonly annotations?: BoardAnnotations;
+  readonly viewSettings?: BoardViewSettings;
   readonly releaseParent?: BoardReleaseParent;
 }
 
@@ -173,6 +185,12 @@ export function validateBoard(value: unknown): BoardDocument {
   ) {
     throw new Error('Invalid board identity, revision, or title.');
   }
+  const settings = board.viewSettings;
+  if (settings !== undefined &&
+      (!settings || typeof settings.showGrid !== 'boolean' || typeof settings.snapToGrid !== 'boolean' ||
+        !Number.isSafeInteger(settings.gridNm) || settings.gridNm < 1 || settings.gridNm > 500_000_000 ||
+        (settings.units !== 'mm' && settings.units !== 'in')))
+    throw new Error('Invalid PCB view settings.');
   const parent = board.releaseParent;
   if (
     (parent !== undefined) !== board.requiredFeatures.includes('release-parent') ||

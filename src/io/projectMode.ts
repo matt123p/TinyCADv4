@@ -10,7 +10,22 @@ export const saveActiveProjectFile = 'tinycad:save-project-file';
 export const saveProjectTabs = 'tinycad:save-project-tabs';
 export const editProjectHistory = 'tinycad:edit-project-history';
 export const closeProjectMode = 'tinycad:close-project';
-export const newProjectDesign = 'tinycad:new-project-design';
+export const newProjectFile = 'tinycad:new-project-file';
+
+export type NewProjectFileExtension = '.dsn' | '.dpn' | '.tclib';
+
+export function requestNewProjectFile(extension: NewProjectFileExtension) {
+  return !window.dispatchEvent(new CustomEvent(newProjectFile, {
+    cancelable: true,
+    detail: extension,
+  }));
+}
+
+declare global {
+  interface WindowEventMap {
+    [newProjectFile]: CustomEvent<NewProjectFileExtension>;
+  }
+}
 
 export function startupMode(): StartupMode {
   try {

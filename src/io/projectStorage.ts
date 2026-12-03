@@ -112,6 +112,7 @@ export type ProjectStorageRequest =
       folder: string;
       directory: boolean;
       extension?: string;
+      data?: Uint8Array;
     }
   | {
       operation: 'reveal';

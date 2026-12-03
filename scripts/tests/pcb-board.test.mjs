@@ -47,6 +47,15 @@ const triangle = points([
   [0, 10_000_000],
 ]);
 
+test('accepts only supported project-relative PCB circuit links', () => {
+  const board = createBoard('Linked board', 2, rectangle);
+  for (const circuitLink of ['Nested/Main.dsn', 'Main.dzn', 'Outputs/Main.net'])
+    assert.equal(validateBoard({ ...board, circuitLink }).circuitLink, circuitLink);
+  for (const circuitLink of ['/Main.dsn', '../Main.dsn', 'Nested/../Main.net',
+    'C:/Main.dsn', 'Nested\\Main.dsn', 'Other.txt'])
+    assert.throws(() => validateBoard({ ...board, circuitLink }), /inside its project/);
+});
+
 test('validates an embedded device and preserves optional fields across edits', () => {
   const board = createBoard('Embedded device', 2, rectangle);
   const [

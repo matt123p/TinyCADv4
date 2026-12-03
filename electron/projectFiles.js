@@ -611,12 +611,16 @@ export function createProjectFiles({
       const suffix = request.extension ?? '';
       if (!/^(?:\.[a-z0-9]+)?$/i.test(suffix) || (directory && suffix))
         throw new Error('Invalid file extension.');
+      if (directory && request.data !== undefined)
+        throw new Error('A folder cannot have file contents.');
       const stem = directory ? 'New Folder' : 'New File';
       for (let count = 1; count <= 1000; count++) {
         const name = stem + (count === 1 ? '' : ' ' + count) + suffix;
         const target = path.join(parent, name);
         try {
           if (directory) await fs.mkdir(target);
+          else if (request.data !== undefined)
+            return await handle(window, { operation: 'write', folder: parent, name, data: request.data }, event);
           else await (await fs.open(target, 'wx')).close();
           return { id: target, name };
         } catch (error) {

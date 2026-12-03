@@ -25,7 +25,7 @@
     "start:workspace": "node scripts/renderer.mjs start workspace",
     "build:workspace": "node scripts/renderer.mjs build workspace",
     "workspace": "node --watch server/workspace.mjs --dev",
-    "run:workspace": "node server/workspace.mjs",
+    "run:workspace": "node server/workspace.mjs --local",
     "start:electron": "node scripts/renderer.mjs start electron",
     "build:electron": "node scripts/renderer.mjs build electron",
     "electron": "wait-on tcp:1234 && node scripts/start-electron.mjs .",

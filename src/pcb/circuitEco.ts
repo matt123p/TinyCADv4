@@ -47,10 +47,14 @@ export async function previewCircuitEco(
   {
     selectedDevices = new Map(),
     retainedMechanical = new Set(),
+    replaceSource = false,
+    allowBackAnnotation = true,
     loadKernel,
   }: {
     selectedDevices?: ReadonlyMap<string, CircuitDeviceSelection>;
     retainedMechanical?: ReadonlySet<string>;
+    replaceSource?: boolean;
+    allowBackAnnotation?: boolean;
     loadKernel?: () => Promise<PolygonKernel>;
   } = {},
 ) {
@@ -58,7 +62,7 @@ export async function previewCircuitEco(
   if (
     (source === undefined) !== (previous === undefined) ||
     (previous &&
-      (previous.documentId !== proposed.documentId ||
+      ((!replaceSource && previous.documentId !== proposed.documentId) ||
         previous.documentId !== source.documentId ||
         previous.revision !== source.revision ||
         (await circuitConnectivityDigest(previous)) !==
@@ -205,7 +209,7 @@ export async function previewCircuitEco(
       });
 
     let reference = part.reference;
-    if (prior && pcb?.reference && pcb.reference !== prior.reference) {
+    if (allowBackAnnotation && prior && pcb?.reference && pcb.reference !== prior.reference) {
       reference = pcb.reference;
       if (
         part.reference !== prior.reference &&

@@ -1334,6 +1334,25 @@ $scrollbar-size: 9px;
     white-space: nowrap;
 }
 
+.pcb-inline-text-preview .selectedHighlight { display: none; }
+
+.pcb-inline-text-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+
+  &::selection { background: transparent; }
+}
+
 .pcb-text-fields {
   display: flex;
   flex-wrap: wrap;
@@ -1455,10 +1474,6 @@ $scrollbar-size: 9px;
 
 @media (min-width: 1001px) {
   .pcb-overflow-view[role="menuitem"] { display: none; }
-}
-
-.pcb-property-navigation {
-  padding: 2px 8px;
 }
 
 .pcb-panel-heading,

@@ -41,10 +41,12 @@ import type { BoardAreaGeometry } from '../../pcb/boardAreaShape';
 import type { BoardMechanicalHole } from '../../pcb/boardMechanical';
 import { BoardLineDrawing, BoardShapeDrawing, boardShapeHandles, drawBoardBounds, editBoardShape, polygonContextHit, previewBoardPolygon } from './boardShapeAdapter';
 import { BoardOpeningDrawing, editOpening, openingFromDrag, openingHandles } from './boardOpeningAdapter';
+import { BoardInlineTextEditor } from './BoardInlineTextEditor';
+import type { BoardText } from './BoardInlineTextEditor';
 import { SelectionHandle, TextMoveHandle } from '../svg/SelectionHandle';
 import type { BoardDrawShape } from './BoardShapeTools';
 
-const point = ({ x, y }: BoardPoint) => `${x},${-y}`;
+const point = ({ x, y }: BoardPoint) => `${svgLength(x)},${svgLength(-y)}`;
 const ring = (points: readonly BoardPoint[]) =>
   'M' + points.map(point).join(' L') + ' Z';
 const netHighlight = '#1765db';
@@ -279,7 +281,7 @@ const ZoneCopper = React.memo(function ZoneCopper({
         key={id}
         data-zone-fill={id}
         data-net-highlighted={netId === selectedNet || undefined}
-        d={outline}
+        transform={svgLengthTransform} d={outline}
         fillRule="evenodd"
         fill={netId === selectedNet ? netHighlight : layerId === 'top' ? '#bf562f' : '#477cae'}
         opacity={0.32}
@@ -367,6 +369,8 @@ export default function BoardCanvas({
   onMoveGraphic,
   copperDrawing,
   textDrawing,
+  textEditor,
+  onEditText,
   areaEditing, holeEditing, snapShape, onReshapeArea, onReshapeHole,
   selectedSilk,
   selected,
@@ -387,6 +391,7 @@ export default function BoardCanvas({
   placementActive,
   placementPreview,
   showRulers,
+  gridSpacing,
   onDropComponent,
   onContextCommand,
   trackWidthNm,
@@ -446,9 +451,12 @@ export default function BoardCanvas({
   placementActive: boolean;
   placementPreview?: PlacementPreview;
   showRulers: boolean;
+  gridSpacing?: number;
   onDropComponent?(id: string, x: number, y: number): void;
   onContextCommand(point: { x: number; y: number }, object?: BoardContextTarget): void;
-  textDrawing?: Extract<FootprintGraphic, { kind: 'text' }>;
+  textDrawing?: BoardText;
+  textEditor?: { item: BoardText; index?: number; onCommit(text: string): void; onCancel(): void };
+  onEditText(index: number): void;
   trackWidthNm: number;
   onLocation(x: number, y: number): void;
   onMeasure?(point: BoardPoint): void;
@@ -1090,6 +1098,7 @@ export default function BoardCanvas({
         label="Board layout"
         editorWheel
         scrollbars
+        gridSpacing={gridSpacing}
         rulerUnits={showRulers ? { unitsPerMillimeter: 1_000_000, yUp: true } : undefined}
         viewportRef={viewport}
         fit={[
@@ -1127,7 +1136,8 @@ export default function BoardCanvas({
           }
           onLocation(x, y);
         }}
-        renderDrawingOverlay={copperDrawing || selectionEnabled && (areaEditing || holeEditing || referenceHandles.length) ? (units) => {
+        renderDrawingOverlay={textEditor || copperDrawing || selectionEnabled && (areaEditing || holeEditing || referenceHandles.length) ? (units, visible) => {
+          if (textEditor) return <BoardInlineTextEditor {...textEditor} units={units} visible={visible} />;
           if (copperDrawing) return drawPoint && shapeDrag.current && drawingPreview(shapeDrag.current.start, drawPoint);
           const area = shapePreview ?? areaEditing;
           const hole = holePreview ?? holeEditing;
@@ -1159,13 +1169,13 @@ export default function BoardCanvas({
           if (!pointer) return;
           const snap = routeSnapAt(...pointer)?.snap;
           const leg = routingSnap.preview(pointer[0], pointer[1], snap?.position);
-          const width = Math.max(180_000, trackWidthNm);
+          const width = svgLength(Math.max(180_000, trackWidthNm));
           const obstruction = leg?.obstruction;
           const markerSize = 3 * pointer[2];
           return <g pointerEvents="none">
             {leg && <path
               data-route-preview={obstruction ? 'blocked' : 'clear'}
-              d={'M' + leg.points.map(point).join(' L')}
+              transform={svgLengthTransform} d={'M' + leg.points.map(point).join(' L')}
               fill="none"
               stroke={obstruction ? '#b72525' : '#1765db'}
               strokeWidth={width}
@@ -1196,13 +1206,14 @@ export default function BoardCanvas({
         } : offsets && ((pointer) => previewAt(pointer && [pointer[0], pointer[1]]))}
       >
         <path data-board-profile=""
-          d={[geometry.profile.outer, ...geometry.profile.holes]
+          transform={svgLengthTransform} d={[geometry.profile.outer, ...geometry.profile.holes]
             .map(ring)
             .join(' ')}
           fill="#e9edf0"
+          fillOpacity={gridSpacing ? 0.48 : undefined}
           fillRule="evenodd"
           stroke={hiddenLayers.has('Edge.Cuts') ? 'none' : '#445464'}
-          strokeWidth={margin * 0.065}
+          strokeWidth={svgLength(margin * 0.065)}
         />
         {!hiddenLayers.has('Edge.Cuts') && geometry.profile.holes.map((outline, index) => {
           const id = String(index);
@@ -1270,10 +1281,10 @@ export default function BoardCanvas({
                 )}
               {landWidthNm && (
                 <path
-                  d={`M${point(start)} L${point(end)}`}
+                  transform={svgLengthTransform} d={`M${point(start)} L${point(end)}`}
                   stroke="#b17a2d"
                   strokeLinecap="round"
-                  strokeWidth={landWidthNm}
+                  strokeWidth={svgLength(landWidthNm)}
                 />
               )}
               <BoardOpeningDrawing opening={holePreview?.id === id ? holePreview : { start, end, widthNm }} attributes={{
@@ -1340,7 +1351,7 @@ export default function BoardCanvas({
         ).map(({ netId, start, end }, index) => (
           <path
             key={netId + ':' + index}
-            d={'M' + point(start) + ' L' + point(end)}
+            transform={svgLengthTransform} d={'M' + point(start) + ' L' + point(end)}
             stroke={netId === selectedNet ? netHighlight : '#64768a'}
             fill="none"
             strokeWidth={1.25}
@@ -1367,7 +1378,7 @@ export default function BoardCanvas({
           const layerId = (side === 'top' ? 'F.' : 'B.') + (kind === 'mask' ? 'Mask' : 'Paste') as BoardLayerId;
           if (hiddenLayers.has(layerId)) return null;
           const color = boardLayerById.get(layerId).color;
-          return <path key={id} data-pcb-layer={layerId} d={ring(polygon)}
+          return <path key={id} data-pcb-layer={layerId} transform={svgLengthTransform} d={ring(polygon)}
             fill={color} fillOpacity={0.25} stroke={color} strokeWidth={1.1}
             vectorEffect="non-scaling-stroke" pointerEvents="none" />;
         })}
@@ -1387,11 +1398,15 @@ export default function BoardCanvas({
           </g>
         ))}
         {board.annotations?.graphics?.map((item, index) => {
-          if (hiddenLayers.has(item.layer) || item.kind === 'text' && !item.visible) return null;
+          if (textEditor?.index === index || hiddenLayers.has(item.layer) || item.kind === 'text' && !item.visible) return null;
           const target = boardArtworkTarget(item, index);
           return <g key={target.id} data-pcb-layer={item.layer} data-board-artwork-target={target.id} data-board-artwork-index={index}
             transform={graphicDrag?.id === target.id ? svgTranslation(graphicDrag.offset.x, -graphicDrag.offset.y) : undefined}
             {...pickingAttributes?.(target)} onClick={artworkClick(target)}
+            onDoubleClick={item.kind === 'text' && selectionEnabled && pickableLayers.has(item.layer) ? (event) => {
+              event.stopPropagation();
+              onEditText(index);
+            } : undefined}
             pointerEvents={canPickOnLayers(pickableLayers, target) && (picking || selectionEnabled) ? 'visiblePainted' : 'none'}>
             <FootprintArtwork item={item} layerColor={boardLayerById.get(item.layer).color}
               highlighted={selectedSilk === target.id} />
@@ -1406,11 +1421,11 @@ export default function BoardCanvas({
           const tickX = tick * (dx - dy) / length;
           const tickY = tick * (dx + dy) / length;
           const ticks = [line.start, line.end].map(({ x, y }) =>
-            `M${x - tickX},${-y + tickY} L${x + tickX},${-y - tickY}`).join(' ');
+            `M${svgLength(x - tickX)},${svgLength(-y + tickY)} L${svgLength(x + tickX)},${svgLength(-y - tickY)}`).join(' ');
           return (
             <g key={dimension.id} data-dimension={dimension.id} pointerEvents="none">
               <path
-                d={`M${point(dimension.start)} L${point(line.start)} L${point(line.end)} L${point(dimension.end)} ${ticks}`}
+                transform={svgLengthTransform} d={`M${point(dimension.start)} L${point(line.start)} L${point(line.end)} L${point(dimension.end)} ${ticks}`}
                 fill="none"
                 stroke="#455c73"
                 strokeWidth={1.2}
@@ -1442,9 +1457,9 @@ export default function BoardCanvas({
         )}
         {measurement.length === 2 && (
           <path
-            d={`M${point(measurement[0])} L${point(measurement[1])}`}
+            transform={svgLengthTransform} d={`M${point(measurement[0])} L${point(measurement[1])}`}
             stroke="#845100"
-            strokeWidth={margin * 0.055}
+            strokeWidth={svgLength(margin * 0.055)}
             pointerEvents="none"
           />
         )}
@@ -1453,14 +1468,11 @@ export default function BoardCanvas({
             {route.slice(1).map(({ position, layer }, index) => (
               <path
                 key={index}
-                d={`M${point(route[index].position)} L${point(position)}`}
+                transform={svgLengthTransform} d={`M${point(route[index].position)} L${point(position)}`}
                 stroke={layer === 'top' ? '#b17a2d' : '#397188'}
-                strokeWidth={Math.max(
-                  180_000,
-                  trackWidthNm,
-                )}
+                strokeWidth={svgLength(Math.max(180_000, trackWidthNm))}
                 strokeLinecap="round"
-                strokeDasharray="250000 120000"
+                strokeDasharray="250 120"
                 opacity="0.8"
               />
             ))}

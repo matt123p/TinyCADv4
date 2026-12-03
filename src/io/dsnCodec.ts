@@ -2,7 +2,8 @@ import { dsnDrawing } from '../model/dsnDrawing';
 import { DocItemTypes } from '../model/dsnItem';
 import { drawingSaveFormat } from './drawingSaveFormat';
 import { resizeStudentInstruments } from '../simulation/controlSymbols';
-import { ioXML } from './ioXml';
+import { blankXML, ioXML } from './ioXml';
+import { stableHierarchyId } from '../pcb/stableHierarchyId';
 import { XMLBuilder } from '../util/xmlbuilder';
 import { digest, packDsn, unpackDsn, Payloads, validPath } from './dsnContainer';
 import {
@@ -128,9 +129,16 @@ export async function encodeDrawing(
   return output;
 }
 
+export function decodeProjectDrawing(bytes: Uint8Array, path: string, resultTarget?: Map<string, ResultData>) {
+  return decodeDrawing(bytes.length ? bytes : blankXML(), resultTarget, (kind, index) =>
+    stableHierarchyId('project-schematic-identity', path.toLowerCase(), kind, String(index)),
+  );
+}
+
 export async function decodeDrawing(
   input: ArrayBuffer | Uint8Array | string,
   resultTarget?: Map<string, ResultData>,
+  legacyIdentity?: (kind: string, index: number) => Promise<string>,
 ): Promise<dsnDrawing> {
   const bytes =
     typeof input === 'string'
@@ -169,7 +177,20 @@ export async function decodeDrawing(
       payloads[path] = data;
     }
   }
-  const drawing = resizeStudentInstruments(new ioXML().from_dsn(builder));
+  if (legacyIdentity) {
+    for (const [tag, attribute] of [
+      ['TinyCAD', 'id'], ['HierarchicalSymbol', 'id'], ['HierachicalSymbol', 'id'],
+      ['SYMBOL', 'unit_uuid'], ['PIN', 'pin_uuid'],
+    ]) {
+      const nodes = Array.from<Element>(builder.getElementsByTagName(tag));
+      await Promise.all(nodes.map(async (node, index) => {
+        if (!node.getAttribute(attribute))
+          node.setAttribute(attribute, await legacyIdentity(tag, index));
+      }));
+    }
+  }
+  const fallbackDocumentId = legacyIdentity && await legacyIdentity('document', 0);
+  const drawing = resizeStudentInstruments(new ioXML({ fallbackDocumentId }).from_dsn(builder));
   for (const pack of drawing.spiceModelPacks ?? []) {
     const checksum = await digest(new TextEncoder().encode(pack.spice));
     if (checksum !== pack.sha256.toLowerCase())

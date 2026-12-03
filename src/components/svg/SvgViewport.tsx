@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { wheelZoomFactor, zoomStepFactor } from '../../util/editorZoom';
 import { Ruler } from '../controls/Ruler';
 import { DrawingViewportFrame } from './DrawingViewportFrame';
@@ -26,6 +26,7 @@ export function SvgViewport({
   rulerUnits,
   editorWheel = false,
   scrollbars = false,
+  gridSpacing,
   viewportRef,
   children,
   onLocation,
@@ -37,12 +38,13 @@ export function SvgViewport({
   height?: string | number;
   editorWheel?: boolean;
   scrollbars?: boolean;
+  gridSpacing?: number;
   rulerUnits?: { unitsPerMillimeter: number; yUp: boolean };
   viewportRef?: React.Ref<SvgViewportHandle>;
   children: React.ReactNode;
   onLocation?(x: number, y: number, unitsPerPixel: number): void;
   renderLocationPreview?(position?: readonly [number, number, number]): React.ReactNode;
-  renderDrawingOverlay?(unitsPerPixel: number): React.ReactNode;
+  renderDrawingOverlay?(unitsPerPixel: number, visible: SvgViewBox): React.ReactNode;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const scene = useRef<SVGGElement>(null);
@@ -57,6 +59,12 @@ export function SvgViewport({
   const scale = Math.min(size.width / width, size.height / viewHeight);
   const zeroX = (size.width - width * scale) / 2 - x * scale;
   const zeroY = (size.height - viewHeight * scale) / 2 - y * scale;
+  const gridId = useId();
+  const baseGridGap = (gridSpacing ?? 0) * scale;
+  // Use a coarser multiple of the snap grid when its points would overlap on screen.
+  const decade = baseGridGap > 0 ? 10 ** Math.max(0, Math.floor(Math.log10(6 / baseGridGap))) : 1;
+  const scaledGap = baseGridGap * decade;
+  const gridGap = scaledGap > 0 ? scaledGap * ([1, 2, 5, 10].find((factor) => scaledGap * factor >= 6) ?? 10) : 0;
   const pixelsPerMillimeter = scale * (rulerUnits?.unitsPerMillimeter ?? 1);
   const yDirection = rulerUnits?.yUp ? -1 : 1;
   const horizontalScroll = useRef<HTMLDivElement>(null);
@@ -228,11 +236,19 @@ export function SvgViewport({
         onLocation(p.x, p.y, matrix ? 1 / Math.hypot(matrix.a, matrix.b) : 0);
       }}
     >
+      {gridGap > 0 && <>
+        <defs><pattern id={gridId} x={zeroX % gridGap - 1} y={zeroY % gridGap - 1}
+          width={gridGap} height={gridGap} patternUnits="userSpaceOnUse">
+          <circle cx={1} cy={1} r={0.75} fill="#617183" />
+        </pattern></defs>
+        <rect data-drawing-grid="" width="100%" height="100%" fill={`url(#${gridId})`}
+          pointerEvents="none" />
+      </>}
       {/* The root maps display pixels. The drawing group owns the camera transform. */}
       <g ref={scene} data-svg-drawing="" visibility={scale > 0 ? undefined : 'hidden'}
         transform={`matrix(${scale} 0 0 ${scale} ${zeroX} ${zeroY})`}>
         {children}
-        {scale > 0 && renderDrawingOverlay?.(1 / scale)}
+        {scale > 0 && renderDrawingOverlay?.(1 / scale, [-zeroX / scale, -zeroY / scale, size.width / scale, size.height / scale])}
         {renderLocationPreview?.(pointer)}
       </g>
     </svg>

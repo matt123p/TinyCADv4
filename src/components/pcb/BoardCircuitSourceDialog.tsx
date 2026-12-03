@@ -1,26 +1,25 @@
-import type { BoardWorkspaceSession } from '../../io/boardWorkspace';
-import React, { useState } from 'react';
+import type { ProjectBoardCircuit } from '../../io/projectBoardWorkspace';
+import React, { useEffect, useState } from 'react';
 import {
-  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Select,
 } from '@fluentui/react-components';
-import { readBoardCircuitSource } from '../../io/boardCircuitSource';
 import { projectPcbKernel } from '../../io/projectPcbKernel';
 import type { BoardDocument } from '../../pcb/board';
 import { applyCircuitEco, previewCircuitEco } from '../../pcb/circuitEco';
 import type { CircuitDeviceSelection, CircuitEco } from '../../pcb/circuitEco';
-import type { CircuitSnapshot } from '../../pcb/circuitSnapshot';
 import { maxDeviceLibraryBytes, readLibraryDevice } from '../../pcb/deviceLibrary';
 
-export default function BoardCircuitSourceDialog({ board, readProjectCircuit, onApply, onClose }: {
+export default function BoardCircuitSourceDialog({ board, projectCircuit, onApply, onClose }: {
   board: BoardDocument;
-  readProjectCircuit?: BoardWorkspaceSession['readProjectCircuit'];
+  projectCircuit: ProjectBoardCircuit;
   onApply(board: BoardDocument): void;
   onClose(): void;
 }) {
-  const [sourceFile, setSourceFile] = useState<File>();
-  const [proposed, setProposed] = useState<CircuitSnapshot>();
+  const linked = projectCircuit.source(board);
+  const [paths, setPaths] = useState<string[]>();
+  const [path, setPath] = useState(linked ?? '');
+  const [circuit, setCircuit] = useState<Awaited<ReturnType<ProjectBoardCircuit['read']>>>();
   const [review, setReview] = useState<CircuitEco>();
-  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [devices, setDevices] = useState(new Map<string, CircuitDeviceSelection>());
@@ -28,6 +27,15 @@ export default function BoardCircuitSourceDialog({ board, readProjectCircuit, on
   const previous = board.appliedCircuit;
   const unresolvedMappings = review?.unresolved.some(({ id }) =>
     review.candidate.components?.some((part) => part.logicalId === id && part.deviceId));
+
+  useEffect(() => {
+    let active = true;
+    void projectCircuit.choices().then(
+      (choices) => { if (active) setPaths(choices); },
+      (failure) => { if (active) setError(String(failure)); },
+    );
+    return () => { active = false; };
+  }, [projectCircuit]);
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
@@ -37,63 +45,69 @@ export default function BoardCircuitSourceDialog({ board, readProjectCircuit, on
     finally { setBusy(false); }
   }
 
+  function preview(proposed: NonNullable<typeof circuit>, selectedDevices?: Map<string, CircuitDeviceSelection>) {
+    return previewCircuitEco(board, previous, proposed.snapshot, {
+      loadKernel: projectPcbKernel,
+      selectedDevices,
+      replaceSource: !!previous && previous.documentId !== proposed.snapshot.documentId,
+      allowBackAnnotation: !!proposed.schematic && previous?.documentId === proposed.snapshot.documentId,
+    });
+  }
+
   async function load() {
-    if (review) {
-      setReviewing(true);
-      return;
-    }
-    const linked = readProjectCircuit && await readProjectCircuit(board);
-    if (linked && linked.state !== 'resolved')
-      throw new Error(linked.state === 'unavailable' ? linked.detail : 'No schematic is linked to this PCB.');
-    const snapshot = linked?.state === 'resolved' ? linked.snapshot : await readBoardCircuitSource(sourceFile, previous);
-    const next = await previewCircuitEco(board, previous, snapshot, { loadKernel: projectPcbKernel });
+    const proposed = await projectCircuit.read(board, path);
+    const next = await preview(proposed);
     setDevices(new Map());
-    setProposed(snapshot);
+    setCircuit(proposed);
     setReview(next);
-    setReviewing(true);
   }
 
   async function chooseDevice(id: string, file: File) {
     if (file.size > maxDeviceLibraryBytes) throw new Error('Device file exceeds the size limit.');
     const revision = await readLibraryDevice(new Uint8Array(await file.arrayBuffer()));
-    const component = proposed.components.find((part) => part.id === id);
+    const component = circuit.snapshot.components.find((part) => part.id === id);
     const bindings = revision.definition.terminals.map(({ id: terminalId, name }) => {
       const matches = component.signals.filter((signal) => signal.number === name || signal.name === name);
       if (matches.length !== 1) throw new Error(`Device terminal ${name} must match exactly one schematic pin by number or name.`);
       return { terminalId, signalId: matches[0].id };
     });
     const selectedDevices = new Map(devices).set(id, { revision, bindings });
-    setReview(await previewCircuitEco(board, previous, proposed, { selectedDevices, loadKernel: projectPcbKernel }));
+    setReview(await preview(circuit, selectedDevices));
     setDevices(selectedDevices);
   }
 
-  React.useEffect(() => {
-    heading.current?.focus();
-  }, [reviewing]);
+  useEffect(() => { heading.current?.focus(); }, [!!review]);
 
   return <Dialog open onOpenChange={(_, { open }) => { if (!open && !busy) onClose(); }}>
-    <DialogSurface className={reviewing ? 'pcb-dialog' : 'pcb-dialog pcb-dialog-compact'}>
+    <DialogSurface className={review ? 'pcb-dialog' : 'pcb-dialog pcb-dialog-compact'}>
       <DialogBody>
-        <DialogTitle ref={heading} tabIndex={-1}>{readProjectCircuit ? 'Update PCB from Schematic' : 'Import schematic or netlist'}</DialogTitle>
+        <DialogTitle ref={heading} tabIndex={-1}>Link PCB to project circuit</DialogTitle>
         <DialogContent>
-          <div hidden={reviewing || !!readProjectCircuit}>
-            <p>Choose a TinyCAD schematic (.dsn or .dzn) or TinyCAD Protel netlist (.net).</p>
-            <label>Circuit source <input type="file" accept=".dsn,.dzn,.net" disabled={busy}
-              onChange={(event) => {
-                setSourceFile(event.target.files?.[0]);
-                setReview(undefined);
-                setError('');
-              }} /></label>
-          </div>
-          {reviewing && review && <section aria-label="Circuit review">
-            <p className="pcb-review-source">{sourceFile?.name ?? 'Project schematic'}</p>
-            <p>{proposed.components.length} {proposed.components.length === 1 ? 'component' : 'components'}, {proposed.nets.length} {proposed.nets.length === 1 ? 'net' : 'nets'}</p>
+          {!review && <>
+            <p>Choose a schematic (.dsn or .dzn) or Protel netlist (.net) from this project.</p>
+            <label>Project circuit source
+              <Select value={path} disabled={busy || !paths} onChange={(_, data) => setPath(data.value)}>
+                <option value="">Choose a source</option>
+                {path && !paths?.includes(path) && <option value={path}>{path}</option>}
+                {paths?.map((file) => <option key={file} value={file}>{file}</option>)}
+              </Select>
+            </label>
+            {paths?.length === 0 && <p>This project has no schematics or Protel netlists.</p>}
+            {path && <p>{/\.net$/i.test(path)
+              ? 'Saved netlist changes update the PCB.'
+              : 'Saved schematic changes update the PCB. PCB reference edits update the schematic.'}</p>}
+          </>}
+          {review && <section aria-label="Circuit review">
+            <p className="pcb-review-source">{path}</p>
+            <p>{circuit.snapshot.components.length} components, {circuit.snapshot.nets.length} nets</p>
             {review.unchanged && <p>The PCB already has this connectivity.</p>}
             {review.changes.length > 0 && <ul>{review.changes.map(({ id, reference, kind }) =>
               <li key={id}>{reference} · {kind}</li>)}</ul>}
             {review.affectedCopper.length > 0 && <p>{review.affectedCopper.length} copper changes require review.</p>}
+            {(review.shorts.length > 0 || review.opens.length > 0) &&
+              <p role="alert">Review the resulting copper before continuing. This update can introduce opens or shorts.</p>}
             {review.duplicateReferences.length > 0 && <p role="alert">Duplicate references: {review.duplicateReferences.join(', ')}</p>}
-            {review.conflicts.length > 0 && <p role="alert">Resolve conflicting schematic and PCB reference changes before applying.</p>}
+            {review.conflicts.length > 0 && <p role="alert">Resolve conflicting schematic and PCB references before applying.</p>}
             {review.unresolved.length > 0 && <>
               <p>Choose reviewed device files for footprints. Components without devices stay unplaced.</p>
               <ul>{review.unresolved.map(({ id, reference }) => <li key={id}>
@@ -109,22 +123,21 @@ export default function BoardCircuitSourceDialog({ board, readProjectCircuit, on
           {error && <p role="alert">{error}</p>}
         </DialogContent>
         <DialogActions>
-          {reviewing && <Button disabled={busy} onClick={() => {
+          {review && <Button disabled={busy} onClick={() => {
             setError('');
-            setReviewing(false);
+            setReview(undefined);
           }}>Back</Button>}
           <Button disabled={busy} onClick={onClose}>Cancel</Button>
-          {reviewing ? <Button appearance="primary" disabled={busy || !review || review.unchanged ||
+          {review ? <Button appearance="primary" disabled={busy ||
+            (review.unchanged && board.circuitLink === path) ||
             !!review.conflicts.length || !!review.duplicateReferences.length || unresolvedMappings}
-            onClick={(): void => {
-              void run(async () => {
-                onApply(applyCircuitEco(board, review, { allowUnassigned: true }));
-                onClose();
-              });
-            }}>Apply to PCB</Button> : (
-            <Button appearance="primary" disabled={(!sourceFile && !readProjectCircuit) || busy} onClick={() => { void run(load); }}>
-              Review circuit
-            </Button>
+            onClick={() => { void run(async () => {
+              if (!await projectCircuit.verify(circuit))
+                throw new Error('The project source changed. Review it again before applying.');
+              onApply({ ...applyCircuitEco(board, review, { allowUnassigned: true }), circuitLink: path });
+              onClose();
+            }); }}>Apply to PCB</Button> : (
+            <Button appearance="primary" disabled={!path || busy} onClick={() => { void run(load); }}>Review circuit</Button>
           )}
         </DialogActions>
       </DialogBody>

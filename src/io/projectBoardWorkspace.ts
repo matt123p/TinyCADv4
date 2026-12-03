@@ -1,5 +1,6 @@
-import { isProjectFile } from '../../shared/projectFiles';
-import { decodeDrawing } from './dsnCodec';
+import { isProjectFile, validProjectName } from '../../shared/projectFiles';
+import { isDrawingFile } from '../../shared/drawingFiles';
+import { decodeProjectDrawing, encodeDrawing } from './dsnCodec';
 import { decodeProjectSettings } from '../pcb/projectSettings';
 import { childPath } from './hierarchyDrawing';
 import { buildHierarchicalNetlist } from '../pcb/hierarchicalNetlist';
@@ -10,105 +11,230 @@ import { editableBoardWorkspace } from './boardWorkspace';
 import type { BoardWorkspaceSession } from './boardWorkspace';
 import { projectRequest } from './projects';
 import { projectFilesChanged } from './projectStorage';
+import { readProjectNetlist } from './boardCircuitSource';
+import { applyCircuitEco, previewCircuitEco } from '../pcb/circuitEco';
+import { applyBackAnnotation, previewBackAnnotation } from '../pcb/referenceEco';
+import { projectPcbKernel } from './projectPcbKernel';
+import type { dsnDrawing } from '../model/dsnDrawing';
+import type { CircuitSnapshot } from '../pcb/circuitSnapshot';
+import type { ResultData } from '../simulation/contracts';
 
 type BoardFile = { id: string; name: string; folder: string; path: string };
+type SyncContext = {
+  active(): boolean;
+  canWriteSchematic(id: string): boolean;
+  schematicWritten(id: string): void;
+};
+type Version = { id: string; version: string };
+type CircuitRead = {
+  path: string;
+  snapshot: CircuitSnapshot;
+  files: Version[];
+  schematic?: { drawing: dsnDrawing; location: Version; results: Map<string, ResultData> };
+};
+type SyncResult = { message: string; review?: boolean };
 
-function openTrackedBoard(
-  board: BoardDocument,
-  version: string,
-  file: BoardFile,
-  key: string,
-  options: Pick<
-    BoardWorkspaceSession,
-    'projectId' | 'circuit' | 'readProjectCircuit'
-  > = {},
-): BoardWorkspaceSession {
-  return editableBoardWorkspace(
-    board,
-    {
-      ...options,
-      key,
-      path: () => file.path,
-      version: () => version,
-      saved: true,
-      async write(candidate) {
-        const data = await encodeBoard(candidate);
-        const next = await projectRequest({
-          operation: 'write',
-          id: file.id,
-          name: file.name,
-          folder: file.folder,
-          data,
-          version,
-        });
-        version = next.version;
-        window.dispatchEvent(new Event(projectFilesChanged));
-      },
-    },
-  );
+export interface ProjectBoardCircuit {
+  source(board: BoardDocument): string | undefined;
+  choices(): Promise<string[]>;
+  read(board: BoardDocument, path: string): Promise<CircuitRead>;
+  verify(read: CircuitRead): Promise<boolean>;
+  refresh(force?: boolean): Promise<SyncResult | undefined>;
 }
 
-export async function openProjectBoardFile(file: BoardFile, root: string) {
+const isCircuitSource = (name: string) => isDrawingFile(name) || /\.net$/i.test(name);
+const isNetlist = (name: string) => /\.net$/i.test(name);
+
+export async function openProjectBoardFile(file: BoardFile, root: string, context: SyncContext) {
+  const separator = root.includes('\\') ? '\\' : '/';
+  const prefix = root.replace(/[\\/]$/, '') + separator;
+  function idFor(path: string) {
+    const segments = path.split('/');
+    if (!segments.every(validProjectName)) throw new Error('The circuit source must be inside the current project.');
+    return prefix + segments.join(separator);
+  }
+  const boardPath = file.path.replaceAll('\\', '/');
+  if (idFor(boardPath) !== file.id) throw new Error('The PCB must be inside the current project.');
   const saved = await projectRequest({ operation: 'read', id: file.id });
-  const board = await decodeBoard(saved.data);
-  const markers = (await projectRequest({ operation: 'list', folder: root, tree: true }))
-    .filter(({ name, folder, unsupported }) => !folder && !unsupported && isProjectFile(name));
-  const basename = file.path.replaceAll('\\', '/').toLowerCase();
-  const settings = async () => {
-    for (const marker of markers) {
-      const { data } = await projectRequest({ operation: 'read', id: marker.id });
-      if (!/<SETTINGS[\s>]/.test(new TextDecoder().decode(data))) continue;
-      const project = decodeProjectSettings(data);
-      if (project.entries.some(({ kind, id, path }) => kind === 'board' &&
-          id === board.boardId && path.toLowerCase() === basename)) return project;
+  let version = saved.version;
+  const initial = await decodeBoard(saved.data);
+
+  // Existing project settings can still identify a schematic for older boards.
+  let project: ReturnType<typeof decodeProjectSettings> | undefined;
+  const markers = await projectRequest({ operation: 'list', folder: root, tree: true });
+  for (const marker of markers.filter(({ name, folder, unsupported }) => !folder && !unsupported && isProjectFile(name))) {
+    const { data } = await projectRequest({ operation: 'read', id: marker.id });
+    if (!/<SETTINGS[\s>]/.test(new TextDecoder().decode(data))) continue;
+    const settings = decodeProjectSettings(data);
+    if (settings.entries.some(({ kind, id, path }) =>
+        kind === 'board' && id === initial.boardId && path.toLowerCase() === boardPath.toLowerCase())) {
+      project = settings;
+      break;
     }
-  };
-  const project = await settings();
-  const linked = project && (board.sourceCircuit || project.associations?.some((entry) => entry.board === board.boardId));
-  const readProjectCircuit: BoardWorkspaceSession['readProjectCircuit'] = linked && (async (candidate) => {
-    try {
-      const current = await settings();
-      if (!current) throw new Error('The PCB is no longer linked to this project.');
-      const association = current.associations?.find(({ board: id }) => id === candidate.boardId);
-      const embedded = candidate.sourceCircuit?.documentId;
-      if (association && embedded && association.schematic !== embedded)
-        throw new Error('The PCB source circuit and schematic association disagree.');
-      const sourceId = association?.schematic ?? embedded;
-      if (!sourceId) return { state: 'unlinked' };
-      const schematics = current.entries.filter(({ kind }) => kind === 'schematic');
-      const entry = schematics.find(({ id }) => id === sourceId);
-      if (!entry) throw new Error('The project source schematic is missing.');
-      const separator = root.includes('\\') ? '\\' : '/';
-      const files = new Map<string, string>();
-      async function read(path: string, id?: string) {
-        const filename = root.replace(/[\\/]$/, '') + separator + path.replaceAll('/', separator);
-        const { data, version } = await projectRequest({ operation: 'read', id: filename });
-        files.set(filename, version);
-        const drawing = await decodeDrawing(data, new Map());
-        return { path, drawing: { ...drawing, documentId: id ?? drawing.documentId } };
-      }
-      const graph = await buildHierarchicalNetlist(await read(entry.path, entry.id), (parent, link) => {
-        const linked = link.documentId && schematics.find(({ id }) => id === link.documentId);
-        return linked ? read(linked.path, linked.id) : read(childPath(link, parent.path));
-      });
-      const applied = candidate.appliedCircuit;
-      const { snapshot } = await buildHierarchicalCircuitSnapshot(graph, {
-        documentId: sourceId, revision: (candidate.sourceCircuit?.revision ?? 0) + 1, previous: applied?.nets,
-      });
-      for (const [id, version] of files) {
-        if (await projectRequest({ operation: 'fingerprint', id }) !== version)
-          throw new Error('The schematic changed during PCB checks. Run the checks again.');
-      }
-      return { state: 'resolved', snapshot, applied };
-    } catch (error) {
-      return { state: 'unavailable', detail: error instanceof Error ? error.message : String(error) };
+  }
+  const association = project?.associations?.find(({ board }) => board === initial.boardId);
+  const schematics = project?.entries.filter(({ kind }) => kind === 'schematic') ?? [];
+  const legacySource = schematics.find(({ id }) => id === (association?.schematic ?? initial.sourceCircuit?.documentId));
+  const source = (board: BoardDocument) => board.circuitLink ?? legacySource?.path;
+
+  async function verify(read: CircuitRead) {
+    const versions = await Promise.all(read.files.map(({ id }) => projectRequest({ operation: 'fingerprint', id })));
+    return read.files.every(({ version }, index) => version === versions[index]);
+  }
+
+  async function read(board: BoardDocument, path: string): Promise<CircuitRead> {
+    if (!isCircuitSource(path)) throw new Error('Choose a project schematic or Protel netlist.');
+    const previous = board.appliedCircuit;
+    const id = idFor(path);
+    const files: Version[] = [];
+    async function readFile(id: string) {
+      const entry = await projectRequest({ operation: 'read', id });
+      files.push({ id, version: entry.version });
+      return entry.data;
     }
+    if (isNetlist(path)) {
+      const snapshot = await readProjectNetlist(new TextDecoder().decode(await readFile(id)), path, previous);
+      return { path, snapshot, files };
+    }
+
+    const results = new Map<string, ResultData>();
+    async function readDrawing(path: string, documentId?: string, resultTarget = new Map<string, ResultData>()) {
+      const bytes = await readFile(idFor(path));
+      const original = await decodeProjectDrawing(bytes, path, resultTarget);
+      return { path, drawing: documentId ? { ...original, documentId } : original };
+    }
+
+    const top = await readDrawing(path, legacySource?.path === path ? legacySource.id : undefined, results);
+    const graph = await buildHierarchicalNetlist(top, (parent, link) => {
+      const target = link.documentId && schematics.find(({ id }) => id === link.documentId);
+      return target ? readDrawing(target.path, target.id) : readDrawing(childPath(link, parent.path));
+    });
+    const { snapshot } = await buildHierarchicalCircuitSnapshot(graph, {
+      documentId: top.drawing.documentId,
+      revision: (previous?.revision ?? 0) + 1,
+      previous: previous?.nets,
+    });
+    return { path, snapshot, files, schematic: { drawing: top.drawing, location: files[0], results } };
+  }
+
+  async function choices() {
+    const paths: string[] = [];
+    const pending = [root];
+    while (pending.length) {
+      const folder = pending.pop();
+      for (const item of await projectRequest({ operation: 'list', folder, tree: true })) {
+        if (item.unsupported || item.name.startsWith('.') || !item.id.startsWith(prefix)) continue;
+        if (item.folder) pending.push(item.id);
+        else if (isCircuitSource(item.name))
+          paths.push(item.id.slice(prefix.length).replaceAll('\\', '/'));
+      }
+    }
+    return paths.sort((first, second) => first.localeCompare(second));
+  }
+
+  const session = editableBoardWorkspace(initial, {
+    key: JSON.stringify(['pcb-project-file', file.id, initial.boardId]),
+    projectId: project?.projectId,
+    path: () => file.path,
+    version: () => version,
+    saved: true,
+    async write(candidate) {
+      const data = await encodeBoard(candidate);
+      const next = await projectRequest({
+        operation: 'write', id: file.id, name: file.name, folder: file.folder, data, version,
+      });
+      version = next.version;
+      window.dispatchEvent(new Event(projectFilesChanged));
+    },
+    async readProjectCircuit(board) {
+      const path = source(board);
+      if (!path) return { state: 'unlinked' };
+      try {
+        const circuit = await read(board, path);
+        if (!await verify(circuit)) throw new Error('The circuit source changed while it was being read. Refresh again.');
+        return { state: 'resolved', snapshot: circuit.snapshot, applied: board.appliedCircuit };
+      } catch (error) {
+        return { state: 'unavailable', detail: error instanceof Error ? error.message : String(error) };
+      }
+    },
   });
-  return openTrackedBoard(
-    board,
-    saved.version,
-    file,
-    JSON.stringify(['pcb-project-file', file.id, board.boardId]),
-    { projectId: project?.projectId, readProjectCircuit },
-  );
+
+  let running: Promise<SyncResult | undefined> | undefined;
+  let checked: { board: BoardDocument; circuit: CircuitRead; result: SyncResult } | undefined;
+  async function sync(force: boolean): Promise<SyncResult | undefined> {
+    const board = session.board;
+    const path = source(board);
+    if (!path || session.busy || !context.active()) return;
+    if (!force && checked?.board === board && await verify(checked.circuit)) return checked.result;
+
+    let circuit = await read(board, path);
+    if (!await verify(circuit) || !context.active() || session.board !== board || session.busy) return;
+    if (board.appliedCircuit && board.appliedCircuit.documentId !== circuit.snapshot.documentId)
+      return { message: 'The linked source has a different circuit identity. Review it to update the link.', review: true };
+    const schematic = circuit.schematic;
+    if (schematic && board.appliedCircuit?.documentId === circuit.snapshot.documentId) {
+      const applied = board.appliedCircuit;
+      const references = new Map(applied.components.map(({ id, reference }) => [id, reference]));
+      const referenceChanged = board.components?.some(({ id, logicalId, reference }) => {
+        const prior = references.get(logicalId ?? id);
+        return prior !== undefined && reference !== prior;
+      });
+      if (referenceChanged) {
+        const preview = previewBackAnnotation(schematic.drawing, board, applied, circuit.snapshot);
+        if (!preview.canApply)
+          return { message: preview.errors.join(' ') || 'PCB and schematic references conflict. Resolve the references before refreshing.' };
+        const { id, version } = schematic.location;
+        if (preview.changes.some(({ schematic, result }) => schematic !== result)) {
+          if (!context.canWriteSchematic(id))
+            return { message: 'Save or close the schematic before applying PCB reference changes.' };
+          const annotation = applyBackAnnotation(schematic.drawing, board, applied, circuit.snapshot);
+          const data = await encodeDrawing(annotation.drawing, /\.dzn$/i.test(path) ? 'zip-v1' : 'xml', schematic.results);
+          if (!await verify(circuit) || !context.active() || !context.canWriteSchematic(id) ||
+              session.board !== board || session.busy) return;
+          await projectRequest({
+            operation: 'write', id, name: path.split('/').pop(),
+            folder: id.slice(0, id.lastIndexOf(separator)), data, version,
+          });
+          context.schematicWritten(id);
+          if (!context.active() || session.board !== board || session.busy) return;
+          circuit = await read(board, path);
+        }
+      }
+    }
+
+    const review = await previewCircuitEco(board, board.appliedCircuit, circuit.snapshot, {
+      loadKernel: projectPcbKernel,
+      allowBackAnnotation: !isNetlist(path),
+    });
+    if (review.conflicts.length || review.duplicateReferences.length || review.affectedCopper.length ||
+        review.shorts.length || review.opens.length || review.unresolved.some(({ id }) =>
+          review.candidate.components?.some((part) => part.logicalId === id && part.deviceId))) {
+      const result = { message: 'Circuit changes are ready for review. Choose Refresh linked circuit to review them.', review: true };
+      checked = { board, circuit, result };
+      return result;
+    }
+    if (!await verify(circuit) || !context.active() || session.board !== board || session.busy) return;
+    const updated = applyCircuitEco(board, review, { allowUnassigned: true });
+    if (updated !== board) {
+      const saveAutomatically = !session.dirty && !!board.circuitLink;
+      session.commit({ ...updated, circuitLink: path, revision: board.revision });
+      if (saveAutomatically) await session.save();
+    }
+    const result = { message: updated === board ? 'Linked circuit is up to date.' : 'PCB updated from its linked circuit.' };
+    checked = { board: session.board, circuit, result };
+    return result;
+  }
+
+  return Object.assign(session, {
+    projectCircuit: {
+      source, choices, read, verify,
+      async refresh(force = false) {
+        if (force && running) await running;
+        running ??= sync(force).catch((error) => ({
+          message: error instanceof Error ? error.message : String(error),
+        })).finally(() => { running = undefined; });
+        return running;
+      },
+    } satisfies ProjectBoardCircuit,
+  });
 }

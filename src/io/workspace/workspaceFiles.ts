@@ -20,7 +20,8 @@ import type { FileIdType, UserManager } from '../files';
 import { normalizeUserConfig } from '../libraryConfig';
 import { projectRequest, readProjectDrawing } from '../projects';
 import { openProjectDrawing, projectFilesChanged } from '../projectStorage';
-import { isDrawingFile } from '../../../shared/drawingFiles';
+import { openProjectBeforePCB, pcbOutsideProject } from '../boardWorkspaceEvents';
+import { isBoardFile, isDrawingFile } from '../../../shared/drawingFiles';
 import type { tclib } from '../../model/tclib';
 import { pickWorkspace } from './browserWorkspace';
 import { serverStorage } from './serverStorage';
@@ -49,9 +50,13 @@ export async function openWorkspaceFile(
           title: i18n.t('browserStorage.openFile'),
           start: process.env.TARGET_SYSTEM === 'web' &&
             (provider ?? 'google') !== (providerOf(project) ?? 'google') ? undefined : project,
-          accept: (name) => isDrawingFile(name) || libraryName(name),
+          accept: (name) => isDrawingFile(name) || isBoardFile(name) || libraryName(name),
         });
   if (!selected) return;
+  if (isBoardFile(selected.name)) {
+    if (!project) throw new Error(openProjectBeforePCB);
+    if (!isFileInProject(project, selected.id)) throw new Error(pcbOutsideProject);
+  }
   if (project && !isFileInProject(project, selected.id)) {
     openCurrentAppUrl(new URLSearchParams({ [libraryName(selected.name) ? 'library' : 'file']: selected.id }));
     return;
@@ -105,6 +110,7 @@ export async function openWorkspaceFile(
     )
   )
     return;
+  if (isBoardFile(selected.name)) throw new Error(openProjectBeforePCB);
   dispatch(await readProjectDrawing(selected));
   dispatch(ActionCreators.clearHistory());
   dispatch(rememberBrowserDrawing({ ...selected, folderId: selected.folder }, !!project) as any);

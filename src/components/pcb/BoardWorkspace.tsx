@@ -6,6 +6,11 @@ import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, Dia
 import { useTranslation } from 'react-i18next';
 import { AnchoredContextMenu } from '../controls/AnchoredContextMenu';
 import { CheckmarkCircleRegular, ChevronDownRegular, FolderOpenRegular, MoreHorizontalRegular, SaveRegular, SaveCopyRegular } from '@fluentui/react-icons';
+import { onProjectFoldersChanged } from '../../io/projects';
+import { projectFilesChanged } from '../../io/projectStorage';
+import { editBoardReferences } from '../../pcb/referenceEco';
+import { defaultBoardViewSettings } from '../../pcb/board';
+import BoardSettingsDialog from './BoardSettingsDialog';
 import { BoardNetlistPanel } from './BoardNetlistPanel';
 import { PersistentDataGrid } from '../controls/PersistentDataGrid';
 import { ListModeMenuButton } from '../panel/ListModeMenuButton';
@@ -53,8 +58,8 @@ import type { BoardLayerId, VisibleCopper } from '../../pcb/boardLayers';
 import type { FootprintGraphic } from '../../pcb/footprintDetails';
 import { footprintReference, offsetFootprintReference } from '../../pcb/boardReference';
 import { footprintTextStrokes } from '../../pcb/footprintText';
-import { boardTextLayers, BoardTextEditor, BoardTextFields } from './BoardTextFields';
-import type { BoardText } from './BoardTextFields';
+import { boardTextLayers, BoardTextFields } from './BoardTextFields';
+import type { BoardText } from './BoardInlineTextEditor';
 import FootprintArtworkEditor from '../projects/FootprintArtworkEditor';
 import BoardCircuitSourceDialog from './BoardCircuitSourceDialog';
 import type { RouteDeletionPlan } from '../../pcb/routeDeletion';
@@ -156,9 +161,6 @@ export interface BoardWorkspaceDocument {
   onProbe?: (
     source: ReturnType<typeof boardPadSources>[number]['source'],
   ) => void;
-  onUpdate?: () => void;
-  onEditReferences?: () => void;
-  onBackAnnotate?: () => void;
 }
 
 export default function BoardWorkspace({
@@ -177,9 +179,6 @@ export default function BoardWorkspace({
   activeCommands = true,
   probe,
   onProbe,
-  onUpdate,
-  onEditReferences,
-  onBackAnnotate,
 }: BoardWorkspaceDocument & {
   onClose(): void;
   onOpen(): void;
@@ -195,6 +194,15 @@ export default function BoardWorkspace({
   activeCommands?: boolean;
 }) {
   const [board, setBoard] = useState(session.board);
+  React.useEffect(() => session.subscribeChange(() => setBoard(session.board)), [session]);
+  const projectCircuit = session.projectCircuit;
+  const circuitSource = projectCircuit?.source(board);
+  const linkSchematic = !!circuitSource && /\.d[sz]n$/i.test(circuitSource);
+  const canEditReferences = linkSchematic && !!board.appliedCircuit?.sources &&
+    !!board.components?.some(({ role }) => role !== 'pcb-only');
+  const [circuitStatus, setCircuitStatus] = useState('');
+  const [referencesOpen, setReferencesOpen] = useState(false);
+  const [referenceError, setReferenceError] = useState('');
   const [selected, setSelected] = useState(probe?.componentId ?? '');
   const [group, setGroup] = useState<string[]>([]);
   const [routeGroup, setRouteGroup] = useState<string[]>([]);
@@ -351,7 +359,8 @@ export default function BoardWorkspace({
   const [libraryFootprintId, setLibraryFootprintId] = useState('');
   const libraryFootprint = board.footprintDefinitions?.find(({ id }) => id === libraryFootprintId);
   const [showRulers, setShowRulers] = useState(true);
-  const [snapGrid, setSnapGrid] = useState('0.25');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const viewSettings = board.viewSettings ?? defaultBoardViewSettings;
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
   const guideToggle = React.useRef<HTMLButtonElement>(null);
@@ -399,8 +408,9 @@ export default function BoardWorkspace({
   }, [board]);
   const { geometry } = layout;
   const [textDrawing, setTextDrawing] = useState<BoardText>();
+  const [textEditor, setTextEditor] = useState<{ item: BoardText; index?: number }>();
   const textLayers = boardTextLayers.filter((id) => id !== 'B.Cu' || hasBottomCopper);
-  const canPickObjects = !!geometry && !busy && !routing && !measuring && !trackEdit && !deletionDraft && !cleanup && !placementTool && !copperDrawing && !textDrawing;
+  const canPickObjects = !!geometry && !busy && !routing && !measuring && !trackEdit && !deletionDraft && !cleanup && !placementTool && !copperDrawing && !textDrawing && !textEditor;
   React.useEffect(() => {
     if (!canPickObjects) setPickingObjects(false);
   }, [canPickObjects]);
@@ -480,7 +490,7 @@ export default function BoardWorkspace({
     return session.apply([{ type: 'setAnnotations', annotations }]);
   }
 
-  const grid = Math.max(1, Math.round(Number(canonicalBoardDecimal(snapGrid)) * 1_000_000) || 1);
+  const grid = viewSettings.snapToGrid ? viewSettings.gridNm : 1;
   function canvasPosition(x: number, y: number) {
     return { x: Math.round(x / grid) * grid, y: Math.round(-y / grid) * grid };
   }
@@ -1116,22 +1126,30 @@ export default function BoardWorkspace({
       cancelText();
       return;
     }
-    const layer = textLayers.find((id) => pickableLayers.has(id));
-    if (!canPickObjects || !layer) return;
+    const copper = layer === 'top' ? 'F.Cu' : 'B.Cu';
+    const textLayer = textLayers.includes(copper) && pickableLayers.has(copper)
+      ? copper : textLayers.find((id) => pickableLayers.has(id));
+    if (!canPickObjects || !textLayer) return;
     selectArea([], [], false);
     setPickingObjects(false);
     setBottomView('selection');
     setTextDrawing({
-      kind: 'text', layer, text: '', at: { x: 0, y: 0 }, sizeNm: { x: 650_000, y: 1_000_000 },
+      kind: 'text', layer: textLayer, text: '', at: { x: 0, y: 0 }, sizeNm: { x: 650_000, y: 1_000_000 },
       strokeNm: 150_000, rotationMicrodegree: 0, visible: true, filled: false,
-      align: layer.startsWith('B.') ? ['mirror'] : [],
+      align: textLayer.startsWith('B.') ? ['mirror'] : [],
     });
   }
 
   function cancelText() {
     setTextDrawing(undefined);
+    setTextEditor(undefined);
     selectArea([], [], false);
     boardCanvas.current?.focus();
+  }
+
+  function editBoardText(index: number) {
+    const item = board.annotations?.graphics?.[index];
+    if (item?.kind === 'text' && pickableLayers.has(item.layer)) setTextEditor({ item, index });
   }
 
   function saveBoardText(item: BoardText, index?: number) {
@@ -1555,6 +1573,40 @@ export default function BoardWorkspace({
     }
   }
 
+  const circuitRefreshBlocked = busy || routing || !!placementTool || !!copperDrawing ||
+    !!textDrawing || !!textEditor || !!trackEdit || circuitSourceOpen || referencesOpen;
+  React.useEffect(() => {
+    if (!projectCircuit || !circuitSource || circuitRefreshBlocked) return;
+    let mounted = true;
+    const refresh = () => {
+      void projectCircuit.refresh().then((status) => {
+        if (mounted && status) setCircuitStatus(status.message);
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 3000);
+    const unsubscribe = onProjectFoldersChanged(refresh);
+    window.addEventListener(projectFilesChanged, refresh);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+      unsubscribe();
+      window.removeEventListener(projectFilesChanged, refresh);
+    };
+  }, [projectCircuit, circuitSource, circuitRefreshBlocked]);
+
+  async function refreshCircuit() {
+    if (circuitRefreshBlocked || !projectCircuit) return;
+    setBusy(true);
+    try {
+      const status = await projectCircuit.refresh(true);
+      if (status) setCircuitStatus(status.message);
+      if (status?.review) setCircuitSourceOpen(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function edit(change: () => typeof board) {
     setError('');
     try {
@@ -1592,17 +1644,6 @@ export default function BoardWorkspace({
       title: 'Board',
       items: [
         { id: 'outline', label: 'PCB Size & Shape…', disabled: busy, run: () => setProfileDialog('outline') },
-        { id: 'cutout', label: 'Add cutout…', disabled: busy, run: () => setProfileDialog('cutout') },
-        { id: 'hole', label: 'Hole or slot…', disabled: busy, run: () => setHoleDialog(true) },
-        ...areaToolShapes.map(({ key, text }) => ({
-          id: 'draw-cutout-' + key, label: 'Draw cutout: ' + text, disabled: !canPickObjects,
-          run: () => startCopperDrawing('cutout', key),
-        })),
-        { id: 'draw-hole', label: 'Draw round hole', disabled: !canPickObjects,
-          run: () => startCopperDrawing('hole', 'round-hole') },
-        { id: 'draw-slot', label: 'Draw slot', disabled: !canPickObjects,
-          run: () => startCopperDrawing('hole', 'slot') },
-        { id: 'text', label: t('toolbar.text'), disabled: !canPickObjects || !textLayers.some((id) => pickableLayers.has(id)), run: startText },
         { id: 'dimension', label: 'Add dimension…', disabled: busy || routing, run: () => {
           openBoardTools();
           addDimension();
@@ -1618,15 +1659,15 @@ export default function BoardWorkspace({
           requestAnimationFrame(() => boardCanvas.current?.focus());
         } },
         null,
-        !!onUpdate && { id: 'update', label: 'Update PCB from Schematic…', disabled: busy || session.dirty, run: onUpdate },
-        !!onEditReferences && { id: 'references', label: 'Edit PCB references…',
-          disabled: busy || session.dirty || !board.components?.length, run: onEditReferences },
-        !!onBackAnnotate && { id: 'back-annotate', label: 'Update Schematic from PCB…',
-          disabled: busy || session.dirty || !session.circuit, run: onBackAnnotate },
+        !!projectCircuit && { id: 'circuit-source', label: 'Link project circuit…',
+          disabled: circuitRefreshBlocked, run: () => setCircuitSourceOpen(true) },
+        !!circuitSource && { id: 'refresh-circuit', label: 'Refresh linked circuit',
+          disabled: circuitRefreshBlocked, run: () => { void refreshCircuit(); } },
+        canEditReferences && { id: 'references', label: 'Edit PCB references…',
+          disabled: circuitRefreshBlocked, run: () => { setReferenceError(''); setReferencesOpen(true); } },
         !board.sourceCircuit && !session.circuit && { id: 'connections', label: 'Board connections…',
           disabled: busy || routing || !!deletionDraft || !!cleanup, run: () => setConnectionsOpen(true) },
-        !onUpdate && { id: 'circuit-source', label: session.readProjectCircuit ? 'Update PCB from Schematic…' : 'Import schematic or netlist…',
-          disabled: busy || routing, run: () => setCircuitSourceOpen(true) },
+        { id: 'settings', label: t('toolbar.settingsDialog'), disabled: busy || routing, run: () => setSettingsOpen(true) },
         { id: 'tools', label: 'View board tools', run: openBoardTools },
         process.env.TARGET_SYSTEM === 'electron' && !manageClose &&
           { id: 'close-board', label: 'Close board', disabled: busy, run: closeStandaloneBoard },
@@ -1702,7 +1743,10 @@ export default function BoardWorkspace({
     };
     const onBoardMenu = (event: CustomEvent<string>) => {
       const item = boardCommands.flatMap(({ items }) => items).find((item) => item && item.id === event.detail);
-      if (item && !item.disabled) item.run();
+      if (item) {
+        event.preventDefault();
+        if (!item.disabled) item.run();
+      }
     };
     window.addEventListener(boardMenuCommand, onBoardMenu);
     window.addEventListener(boardZoomCommand, onZoom);
@@ -1809,9 +1853,9 @@ export default function BoardWorkspace({
         sequential={sequentialPlacement}
         disabled={busy || routing || measuring}
         hasComponents={!!board.components?.length}
-        sourceAction={onUpdate || session.readProjectCircuit ? 'Update PCB from Schematic…' : 'Import schematic or netlist…'}
-        sourceDisabled={busy || routing || (!!onUpdate && session.dirty)}
-        onSource={onUpdate ?? (() => setCircuitSourceOpen(true))}
+        sourceAction={circuitSource ? 'Refresh linked circuit' : 'Link project circuit…'}
+        sourceDisabled={circuitRefreshBlocked}
+        onSource={circuitSource ? () => { void refreshCircuit(); } : () => setCircuitSourceOpen(true)}
         onGuide={(button) => {
           guideReturnFocus.current = button;
           setGuideOpen(true);
@@ -2072,13 +2116,6 @@ export default function BoardWorkspace({
                   <option value="2">Two</option>
                 </Select>
               </label>
-              {(
-                <label>
-                  Grid (mm)
-                  <Input size="small" value={snapGrid}
-                    onChange={(event) => setSnapGrid(event.target.value)} />
-                </label>
-              )}
               </div>}
             {pickingObjects && <p role="status">Click the board to list objects under the pointer.</p>}
             {guideOpen && boardToolsOpen && (
@@ -2089,7 +2126,7 @@ export default function BoardWorkspace({
                   setGuideOpen(false);
                   (guideReturnFocus.current?.isConnected ? guideReturnFocus.current : guideToggle.current)?.focus();
                 }}
-                onUpdate={onUpdate}
+                onUpdate={() => setCircuitSourceOpen(true)}
                 onOutline={() => setProfileDialog('outline')}
                 onFabrication={() => setFabricationOpen(true)}
                 onPlacement={() => {
@@ -2506,10 +2543,15 @@ export default function BoardWorkspace({
               {areaTools.map(({ kind, label }) => (
                 <BoardShapeMenu key={kind} label={label} choices={areaToolShapes}
                   disabled={(!canPickObjects && copperDrawing?.kind !== kind) || (kind === 'zone' && !board.nets?.length)}
-                  onDraw={(shape) => startCopperDrawing(kind, shape)} />
+                  onDraw={(shape) => startCopperDrawing(kind, shape)}>
+                  {kind === 'cutout' && <MenuItem disabled={busy || !!copperDrawing}
+                    onClick={() => setProfileDialog('cutout')}>Add cutout…</MenuItem>}
+                </BoardShapeMenu>
               ))}
               <BoardShapeMenu label="Hole or slot" choices={openingToolShapes}
-                disabled={!canPickObjects && copperDrawing?.kind !== 'hole'} onDraw={(shape) => startCopperDrawing('hole', shape)} />
+                disabled={!canPickObjects && copperDrawing?.kind !== 'hole'} onDraw={(shape) => startCopperDrawing('hole', shape)}>
+                <MenuItem disabled={busy || !!copperDrawing} onClick={() => setHoleDialog(true)}>Hole or slot…</MenuItem>
+              </BoardShapeMenu>
               <MenuItem disabled={textDisabled} onClick={startText}>{t('toolbar.text')}</MenuItem>
             </MenuList>
           </MenuPopover>
@@ -2605,12 +2647,53 @@ export default function BoardWorkspace({
           onApply={(operation) => setBoard(session.apply([operation]))}
         />
       )}
-      {circuitSourceOpen && <BoardCircuitSourceDialog board={board} readProjectCircuit={session.readProjectCircuit}
+      {settingsOpen && <BoardSettingsDialog settings={viewSettings} onClose={() => setSettingsOpen(false)}
+        onApply={(settings) => {
+          if (settings.showGrid !== viewSettings.showGrid || settings.snapToGrid !== viewSettings.snapToGrid ||
+              settings.gridNm !== viewSettings.gridNm || settings.units !== viewSettings.units)
+            edit(() => session.commit({ ...session.board, viewSettings: settings }));
+          setSettingsOpen(false);
+        }} />}
+      {circuitSourceOpen && projectCircuit && <BoardCircuitSourceDialog board={board} projectCircuit={projectCircuit}
         onApply={(candidate) => {
           setBoard(session.commit({ ...candidate, revision: board.revision }));
           openBoardList('netlist');
         }}
         onClose={() => setCircuitSourceOpen(false)} />}
+      {referencesOpen && <Dialog open onOpenChange={(_, { open }) => setReferencesOpen(open)}>
+        <DialogSurface className="pcb-dialog">
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            const edits = new Map(board.components.flatMap(({ id, reference }) => {
+              const value = values.get(id);
+              return typeof value === 'string' && value.trim() !== reference ? [[id, value]] : [];
+            }));
+            try {
+              if (edits.size) {
+                const candidate = editBoardReferences(board, edits);
+                setBoard(session.commit({ ...candidate, revision: board.revision }));
+              }
+              setReferencesOpen(false);
+            } catch (failure) {
+              setReferenceError(failure instanceof Error ? failure.message : String(failure));
+            }
+          }}>
+            <DialogBody>
+              <DialogTitle>Edit PCB references</DialogTitle>
+              <DialogContent>
+                {board.components?.filter(({ role }) => role !== 'pcb-only').map(({ id, reference }) =>
+                  <label key={id}>{reference}<Input name={id} defaultValue={reference} required /></label>)}
+                {referenceError && <p role="alert">{referenceError}</p>}
+              </DialogContent>
+              <DialogActions>
+                <Button type="button" onClick={() => setReferencesOpen(false)}>Cancel</Button>
+                <Button type="submit" appearance="primary">Apply</Button>
+              </DialogActions>
+            </DialogBody>
+          </form>
+        </DialogSurface>
+      </Dialog>}
       {connectionsOpen && !board.sourceCircuit && !session.circuit && (
         <BoardConnectionsDialog
           board={board}
@@ -2763,6 +2846,9 @@ export default function BoardWorkspace({
         </DialogSurface>
       </Dialog>
       <div className="pcb-content">
+        {circuitSource && <p className="pcb-editor-message" role="status">
+          {circuitSource}{circuitStatus ? ` · ${circuitStatus}` : ''}
+        </p>}
         {lastCheck && lastCheck.revision !== board.revision && (
           <p className="pcb-editor-message" role="status">{checkSummary}</p>
         )}
@@ -2798,6 +2884,16 @@ export default function BoardWorkspace({
               onSelectArtwork={selectPickedObject}
               onMoveGraphic={moveGraphic}
               textDrawing={textDrawing}
+              textEditor={textEditor && {
+                ...textEditor,
+                onCommit: (text) => {
+                  if (textEditor.index === undefined || text !== textEditor.item.text)
+                    saveBoardText({ ...textEditor.item, text }, textEditor.index);
+                  setTextEditor(undefined);
+                },
+                onCancel: cancelText,
+              }}
+              onEditText={editBoardText}
               copperDrawing={copperDrawing && { points: copperDrawing.points, shape: copperDrawing.shape,
                 snap: canvasPosition, add: addCopperPoint, finish: finishCopperDrawing }}
               areaEditing={selectedCopper && copperAreaGeometry(board, selectedCopper)}
@@ -2829,8 +2925,9 @@ export default function BoardWorkspace({
               }}
               onMeasure={measuring && !busy ? measureAt : undefined}
               showRulers={showRulers}
+              gridSpacing={viewSettings.showGrid ? viewSettings.gridNm : undefined}
               selectionEnabled={!busy && !routing && !measuring && !trackEdit && !deletionDraft &&
-                !cleanup && !placementTool && !pickingObjects && !copperDrawing && !textDrawing}
+                !cleanup && !placementTool && !pickingObjects && !copperDrawing && !textDrawing && !textEditor}
               onSelectArea={selectArea}
               onMoveComponent={moveComponentOnCanvas}
               placementActive={!busy && !routing && !measuring && !!placementTool && placementTool === target?.id}
@@ -2843,9 +2940,12 @@ export default function BoardWorkspace({
               pickableLayers={pickableLayers}
               trackWidthNm={Number(canonicalBoardDecimal(routeWidth)) * 1_000_000 || 0}
               onLocation={(x, y) => {
-                if (busy) return;
+                if (busy || textEditor) return;
                 const location = canvasPosition(x, y);
-                if (textDrawing) saveBoardText({ ...textDrawing, at: location });
+                if (textDrawing) {
+                  setTextEditor({ item: { ...textDrawing, at: location } });
+                  setTextDrawing(undefined);
+                }
                 else if (regionPicking) chooseRegionPoint(location);
                 else if (deletionDraft || cleanup) return;
                 else if (trackEdit) moveTrackHandle(location);
@@ -2975,13 +3075,6 @@ export default function BoardWorkspace({
           }}
         />
       )}
-              {bottomView === 'selection' && !placementTool && !copperDrawing && !textDrawing && (
-                <div className="pcb-property-navigation">
-                  <Button size="small" appearance="subtle" onClick={() => openBoardList(idleBottomView)}>
-                    {idleBottomView === 'netlist' ? 'Back to Netlist' : 'Back to Components'}
-                  </Button>
-                </div>
-              )}
               {bottomView === 'selection' && !routing && !trackEdit && !deletionDraft && !cleanup &&
                 (routeSelection || routeGroup.length > 0) && selectedRoutingProperties}
               {bottomView === 'selection' && routeGroup.length > 0 && (
@@ -3077,16 +3170,18 @@ export default function BoardWorkspace({
               </section>}
               {textDrawing && <div className="pcb-panel-scroll pcb-selection-properties">
                 <StylePanelLayout><StylePanelSection title="Place text">
-                  <BoardTextFields item={textDrawing} layers={textLayers} pickableLayers={pickableLayers} onChange={setTextDrawing} autoFocus />
-                  <p>Enter text, choose its layer, then click the board to place it.</p>
+                  <BoardTextFields item={textDrawing} layers={textLayers} pickableLayers={pickableLayers} onChange={setTextDrawing} />
+                  <p>Choose a layer, then click the board to enter text.</p>
                 </StylePanelSection></StylePanelLayout>
               </div>}
-              {bottomView === 'selection' && boardTextIndex(selectedSilk) >= 0 && (
+              {!textEditor && bottomView === 'selection' && boardTextIndex(selectedSilk) >= 0 && (
                 <div className="pcb-panel-scroll pcb-selection-properties">
                   <StylePanelLayout><StylePanelSection title="Board text">
-                    <BoardTextEditor key={selectedSilk.id + ':' + board.revision}
+                    <BoardTextFields
                       item={board.annotations.graphics[boardTextIndex(selectedSilk)] as BoardText}
-                      layers={textLayers} pickableLayers={pickableLayers} onApply={(item) => saveBoardText(item, boardTextIndex(selectedSilk))} />
+                      layers={textLayers} pickableLayers={pickableLayers}
+                      onChange={(item) => saveBoardText(item, boardTextIndex(selectedSilk))} />
+                    <Button size="small" onClick={() => editBoardText(boardTextIndex(selectedSilk))}>Edit on drawing</Button>
                   </StylePanelSection></StylePanelLayout>
                 </div>
               )}

@@ -56,7 +56,7 @@ The board stores its schema version, revision, required features and authoritati
 | --- | --- |
 | Board profile | Store a closed straight polygon with an implicit final edge or an ordered analytic line/arc profile with closed cutouts. Coordinates remain within ±500 mm. Curve tessellation is derived and the Gerber profile emits analytic edges. |
 | Copper and graphic layers | Store copper in physical stack order. Graphic layers have UUIDs, explicit role and side, and editable names. |
-| Source circuit | Optional schematic document UUID, circuit revision and SHA-256 connectivity digest. An applied ECO embeds the corresponding circuit in `APPLIEDCIRCUIT`. The board's own nets and pad assignments support standalone PCB work. |
+| Source circuit | Optional project-relative schematic or netlist path in `CIRCUITLINK`. The source document UUID, circuit revision and SHA-256 connectivity digest identify the applied circuit embedded in `APPLIEDCIRCUIT`. |
 | Routed copper | Tracks store endpoints, width and layer. Through vias store a position, diameter and drill. Routes may retain their geometry with no net assignment. `reviewRequired` flags copper affected by an ECO. |
 | Component, device and footprint definitions | Embed each used definition and padstack once per revision. Devices reference a footprint and explicitly assign every pad ID. Placements reference the embedded definitions and store their stable identities, transforms and lock state. |
 | Physical padstacks | Store copper, mask and paste per face, with an optional round or straight-slot drill and explicit plating. Bottom placement mirrors geometry and swaps face assignments. |
@@ -64,7 +64,7 @@ The board stores its schema version, revision, required features and authoritati
 | Optional XML extensions | Preserve unknown optional elements and attributes where possible. Define deterministic output ordering for known elements and attributes while preserving meaningful order such as the layer stack. |
 | Unsupported version or required feature | Report a compatibility error before editing. The required-feature list identifies geometry and behavior that a reader must understand. |
 
-A standalone board embeds the definitions, models, nets and rules required to reopen, edit, inspect and regenerate supported outputs without the original schematic, library, project folder or sidecar files. The linked schematic and circuit snapshot are project documents used for cross-probing and ECOs.
+A board embeds the definitions, models, nets and rules required to reopen it in a project, even if the original source or library is unavailable. A circuit link resolves relative to the active project root.
 
 Standalone PCB editing in the desktop and filesystem-only browser builds follows the [Single File workflow](project-specification.md#single-file-and-project-modes).
 
@@ -156,7 +156,7 @@ Open **First board guide** from the PCB toolbar to keep the steps beside the boa
 
 Open **First board guide** for help with placement, routing and fabrication. Board Tools exposes the route dimensions and opens beside the drawing. TinyCAD derives recommended widths and via sizes from the board rules and selected fabrication profile.
 
-For a standalone PCB, choose **Board → Import schematic or netlist** to review and apply a `.dsn`, `.dzn`, or TinyCAD Protel `.net` file. Import the same source again to review subsequent changes. For schematics with linked sheets, use **Update PCB from Schematic** in the project. Use the right-hand **Layers** panel to toggle visibility or edit board artwork. Mask, paste, silkscreen, and adhesive artwork participate in CAM export. User drawings, comments, Eco layers, fabrication drawings, and courtyard artwork are available in the editor and KiCad export.
+Open a project before creating or editing a PCB. Choose **Board → Link project circuit…** to select a `.dsn`, `.dzn`, or TinyCAD Protel `.net` file inside that project. TinyCAD refreshes saved circuit changes automatically. Use **Refresh linked circuit** to check immediately. Schematic links support PCB reference edits back to the schematic. Netlist links update the board from the saved netlist. Review changes that affect routed copper before applying them. Use the right-hand **Layers** panel to toggle visibility or edit board artwork. Mask, paste, silkscreen, and adhesive artwork participate in CAM export. User drawings, comments, Eco layers, fabrication drawings, and courtyard artwork are available in the editor and KiCad export.
 
 Select a footprint and drag the square beside its silkscreen reference to move the reference independently. The saved offset follows the footprint when it moves, rotates or flips. To add board text, choose **Text**, enter the text, pick a silkscreen or copper layer, then click the board. Text uses the PCB stroke font. Copper text participates in clearance checks and copper export.
 

@@ -66,11 +66,11 @@ Use Node.js 22 or newer and build the browser assets with `npm run build:workspa
 
 ```sh
 npm run build:workspace
-TINYCAD_WORKSPACE="$PWD/.workspace" npm run run:workspace
+npm run run:workspace
 ```
 
 Open `http://127.0.0.1:8080`. Use **File → Open Project** to open, create, or delete a project. Each project is a folder directly inside the workspace. Deleting a project moves the folder and all its files to Trash after you type its name. Drop local files onto the project explorer to copy them into the project. Drop onto a folder row to copy into that folder. Download saved files from the project file tree. The Settings menu controls whether the editor starts with a blank drawing or reopens the most recent project. The server stores files, preferences, and discarded items under the workspace root. Back up that directory, including its hidden files, with the service stopped.
 
-The production server defaults to `/workspace`, binds to `127.0.0.1`, and serves `build/workspace-web`. Set `TINYCAD_WORKSPACE`, `TINYCAD_HOST`, `PORT`, or `TINYCAD_ASSETS` to override those values. A Coder workspace can point `TINYCAD_WORKSPACE` at its persistent volume and expose the port through its authenticated application proxy. Each instance serves one workspace. Keep direct access private because the HTTP server relies on the deployment for authentication.
+`npm run run:workspace` stores files and preferences in the Git-ignored `.workspace/` directory. For a container with a volume mounted at `/workspace`, run `node server/workspace.mjs` to use that mount by default. The server binds to `127.0.0.1` and serves `build/workspace-web`. Set `TINYCAD_WORKSPACE`, `TINYCAD_HOST`, `PORT`, or `TINYCAD_ASSETS` to override those values. A Coder workspace can point `TINYCAD_WORKSPACE` at its persistent volume and expose the port through its authenticated application proxy. Each instance serves one workspace. Keep direct access private because the HTTP server relies on the deployment for authentication.
 
 The Google Drive build uses the same project editor and menus with Drive storage. The file picker lists the folders and files visible to the configured Drive integration. Drive launches through the existing Open with TinyCAD integration continue to work. Native Git commands, native simulation, server catalog search, and container packaging remain later work.

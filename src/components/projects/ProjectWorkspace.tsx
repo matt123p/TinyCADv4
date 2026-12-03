@@ -1,5 +1,4 @@
 import { isBoardFile } from '../../../shared/drawingFiles';
-import { boardOpened } from '../../io/boardWorkspaceEvents';
 import type { useOpenBoards } from '../../io/useOpenBoards';
 import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
@@ -38,7 +37,7 @@ import {
   closeProjectMode,
   confirmProjectClose,
   editProjectHistory,
-  newProjectDesign,
+  newProjectFile,
   saveActiveProjectFile,
   saveProjectTabs,
   saveStartupMode,
@@ -225,6 +224,25 @@ export default function ProjectWorkspace({
     setBoardFocus(true);
   }
 
+  useEffect(() => {
+    if (!root) return;
+    // The visible editor handles its own refresh status. Keep other open PCBs in sync too.
+    const refresh = () => {
+      const { tabs, activeId } = boards.get();
+      for (const { id, document } of tabs)
+        if (id !== activeId && document.projectRootId === root.id)
+          void document.session.projectCircuit?.refresh();
+    };
+    const timer = window.setInterval(refresh, 3000);
+    const unsubscribe = onProjectFoldersChanged(refresh);
+    window.addEventListener(projectFilesChanged, refresh);
+    return () => {
+      window.clearInterval(timer);
+      unsubscribe();
+      window.removeEventListener(projectFilesChanged, refresh);
+    };
+  }, [root, boards.get]);
+
   const projectBoardsBusy = () => projectBoards.some(({ document }) => document.session.busy);
   const projectBoardsDirty = () => projectBoards.some(({ document }) => document.session.dirty);
 
@@ -299,35 +317,12 @@ export default function ProjectWorkspace({
     setPinned((pinned) => pinned.filter((key) => !keys.has(key)));
   }
 
-  async function createDesign(location: ProjectLocation) {
-    const blocked = () =>
-      projectRoot.current !== location ||
-      transition.current ||
-      saveLock.current ||
-      store.getState().altStore.saveInProgress;
-    if (blocked()) return;
-    const entries = await projectRequest({
-      operation: 'list',
-      folder: location.id,
-      tree: true,
-    });
-    if (blocked()) return;
-    const occupied = new Set([
-      ...entries.map(({ name }) => name.toLowerCase()),
-      ...openSchematicTabs(store.getState()).map(({ tab }) =>
-        tab.file.name.toLowerCase(),
-      ),
-    ]);
-    let number = 1;
-    while (
-      occupied.has(`tcad${number}.dsn`) ||
-      occupied.has(`tcad${number}.dzn`)
-    )
-      number++;
-    dispatch(
-      actionSetDocument(blank(), `tCad${number}.dsn`, null, location.id),
-    );
-    dispatch(ActionCreators.clearHistory());
+  function createProjectFile(extension: string) {
+    if (restoring || transition.current || saveLock.current ||
+        store.getState().altStore.saveInProgress) return;
+    selectPanel('files');
+    setShowSidebar(true);
+    fileBrowser.current?.createFile(extension);
   }
 
   function hasDirtyDrawings() {
@@ -369,6 +364,47 @@ export default function ProjectWorkspace({
     dispatch(activateSchematicTab(key));
   }
 
+  function circuitSyncContext(project: string, boardId: string) {
+    return {
+      active: () => projectRoot.current?.id === project &&
+        !transition.current && !saveLock.current &&
+        boards.get().tabs.some(({ document }) => document.fileId === boardId),
+      canWriteSchematic: (id: string) => {
+        const state = store.getState();
+        return !state.altStore.saveInProgress && !openSchematicTabs(state).some(({ tab }) =>
+          tab.file.id === id && schematicTabDirty(tab),
+        );
+      },
+      schematicWritten: (id: string) => {
+        window.dispatchEvent(new Event(projectFilesChanged));
+        void reloadOpenSchematic(id, project).catch(report);
+      },
+    };
+  }
+
+  async function reloadOpenSchematic(id: string, project: string) {
+    const entry = openSchematicTabs(store.getState()).find(({ tab }) => tab.file.id === id);
+    if (!entry || schematicTabDirty(entry.tab)) return;
+    const { key, tab } = entry;
+    const drawing = await readProjectDrawing({
+      id, name: tab.file.name, folder: tab.file.folderId,
+    }, project);
+    const current = store.getState();
+    if (current.schematicTabs?.projectRoot !== project) return;
+    if (activeSchematicTabKey(current) === key) {
+      if (!current.altStore.saveInProgress && current.altStore.file === tab.file &&
+          current.altStore.savedVersion === current.docStore.present.drawingVersion) {
+        // Replacing the schematic selects its tab. Preserve the PCB pane when it is active.
+        const board = boards.get().activeId;
+        dispatch(drawing);
+        dispatch(ActionCreators.clearHistory());
+        if (board) selectBoard(board);
+      }
+    } else {
+      dispatch(reloadSchematicTab(key, tab, drawing));
+    }
+  }
+
   async function open(
     file: BrowserFile,
     mode: 'restore' | 'preview' | 'keep' = 'restore',
@@ -393,7 +429,7 @@ export default function ProjectWorkspace({
         const { openProjectBoardFile } = await import('../../io/projectBoardWorkspace');
         const project = projectRoot.current;
         const relativePath = file.id.slice(project.id.length).replace(/^[\\/]/, '');
-        const session = await openProjectBoardFile({ ...file, path: relativePath }, project.id);
+        const session = await openProjectBoardFile({ ...file, path: relativePath }, project.id, circuitSyncContext(project.id, file.id));
         if (!canOpen()) return;
         documents.select();
         setBoardFocus(true);
@@ -803,7 +839,7 @@ export default function ProjectWorkspace({
         const session = await openProjectBoardFile({
           id: location.id, folder: location.folder, path,
           name: location.id.slice(location.folder.length + 1),
-        }, root.id);
+        }, root.id, circuitSyncContext(root.id, location.id));
         if (!document.session.dirty && !document.session.busy)
           boards.replace(id, { ...document, session }, document);
       } catch (error) {
@@ -893,10 +929,10 @@ export default function ProjectWorkspace({
         event.preventDefault();
     };
     const onClose = () => leave();
-    const onNewDesign = (event: Event) => {
+    const onNewFile = (event: WindowEventMap[typeof newProjectFile]) => {
       if (!projectRoot.current) return;
       event.preventDefault();
-      void createDesign(projectRoot.current).catch(report);
+      createProjectFile(event.detail);
     };
     const onSaveAll = () => {
       if (root) void saveAll().catch(report);
@@ -925,43 +961,21 @@ export default function ProjectWorkspace({
       if (root && !canReplace(uiText("Quit and discard unsaved project changes?")))
         event.preventDefault();
     };
-    const onBoard = (event: WindowEventMap[typeof boardOpened]) => {
-      const project = projectRoot.current;
-      if (!project || saveLock.current || transition.current) return;
-      const { session, fileId } = event.detail;
-      const existing = fileId && boards.get().tabs.find(({ document }) => (document.session.file?.id ?? document.fileId) === fileId);
-      if (existing) {
-        selectBoard(existing.id);
-      } else if (fileId && isInside(project.id, fileId)) {
-        const separator = pathSeparator(project.id);
-        const folder = fileId.slice(0, fileId.lastIndexOf(separator));
-        const name = fileId.slice(folder.length + 1);
-        void open({ id: fileId, folder, name, ancestors: [] }, 'keep').catch(report);
-      } else {
-        opening.current++;
-        documents.select();
-        setBoardFocus(true);
-        const id = boards.add({ session, fileId, projectRootId: project.id }, false);
-        keepOpen('board:' + id);
-      }
-    };
-    window.addEventListener(boardOpened, onBoard);
     window.addEventListener(projectFolderOpened, onOpen);
     window.addEventListener(openProjectDrawing, onOpenDrawing);
     window.addEventListener(checkProjectOpen, onCheckOpen);
     window.addEventListener(closeProjectMode, onClose);
-    window.addEventListener(newProjectDesign, onNewDesign);
+    window.addEventListener(newProjectFile, onNewFile);
     window.addEventListener(saveProjectTabs, onSaveAll);
     window.addEventListener(saveActiveProjectFile, onSave);
     window.addEventListener(editProjectHistory, onEditHistory);
     window.addEventListener(confirmProjectClose, onConfirmClose);
     return () => {
-      window.removeEventListener(boardOpened, onBoard);
       window.removeEventListener(projectFolderOpened, onOpen);
       window.removeEventListener(openProjectDrawing, onOpenDrawing);
       window.removeEventListener(checkProjectOpen, onCheckOpen);
       window.removeEventListener(closeProjectMode, onClose);
-      window.removeEventListener(newProjectDesign, onNewDesign);
+      window.removeEventListener(newProjectFile, onNewFile);
       window.removeEventListener(saveProjectTabs, onSaveAll);
       window.removeEventListener(saveActiveProjectFile, onSave);
       window.removeEventListener(editProjectHistory, onEditHistory);
@@ -1433,6 +1447,10 @@ export default function ProjectWorkspace({
               key={root.id}
               root={root}
               active={selectedId}
+              openBoardLinks={projectBoards.flatMap(({ document }) => document.fileId ? [{
+                boardId: document.fileId,
+                source: document.session.projectCircuit?.source(document.session.board),
+              }] : [])}
               open={(file, keep) => open(file, keep ? 'keep' : 'preview')}
               addLibrary={async (id) => { await addProjectLibraries(id)(dispatch, store.getState); }}
               edited={rememberLibraries}
@@ -1566,11 +1584,7 @@ export default function ProjectWorkspace({
               appearance="primary"
               icon={<DocumentAddRegular />}
               disabled={restoring}
-              onClick={() => {
-                selectPanel('files');
-                setShowSidebar(true);
-                fileBrowser.current?.createSchematic();
-              }}
+              onClick={() => createProjectFile('.dsn')}
             >
               {t('toolbar.newDesign')}
             </Button>

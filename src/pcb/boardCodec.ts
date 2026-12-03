@@ -339,6 +339,10 @@ const boardXml = record(
         },
       ),
     ),
+    circuitLink: child('CIRCUITLINK'),
+    viewSettings: child('VIEWSETTINGS', record({
+      showGrid: 'boolean', snapToGrid: 'boolean', gridNm: 'integer', units: 'string',
+    })),
     sourceCircuit: child(
       'SOURCECIRCUIT',
       record({

@@ -59,11 +59,15 @@ async function readProtel(text: string, documentId: string, revision: number, pr
   return snapshot;
 }
 
+export async function readProjectNetlist(text: string, path: string, previous?: CircuitSnapshot) {
+  const id = await stableHierarchyId('netlist-document', path.toLowerCase());
+  return readProtel(text, id, (previous?.revision ?? 0) + 1, previous);
+}
+
 export async function readBoardCircuitSource(file: File, previous?: CircuitSnapshot): Promise<CircuitSnapshot> {
   const revision = (previous?.revision ?? 0) + 1;
   if (/\.net$/i.test(file.name)) {
-    const documentId = await stableHierarchyId('netlist-document', file.name.toLowerCase());
-    return readProtel(await file.text(), documentId, revision, previous);
+    return readProjectNetlist(await file.text(), file.name, previous);
   }
   if (!/\.d[sz]n$/i.test(file.name)) throw new Error('Choose a TinyCAD schematic or Protel netlist.');
   const drawing = await decodeDrawing(await file.arrayBuffer(), new Map());

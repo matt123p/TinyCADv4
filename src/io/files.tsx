@@ -1,4 +1,4 @@
-import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, showOpenedBoard } from './boardWorkspaceEvents';
+import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, openProjectBeforePCB } from './boardWorkspaceEvents';
 import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
@@ -6,7 +6,7 @@ import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './works
 import { browserProjectHost, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
 import { projectFilesChanged } from './projectStorage';
-import { newProjectDesign, startupMode } from './projectMode';
+import { requestNewProjectFile, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
@@ -211,8 +211,7 @@ export function performPendingAction(pendingAction: UnsavedAction) {
 
 export function fileNew() {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
-    if (supportsProjects && getState().schematicTabs?.enabled &&
-        !window.dispatchEvent(new Event(newProjectDesign, { cancelable: true })))
+    if (getState().schematicTabs?.projectRoot && requestNewProjectFile('.dsn'))
       return;
     const pendingAction: UnsavedAction = { type: 'file-new' };
     
@@ -1242,13 +1241,8 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('open_example', null));
         break;
       case 'file-new-pcb':
-        if (editLibrary) {
-          openCurrentAppUrl(new URLSearchParams({ workspace: 'pcb' }));
-        } else {
-          void import('./boardWorkspace').then(({ newStandaloneBoard }) =>
-            showOpenedBoard(newStandaloneBoard()),
-          ).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
-        }
+        if (state.schematicTabs?.projectRoot && requestNewProjectFile('.dpn')) break;
+        dispatch(actionSelectDialog('io_failure', { message: openProjectBeforePCB }));
         break;
       case 'file-new-footprint-library':
         window.dispatchEvent(new Event(editFootprintLibrary));
@@ -1364,6 +1358,7 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('drc', null));
         break;
       case 'tools-new-lib':
+        if (state.schematicTabs?.projectRoot && requestNewProjectFile('.tclib')) break;
         if (process.env.TARGET_SYSTEM === 'electron') {
           window.electronAPI.openNewWindow('new');
         } else {
@@ -1379,7 +1374,8 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('page_size', null));
         break;
       case 'settings-settings':
-        dispatch(actionSelectDialog('settings', null));
+        if (window.dispatchEvent(new CustomEvent(boardMenuCommand, { cancelable: true, detail: 'settings' })))
+          dispatch(actionSelectDialog('settings', null));
         break;
       case 'settings-symbol-property-fonts':
         dispatch(actionSelectDialog('symbol_property_font_defaults', null));

@@ -1,5 +1,6 @@
 import { BoardHistory, createBoard } from '../pcb/board';
 import type { BoardDocument, BoardOperation } from '../pcb/board';
+import type { ProjectBoardCircuit } from './projectBoardWorkspace';
 import type { ProjectCircuitInput } from '../pcb/boardParity';
 import { decodeBoard, encodeBoard } from '../pcb/boardCodec';
 import {
@@ -9,9 +10,6 @@ import {
 } from '../pcb/boardPlacement';
 import type { PlacementGroupOperation } from '../pcb/boardPlacement';
 import type { CurrentFile } from '../state/stores/altStoreReducer';
-import { isBoardFile } from '../../shared/drawingFiles';
-import { userManager } from './files';
-import { digest } from '../util/sha256';
 
 export type BoardPlacementInput = Parameters<typeof placeUnplacedComponent>[2];
 export interface BoardWorkspaceSession {
@@ -24,6 +22,7 @@ export interface BoardWorkspaceSession {
   readonly board: BoardDocument;
   readonly circuit?: import('../pcb/circuitSnapshot').CircuitSnapshot;
   readProjectCircuit?(board: BoardDocument, source?: 'saved'): Promise<ProjectCircuitInput>;
+  readonly projectCircuit?: ProjectBoardCircuit;
   place(
     componentId: string,
     placement: BoardPlacementInput,
@@ -212,63 +211,15 @@ export function editableBoardWorkspace(
   };
 }
 
-function standaloneStorage(
-  initial: BoardDocument,
-  initialFile: CurrentFile,
-  initialVersion = 'untitled',
-): BoardWorkspaceStorage {
-  let file = initialFile;
-  let version = initialVersion;
-  const key = () =>
-    JSON.stringify([
-      'pcb-file',
-      typeof file.id === 'string' ? file.id : file.id ? file.name : 'untitled',
-      file.id ? initial.boardId : null,
-    ]);
-  return {
-    path: () => file.name,
-    get key() {
-      return file.id ? key() : undefined;
-    },
-    file: () => file,
-    version: () => version,
-    canSaveAs: true,
-    saved: !!file.id,
-    async write(next, saveAs) {
-      const bytes = await encodeBoard(next);
-      const saved = await userManager.saveFile(
-        bytes,
-        {
-          ...file,
-          id: saveAs ? null : file.id,
-          name: isBoardFile(file.name) ? file.name : 'Board.dpn',
-        },
-        !saveAs && file.id ? version : undefined,
-      );
-      version = await digest(bytes);
-      file = { ...file, ...saved };
-    },
-  };
-}
-
-export async function openStandaloneBoard(
-  bytes: ArrayBuffer | Uint8Array,
-  file: CurrentFile,
-) {
-  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const [board, hash] = await Promise.all([decodeBoard(data), digest(data)]);
-  return editableBoardWorkspace(board, standaloneStorage(board, file, hash));
-}
-
-export function newStandaloneBoard() {
-  const board = createBoard('Untitled PCB', 2, [
+function newBoard() {
+  return createBoard('Untitled PCB', 2, [
     { x: 0, y: 0 },
     { x: 100_000_000, y: 0 },
     { x: 100_000_000, y: 80_000_000 },
     { x: 0, y: 80_000_000 },
   ]);
-  return editableBoardWorkspace(
-    board,
-    standaloneStorage(board, { name: 'Untitled.dpn', id: null }),
-  );
+}
+
+export function newBoardFile() {
+  return encodeBoard(newBoard());
 }

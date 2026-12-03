@@ -27,6 +27,9 @@ import {
   ChevronRightRegular,
   CodeRegular,
   DeveloperBoardRegular,
+  DocumentOnePageRegular,
+  ArrowSwapRegular,
+  ArrowUpRegular,
   DocumentAddRegular,
   DocumentImageRegular,
   DocumentPdfRegular,
@@ -49,6 +52,8 @@ import { projectDocumentKind } from '../../io/projectDocumentKind';
 import { browserProjectHost, projectRequest } from '../../io/projects';
 import { projectFilesChanged } from '../../io/projectStorage';
 import type { ProjectItem, ProjectLocation } from '../../io/projectStorage';
+import { projectTreeLinks, scanProjectBoardLinks } from '../../io/projectBoardLinks';
+import type { ProjectBoardLink, ProjectBoardLinkIndex, ProjectTreeEntry } from '../../io/projectBoardLinks';
 
 export type BrowserFile = ProjectLocation & {
   folder: string;
@@ -59,6 +64,7 @@ type Entry = { item: ProjectItem; parent: string };
 type Props = {
   root: ProjectLocation;
   active?: string;
+  openBoardLinks: readonly ProjectBoardLink[];
   insertHierarchy?(id: string): Promise<void>;
   addLibrary(id: string): Promise<void>;
   edited(): void;
@@ -73,6 +79,7 @@ type Props = {
 const newFileTypes = [
   ['Schematic (.dsn)', '.dsn'],
   ['Compressed schematic (.dzn)', '.dzn'],
+  ['PCB', '.dpn'],
   ['Symbol library (.tclib)', '.tclib'],
   ['Text file (.txt)', '.txt'],
   ['Markdown (.md)', '.md'],
@@ -96,7 +103,8 @@ const rootReveal = /Mac/i.test(navigator.platform)
   : 'Reveal in File Manager';
 
 function projectFileIcon(name: string) {
-  if (isDrawingFile(name) || isBoardFile(name)) return DeveloperBoardRegular;
+  if (isBoardFile(name)) return DeveloperBoardRegular;
+  if (isDrawingFile(name)) return DocumentOnePageRegular;
   if (/\.tclib$/i.test(name)) return LibraryRegular;
   const document = projectDocumentKind(name);
   if (document.kind === 'image') return DocumentImageRegular;
@@ -167,12 +175,13 @@ function InlineName({
 }
 
 export type ProjectFileBrowserHandle = {
-  createSchematic(): void;
+  createFile(extension: string): void;
 };
 
 export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileBrowser({
   root,
   active,
+  openBoardLinks,
   gitChanges,
   open,
   insertHierarchy,
@@ -206,6 +215,9 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
   const [deleteEntry, setDeleteEntry] = useState<Entry>();
   const [renameError, setRenameError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const linkIndex = useRef<ProjectBoardLinkIndex>();
+  const [boardLinks, setBoardLinks] = useState<ProjectBoardLinkIndex>();
+  const linked = projectTreeLinks(root.id, boardLinks, openBoardLinks);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const treeRef = useRef<HTMLDivElement>();
@@ -267,6 +279,16 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
     };
   }, [root.id, expanded, refresh]);
 
+  useEffect(() => {
+    let current = true;
+    void scanProjectBoardLinks(root.id, linkIndex.current).then((index) => {
+      if (!current) return;
+      linkIndex.current = index;
+      setBoardLinks(index);
+    });
+    return () => { current = false; };
+  }, [root.id, refresh]);
+
   async function change(operation: () => Promise<void | false>, onError = report) {
     if (lock.current) return;
     lock.current = true;
@@ -324,11 +346,15 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
 
   function create(folder: string, directory: boolean, extension = '') {
     void change(async () => {
+      const data = isBoardFile(extension)
+        ? await (await import('../../io/boardWorkspace')).newBoardFile()
+        : undefined;
       const location = await projectRequest({
         operation: 'create-entry',
         folder,
         directory,
         extension,
+        data,
       });
       const entry = {
         item: { ...location, folder: directory },
@@ -340,11 +366,9 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
     });
   }
 
-  function createSchematic(folder = destination(selected)) {
-    create(folder, false, '.dsn');
-  }
-
-  useImperativeHandle(ref, () => ({ createSchematic }));
+  useImperativeHandle(ref, () => ({
+    createFile: (extension) => create(destination(selected), false, extension),
+  }));
 
   async function relocate(entry: Entry, folder: string, name: string) {
     beforeChange(entry.item.id, 'relocate', name);
@@ -494,7 +518,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
               <MenuItem
                 key={label}
                 onClick={() => create(folder, false, extension)}
-              >{uiText(label)}</MenuItem>
+              >{isBoardFile(extension) ? `${t('toolbar.newPcb')} (${extension})` : uiText(label)}</MenuItem>
             ))}</MenuList>
         </MenuPopover>
       </Menu>
@@ -655,118 +679,128 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
   }
 
   function tree(folder: string, ancestors: string[]) {
+    return <ul className="project-files">
+      {(folders[folder] ?? []).filter(({ id }) => !linked.nested.has(id)).map((item) =>
+        fileRow({ item, parent: folder, ancestors }))}
+    </ul>;
+  }
+
+  function fileRow(entry: ProjectTreeEntry, direction?: 'both' | 'to-board') {
+    const { item, parent: folder, ancestors } = entry;
+    const directionLabel = direction === 'both' ? 'Bidirectional schematic link' : 'Netlist updates PCB';
+    const DirectionIcon = direction === 'both' ? ArrowSwapRegular : ArrowUpRegular;
+    const children = linked.children.get(item.id);
+    const isExpanded = expanded.includes(item.id);
+    const gitStatus = gitChanges?.get(item.id);
+    const Icon = item.folder
+      ? isExpanded
+        ? FolderOpenRegular
+        : FolderRegular
+      : projectFileIcon(item.name);
     return (
-      <ul className="project-files">
-        {(folders[folder] ?? []).map((item) => {
-          const entry = { item, parent: folder };
-          const isExpanded = expanded.includes(item.id);
-          const gitStatus = gitChanges?.get(item.id);
-          const Icon = item.folder
-            ? isExpanded
-              ? FolderOpenRegular
-              : FolderRegular
-            : projectFileIcon(item.name);
-          return (
-            <li key={item.id}>
-              {renaming?.item.id === item.id ? (
-                <InlineName
-                  item={renaming.item}
-                  error={renameError}
-                  busy={busy}
-                  commit={finishRename}
-                  cancel={() => {
-                    setRenaming(undefined);
-                    focusRow(item.id);
-                  }}
-                />
-              ) : (
-                <Menu
-                  openOnContext
-                  surfaceMotion={{
-                    children: (Motion, props) =>
-                      deleteEntry?.item.id === item.id &&
-                      !props.visible ? null : (
-                        <Motion {...props} />
-                      ),
-                  }}
-                >
-                  <MenuTrigger disableButtonEnhancement>
-                    <button
-                      type="button"
-                      className="project-file-row"
-                      title={item.name}
-                      aria-label={item.name}
-                      data-project-entry={item.id}
-                      data-project-drop-folder={
-                        item.unsupported ? '' : destination(entry)
-                      }
-                      data-cut={
-                        (clipboard?.move && clipboard.item.id === item.id) ||
-                        undefined
-                      }
-                      data-drop-target={dropTarget === item.id || undefined}
-                      aria-expanded={item.folder ? isExpanded : undefined}
-                      aria-current={
-                        (selected?.item.id ?? active) === item.id
-                          ? 'true'
-                          : undefined
-                      }
-                      draggable={!busy && !item.unsupported}
-                      onDragStart={(event) => {
-                        setDragged(entry);
-                        event.dataTransfer.setData('text/plain', item.name);
-                        event.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragEnd={() => {
-                        setDragged(undefined);
-                        setDropTarget(undefined);
-                      }}
-                      onFocus={() => setSelected(entry)}
-                      onClick={() => {
-                        setSelected(entry);
-                        if (item.folder) toggle(item.id);
-                        else if (!item.unsupported)
-                          void open({ ...item, folder, ancestors }).catch(
-                            report,
-                          );
-                      }}
-                      onDoubleClick={() => {
-                        if (!item.folder && !item.unsupported)
-                          void open({ ...item, folder, ancestors }, true).catch(report);
-                      }}
-                    >
-                      {item.folder ? (
-                        isExpanded ? (
-                          <ChevronDownRegular />
-                        ) : (
-                          <ChevronRightRegular />
-                        )
-                      ) : (
-                        <span className="project-tree-spacer" />
-                      )}
-                      <Icon aria-hidden="true" />
-                      <span>{item.name}</span>
-                      {gitStatus && (
-                        <small
-                          className="project-tree-git-status"
-                          data-change={gitStatus}
-                          aria-hidden="true"
-                        >
-                          {gitStatus === '?' ? 'U' : gitStatus}
-                        </small>
-                      )}
-                    </button>
-                  </MenuTrigger>
-                  <MenuPopover>{actions(entry)}</MenuPopover>
-                </Menu>
-              )}
-              {item.folder &&
-                isExpanded &&
-                tree(item.id, [...ancestors, item.id])}
-            </li>
-          );
-        })}
-      </ul>
+      <li key={item.id}>
+        {renaming?.item.id === item.id ? (
+          <InlineName
+            item={renaming.item}
+            error={renameError}
+            busy={busy}
+            commit={finishRename}
+            cancel={() => {
+              setRenaming(undefined);
+              focusRow(item.id);
+            }}
+          />
+        ) : (
+          <Menu
+            openOnContext
+            surfaceMotion={{
+              children: (Motion, props) =>
+                deleteEntry?.item.id === item.id &&
+                !props.visible ? null : (
+                  <Motion {...props} />
+                ),
+            }}
+          >
+            <MenuTrigger disableButtonEnhancement>
+              <button
+                type="button"
+                className="project-file-row"
+                title={item.name}
+                data-project-file-kind={isBoardFile(item.name) ? 'pcb' : isDrawingFile(item.name) ? 'schematic' : undefined}
+                aria-label={item.name}
+                data-project-entry={item.id}
+                data-project-drop-folder={
+                  item.unsupported ? '' : destination(entry)
+                }
+                data-cut={
+                  (clipboard?.move && clipboard.item.id === item.id) ||
+                  undefined
+                }
+                data-drop-target={dropTarget === item.id || undefined}
+                aria-expanded={item.folder ? isExpanded : undefined}
+                aria-current={
+                  (selected?.item.id ?? active) === item.id
+                    ? 'true'
+                    : undefined
+                }
+                draggable={!busy && !item.unsupported}
+                onDragStart={(event) => {
+                  setDragged(entry);
+                  event.dataTransfer.setData('text/plain', item.name);
+                  event.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => {
+                  setDragged(undefined);
+                  setDropTarget(undefined);
+                }}
+                onFocus={() => setSelected(entry)}
+                onClick={() => {
+                  setSelected(entry);
+                  if (item.folder) toggle(item.id);
+                  else if (!item.unsupported)
+                    void open({ ...item, folder, ancestors }).catch(
+                      report,
+                    );
+                }}
+                onDoubleClick={() => {
+                  if (!item.folder && !item.unsupported)
+                    void open({ ...item, folder, ancestors }, true).catch(report);
+                }}
+              >
+                {item.folder ? (
+                  isExpanded ? (
+                    <ChevronDownRegular />
+                  ) : (
+                    <ChevronRightRegular />
+                  )
+                ) : (
+                  <span className="project-tree-spacer" />
+                )}
+                <Icon aria-hidden="true" />
+                <span>{item.name}</span>
+                {direction && <DirectionIcon title={directionLabel} aria-label={directionLabel}
+                  data-circuit-link-direction={direction} />}
+                {gitStatus && (
+                  <small
+                    className="project-tree-git-status"
+                    data-change={gitStatus}
+                    aria-hidden="true"
+                  >
+                    {gitStatus === '?' ? 'U' : gitStatus}
+                  </small>
+                )}
+              </button>
+            </MenuTrigger>
+            <MenuPopover>{actions(entry)}</MenuPopover>
+          </Menu>
+        )}
+        {item.folder &&
+          isExpanded &&
+          tree(item.id, [...ancestors, item.id])}
+        {!!children?.length && <ul className="project-files">
+          {children.map(({ entry, direction }) => fileRow(entry, direction))}
+        </ul>}
+      </li>
     );
   }
 
@@ -884,7 +918,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
                 <p className="project-tree-drop-hint">
                   {t('browserStorage.dropProjectFiles')}
                   <br />
-                  <Link as="button" type="button" disabled={busy} onClick={() => createSchematic(root.id)}>
+                  <Link as="button" type="button" disabled={busy} onClick={() => create(root.id, false, '.dsn')}>
                     {t('browserStorage.createProjectFileHere')}
                   </Link>
                 </p>

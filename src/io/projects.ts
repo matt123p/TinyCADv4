@@ -8,7 +8,7 @@ import { browserProjectSelection, downloadWorkspaceFile } from './workspace/brow
 import { connectGoogleDrive, connectedDrive } from './google/driveConnection';
 import { openCurrentAppUrl } from '../util/navigation';
 import { blank } from './ioXml';
-import { decodeDrawing } from './dsnCodec';
+import { decodeDrawing, decodeProjectDrawing } from './dsnCodec';
 import { checkProjectOpen, hierarchySymbolEvent, projectFolderOpened } from './projectStorage';
 import type {
   ProjectOpenLocation,
@@ -297,7 +297,9 @@ export async function readProjectDrawing(file: {
     operation: 'read',
     id: file.id,
   });
-  let drawing = data.length ? await decodeDrawing(data) : blank();
+  let drawing = project && isProjectSchematicPath(project, file.id)
+    ? await decodeProjectDrawing(data, file.id.slice(project.length).replace(/^[\\/]/, '').replaceAll('\\', '/'))
+    : data.length ? await decodeDrawing(data) : blank();
   if (project) {
     const { resolveProjectHierarchy } = await import('./projectHierarchy');
     drawing = await resolveProjectHierarchy(drawing, project, file.id);

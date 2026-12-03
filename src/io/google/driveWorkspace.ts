@@ -689,6 +689,8 @@ export class DriveWorkspace {
         return { id: join(request.folder, request.name), name: request.name };
       }
       case 'create-entry': {
+        if (request.directory && request.data !== undefined)
+          throw new Error(i18n.t('browserStorage.unsupportedFile'));
         const entries = await this.listing(request.folder, true);
         const names = new Set(entries.map(({ name }) => name));
         const suffix = request.extension ?? '';
@@ -701,7 +703,7 @@ export class DriveWorkspace {
               operation: 'write',
               folder: request.folder,
               name,
-              data: new Uint8Array(),
+              data: request.data ?? new Uint8Array(),
             });
       }
       case 'rename':

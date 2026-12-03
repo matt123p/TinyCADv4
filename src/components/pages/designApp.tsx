@@ -1,5 +1,5 @@
 import { useOpenBoards } from '../../io/useOpenBoards';
-import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, editorHeaderDocument, showOpenedBoard } from '../../io/boardWorkspaceEvents';
+import { editFootprintLibrary, editorHeaderDocument, openProjectBeforePCB } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
 import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import { uiText } from "../../i18n/uiText";
@@ -13,8 +13,7 @@ import React, {
   lazy,
   Suspense,
 } from 'react';
-import { useDispatch, useStore } from 'react-redux';
-import type { docDrawing } from '../../state/undo/undo';
+import { useDispatch } from 'react-redux';
 import { makeStyles } from '@fluentui/react-components';
 import ToolbarContainer from '../../state/containers/toolbarContainer';
 import { EditorToolbarFrame } from '../toolbar/toolbar';
@@ -133,54 +132,21 @@ function saveSidePanelWidth(width: number) {
 export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   useUiTextLanguage();
   const dispatch = useDispatch();
-  const store = useStore<docDrawing>();
   const boards = useOpenBoards();
-  const { add, get, select, remove, deactivate } = boards;
+  const { remove } = boards;
   const activeBoard = boards.tabs.find(({ id }) => id === boards.activeId);
   const [footprintsHost, setFootprintsHost] = useState<HTMLDivElement>(null);
   const [pcbRightPanelHost, setPcbRightPanelHost] = useState<HTMLElement>(null);
   const [footprintEditorOpen, setFootprintEditorOpen] = useState(false);
   useEffect(() => {
-    const canReplaceStandalone = () => {
-      const active = get().tabs.find(({ id }) => id === get().activeId);
-      return !active?.document.session.busy && (!active?.document.session.dirty || window.confirm('Discard unsaved edits to the current PCB?'));
-    };
-    const open = (event: WindowEventMap[typeof boardOpened]) => {
-      if (store.getState().schematicTabs?.projectRoot) return;
-      const { fileId, session } = event.detail;
-      const alreadyOpen = fileId && get().tabs.find(({ document }) => document.fileId === fileId);
-      if (alreadyOpen) select(alreadyOpen.id);
-      else if (canReplaceStandalone()) add({ fileId, session }, true);
-    };
-    const confirmCircuit = (event: Event) => {
-      if (!store.getState().schematicTabs?.projectRoot && !canReplaceStandalone()) event.preventDefault();
-    };
-    const circuit = () => {
-      if (store.getState().schematicTabs?.projectRoot) deactivate();
-      else remove(get().tabs.map(({ id }) => id));
-    };
-    const close = (event: Event) => {
-      if (!store.getState().schematicTabs?.projectRoot && !canReplaceStandalone()) event.preventDefault();
-    };
     const editFootprints = () => setFootprintEditorOpen(true);
-    window.addEventListener(boardOpened, open);
-    window.addEventListener(confirmCircuitOpen, confirmCircuit);
-    window.addEventListener(confirmBoardClose, close);
-    window.addEventListener(circuitOpened, circuit);
     window.addEventListener(editFootprintLibrary, editFootprints);
-    return () => {
-      window.removeEventListener(boardOpened, open);
-      window.removeEventListener(confirmCircuitOpen, confirmCircuit);
-      window.removeEventListener(confirmBoardClose, close);
-      window.removeEventListener(circuitOpened, circuit);
-      window.removeEventListener(editFootprintLibrary, editFootprints);
-    };
-  }, [add, deactivate, get, remove, select, store]);
+    return () => window.removeEventListener(editFootprintLibrary, editFootprints);
+  }, []);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('workspace') === 'pcb')
-      void import('../../io/boardWorkspace').then(({ newStandaloneBoard }) => showOpenedBoard(newStandaloneBoard()))
-        .catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
+      dispatch(actionSelectDialog('io_failure', { message: openProjectBeforePCB }));
   }, [dispatch]);
 
   const boardName = activeBoard?.document.session.path;
