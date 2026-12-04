@@ -22,6 +22,7 @@ import { isDrawingFile } from '../../../shared/drawingFiles';
 import { isProjectFile } from '../../../shared/projectFiles';
 import { fileSave, saveSchematicFile, rememberDrawingUse } from '../../io/files';
 import { bindDrawingExports } from '../../io/designExports';
+import { trackFeature } from '../../io/analytics';
 import type { GitSnapshot } from '../../io/projectGit';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
 import {
@@ -398,6 +399,7 @@ export default function ProjectWorkspace({
     dispatch(enableSchematicTabs(true, next.id));
     projectRoot.current = next;
     setRoot(next);
+    trackFeature('project_mode_entered');
     setPanel('files');
     setShowSidebar(true);
     setGitCount(0);

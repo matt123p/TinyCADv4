@@ -9,6 +9,7 @@ const descendants = tree => !tree || typeof tree !== 'object' ? []
 function dialogHarness({ items = [{ _id: 1, NodeName: 'wire' }], selectedIds = [], failure } = {}) {
   const source = { name: 'Sheet 1', items };
   const dispatched = [], workers = [], slots = [], effects = [];
+  const events = [];
   let index = 0;
   const state = { docStore: { present: {
     drawing: { sheets: [source, { name: 'Sheet 2', items: [] }] },
@@ -43,6 +44,7 @@ function dialogHarness({ items = [{ _id: 1, NodeName: 'wire' }], selectedIds = [
     '../../state/stores/docStoreReducer': { activeSheet: doc => doc.drawing.sheets[doc.view.selected_sheet] },
     '../../state/dispatcher/AppDispatcher': { actionCancelDialog: () => ({ type: 'cancel-dialog' }) },
     '../../state/actions/docActions': { DocActionTypes: { ApplyAutoLayout: 'apply-layout' } },
+    '../../io/analytics': { trackFeature: (name, { feature_name }) => events.push([name, feature_name]) },
   }, {
     Worker: class {
       constructor(url, options) {
@@ -61,7 +63,7 @@ function dialogHarness({ items = [{ _id: 1, NodeName: 'wire' }], selectedIds = [
   const render = () => { index = 0; return Dialog(); };
   const node = (type, prop, value) => descendants(render()).find(n => n.type === type && n.props[prop] === value);
   return {
-    source, state, dispatched, workers, render,
+    source, state, dispatched, workers, render, events,
     go: () => node('Button', 'children', 'autoLayout.go').props.onClick(),
     cancel: () => node('Button', 'children', 'common.cancel').props.onClick(),
     node,
@@ -124,6 +126,7 @@ for (const scope of ['whole', 'selected']) for (const disturbance of ['high', 'm
 test('running disables scope, levels and Go, shows progress, and prevents duplicate jobs', () => {
   const h = dialogHarness(); h.go(); h.go();
   assert.equal(h.workers.length, 1);
+  assert.deepEqual(h.events, [['advanced_feature_used', 'auto_layout']]);
   assert.equal(h.node('Button', 'children', 'autoLayout.go').props.disabled, true);
   for (const label of ['autoLayout.scope', 'autoLayout.disturbance']) {
     assert.equal(h.node('RadioGroup', 'aria-label', label).props.disabled, true);

@@ -7,6 +7,7 @@ import i18n from '../../i18n';
 import { withCloudActivity } from './cloudActivity';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import { showWorkspaceDialog } from '../workspace/browserWorkspace';
+import { trackFeature } from '../analytics';
 
 export type RemoteProvider = 'google' | 'onedrive' | 'dropbox';
 export const remoteProviders: RemoteProvider[] = ['google', 'onedrive', 'dropbox'];
@@ -25,6 +26,7 @@ const backend = process.env.NODE_ENV === 'development'
   : 'https://www.tinycad.net';
 const api = process.env.TARGET_SYSTEM === 'web' ? new URL('/api/cloud-storage/', backend) : undefined;
 const requests = new Map<RemoteProvider, Promise<CloudSession | undefined>>();
+const usedProviders = new Set<RemoteProvider>();
 
 function connectionError(provider: RemoteProvider) {
   return new Error(i18n.t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
@@ -41,7 +43,14 @@ function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit
 }
 
 export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit) {
-  return withCloudActivity(() => cloudFetch(provider, 'files/' + path, options));
+  return withCloudActivity(async () => {
+    const response = await cloudFetch(provider, 'files/' + path, options);
+    if (response.ok && !usedProviders.has(provider)) {
+      usedProviders.add(provider);
+      trackFeature('cloud_provider_used', { cloud_provider: provider });
+    }
+    return response;
+  });
 }
 
 export function googleFileFetch(url: string, options?: RequestInit) {

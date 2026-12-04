@@ -12,6 +12,7 @@ function setup(target = 'web', session = { account, installation: false }, dialo
   globalThis.window = { location: { origin: 'https://localhost:1234' } };
   const disconnected = [];
   const calls = [];
+  const events = [];
   globalThis.fetch = async (url, options) => {
     calls.push([url.href, options]);
     return new Response(session ? JSON.stringify(session) : '', { status: session ? 200 : 401 });
@@ -22,8 +23,9 @@ function setup(target = 'web', session = { account, installation: false }, dialo
     '../workspace/browserWorkspace': { showWorkspaceDialog: dialog ?? (async () => undefined) },
     '../google/driveConnection': { disconnectGoogleDrive: async () => { disconnected.push('google'); } },
     './storageProvider': { disconnectStorage: async provider => { disconnected.push(provider); } },
+    '../analytics': { trackFeature: (...event) => events.push(event) },
   });
-  return { ...module, disconnected, calls };
+  return { ...module, disconnected, calls, events };
 }
 
 try {
@@ -38,6 +40,23 @@ try {
     const cloud = setup('web', null);
     assert.equal(await cloud.connectCloud('dropbox'), undefined);
     assert.deepEqual(cloud.disconnected, []);
+  });
+  await test('cloud usage records each provider once after a successful file request', async () => {
+    const cloud = setup();
+    await cloud.cloudSession('google');
+    assert.deepEqual(cloud.events, []);
+    globalThis.fetch = async () => new Response(null, { status: 401 });
+    await cloud.cloudFileFetch('google', 'drive/v3/files');
+    assert.deepEqual(cloud.events, []);
+
+    globalThis.fetch = async () => new Response('{}');
+    await cloud.googleFileFetch('https://www.googleapis.com/drive/v3/files');
+    await cloud.cloudFileFetch('google', 'drive/v3/files');
+    await cloud.cloudFileFetch('onedrive', 'me/drive/root');
+    await cloud.cloudFileFetch('dropbox', 'files/list_folder');
+    assert.deepEqual(cloud.events, ['google', 'onedrive', 'dropbox'].map((provider) =>
+      ['cloud_provider_used', { cloud_provider: provider }],
+    ));
   });
   await test('a failed sign-in leaves the current connection intact', async () => {
     const cloud = setup('web', null, async () => { throw new Error('Sign-in failed'); });

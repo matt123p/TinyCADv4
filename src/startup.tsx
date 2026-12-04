@@ -23,6 +23,8 @@ import {
 import { imageFile } from './io/files';
 import i18n from './i18n';
 import { loadDrawingFonts } from './util/measureText';
+import { initializeGoogleAnalytics } from './io/analytics';
+import { drawingAnalytics } from './state/drawingAnalytics';
 
 const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next => action => {
   const previous = getState().docStore.present.drawing.documentId;
@@ -44,7 +46,7 @@ const editorReducer = combineReducers({ docStore: DocStoreWithHistory, altStore:
 export const store = createStore(
   ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM) ? withSchematicTabs(editorReducer) : editorReducer,
   // window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__()
-  applyMiddleware(ReduxThunk, simulationLifecycle),
+  applyMiddleware(ReduxThunk, simulationLifecycle, drawingAnalytics),
 );
 
 const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
@@ -62,26 +64,6 @@ const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   };
 
   window.requestAnimationFrame(run);
-};
-
-const initializeGoogleAnalytics = () => {
-  const analyticsId = process.env.GOOGLE_ANALYTICS_ID;
-  if (!analyticsId || analyticsId.trim() === '' || process.env.TARGET_SYSTEM === 'electron') {
-    return;
-  }
-
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${analyticsId}`;
-  document.head.appendChild(script);
-
-  (window as any).dataLayer = (window as any).dataLayer || [];
-  const gtag = function () {
-    (window as any).dataLayer.push(arguments);
-  } as (...args: any[]) => void;
-
-  gtag('js', new Date());
-  gtag('config', analyticsId);
 };
 
 initializeGoogleAnalytics();

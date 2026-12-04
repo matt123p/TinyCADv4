@@ -69,6 +69,7 @@ import { normalizeUserConfig, sortLibrariesByConfig, ConfiguredLibraryFile } fro
 import { commitExample } from './examples';
 import { showWelcomeOnStartup } from './welcomePreferences';
 import { updateProjectLibraryConfig } from './projectLibraries';
+import { trackFeature } from './analytics';
 
 export type FileIdType = string | FileSystemFileHandle;
 
@@ -616,6 +617,14 @@ export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'>, chooseLo
       const linked = await readCurrentHierarchy(state, true);
       const netlist = await wkrGenerateNetlist(linked, !!source.project);
       const contents = netlistContents(source.name, format, netlist, drawing.spiceModelPacks);
+      if (format === 'VHDL') {
+        trackFeature('advanced_feature_used', { feature_name: 'vhdl_export' });
+      } else {
+        trackFeature('advanced_feature_used', {
+          feature_name: 'netlist_generation',
+          netlist_format: format,
+        });
+      }
       if (getState().docStore.present.drawing === drawing)
         dispatch(actionUpdateNetlistHints(netlist));
       return contents;
@@ -909,6 +918,7 @@ export function importSymbolsFromFile() {
         );
         return;
       }
+      trackFeature('advanced_feature_used', { feature_name: 'kicad_symbol_import' });
 
       const state = getState();
       const editLibrary = state.docStore.present.editLibrary;
@@ -1307,6 +1317,7 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('annotate', null));
         break;
       case 'tools-bom':
+        trackFeature('advanced_feature_used', { feature_name: 'bill_of_materials' });
         if (state.schematicTabs?.projectRoot) {
           void import('./projects').then(({ readCurrentHierarchy }) => readCurrentHierarchy(state))
             .then((linked) => {

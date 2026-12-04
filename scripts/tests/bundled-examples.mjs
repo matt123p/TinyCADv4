@@ -173,6 +173,7 @@ const dispatcher = {
   }),
 };
 const read = [];
+const analytics = [];
 globalThis.window = {
   electronAPI: {
     exampleCatalog: async () => catalog,
@@ -183,6 +184,7 @@ globalThis.window = {
   },
 };
 const examples = loadComponent('src/io/examples.ts', {
+  './analytics': { trackFeature: (...event) => analytics.push(event) },
   '../../shared/bundledExamples': validation,
   '../state/dispatcher/AppDispatcher': dispatcher,
   'redux-undo': {
@@ -262,6 +264,11 @@ assert.equal(
 assert.equal(actions[2].drawingVersion, 0, 'opening a copy keeps Save enabled');
 assert.equal(actions[2].name, 'first.dsn');
 assert.deepEqual(actions[3].item, parsed.groups[0].examples[0], 'The loaded example retains its exact description source');
+const openedExample = ['bundled_example_opened', {
+  example_group: 'getting-started',
+  example_id: 'first',
+}];
+assert.deepEqual(analytics, [openedExample]);
 actions.length = 0;
 state.docStore.present.drawingVersion = 9;
 await openExample('getting-started', 'first')(
@@ -271,10 +278,12 @@ await openExample('getting-started', 'first')(
 assert.equal(actions.length, 1);
 assert.equal(actions[0].dlg, 'unsaved_changes');
 assert.equal(actions[0].props.pendingAction.type, 'file-open-example');
+assert.deepEqual(analytics, [openedExample]);
 const pending = actions[0].props.pendingAction;
 actions.length = 0;
 commitExample((action) => actions.push(action), pending);
 assert.equal(actions[1].id, null);
+assert.deepEqual(analytics, [openedExample, openedExample]);
 
 let release;
 const cancellation = new AbortController();

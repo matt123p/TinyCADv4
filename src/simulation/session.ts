@@ -25,6 +25,7 @@ import { resolvedSignals } from './signals';
 import { deriveTraces } from './traces';
 import { ExplorerSnapshot, MeasurementResult } from './explorerTypes';
 import { analysisKey, rememberAnalysis } from './analysisCache';
+import { trackFeature } from '../io/analytics';
 
 export interface RunningSession {
   sheetId: string;
@@ -141,10 +142,13 @@ export async function runSimulation(
     const prepared = prepareSpiceDeck(netlist, setup, drawing.spiceModelPacks);
     deck = prepared.deck;
     if (process.env.TARGET_SYSTEM !== 'electron' &&
-      [deck, ...Object.values(prepared.files)].some((text) => /^\s*A\S*\s/im.test(text)))
+      [deck, ...Object.values(prepared.files)].some((text) => /^\s*A\S*\s/im.test(text))) {
+      trackFeature('simulation_requested', { simulation_type: 'xspice' });
       throw new Error(
         'This circuit uses XSPICE code models. Run it in the Electron desktop app; the browser engine supports analogue models only.',
       );
+    }
+    trackFeature('simulation_requested', { simulation_type: 'spice' });
     const circuitHash = await digest(
       new TextEncoder().encode(prepared.identity),
     );

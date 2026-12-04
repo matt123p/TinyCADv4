@@ -10,6 +10,7 @@ import { activeSheet } from '../../state/stores/docStoreReducer';
 import { actionCancelDialog } from '../../state/dispatcher/AppDispatcher';
 import { DocActionTypes } from '../../state/actions/docActions';
 import { LayoutChange, LayoutOptions } from '../../layout/types';
+import { trackFeature } from '../../io/analytics';
 
 export default function AutoLayoutDialog() {
   const { t } = useTranslation();
@@ -80,6 +81,7 @@ export default function AutoLayoutDialog() {
           options: { disturbance, ...(scope === 'selected' ? { selectedIds } : {}) },
         },
       });
+      trackFeature('advanced_feature_used', { feature_name: 'auto_layout' });
     } catch {
       worker.current?.terminate();
       worker.current = null;
