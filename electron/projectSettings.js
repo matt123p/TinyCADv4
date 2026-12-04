@@ -3,41 +3,12 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
 import {
+  encodeProjectSettings,
   isProjectFile,
   MAX_PROJECT_SETTINGS_BYTES,
+  parseProjectSettings,
   validProjectName,
 } from '../shared/projectFiles.js';
-
-const blankSettings =
-  '<?xml version="1.0" encoding="UTF-8"?>\n<TinyCADProject/>\n';
-
-const sectionPattern = (section) =>
-  new RegExp(`<\\?tinycad-${section}\\s+([\\s\\S]*?)\\?>`);
-
-function readSection(text, section) {
-  const block = sectionPattern(section).exec(text);
-  return block ? JSON.parse(block[1]) : undefined;
-}
-
-function decodeSettings(bytes) {
-  const encoding =
-    bytes[0] === 0xff && bytes[1] === 0xfe
-      ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff
-      ? 'utf-16be'
-      : 'utf-8';
-  let text = new TextDecoder(encoding, {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
-  if (!text.trim())
-    text =
-      (text.startsWith('\uFEFF') ? '\uFEFF' : '') +
-      (encoding === 'utf-8'
-        ? blankSettings
-        : blankSettings.replace('UTF-8', 'UTF-16'));
-  return { text, encoding };
-}
 
 export function createProjectSettings({
   readFile,
@@ -69,7 +40,7 @@ export function createProjectSettings({
     return {
       target,
       bytes,
-      ...decodeSettings(bytes ?? Buffer.from(blankSettings)),
+      settings: bytes ? parseProjectSettings(bytes) : {},
     };
   }
 
@@ -106,24 +77,13 @@ export function createProjectSettings({
       retries: { retries: 5, minTimeout: 30, maxTimeout: 250 },
     });
     try {
-      const { target, bytes, text, encoding } = await projectSettings(
+      const { target, bytes, settings } = await projectSettings(
         root,
         maxEntries,
       );
-      const settingsBlock = sectionPattern(section);
-      const settings = await update(readSection(text, section));
-      if (settings === undefined) return;
-      const block =
-        '<?tinycad-' +
-        section +
-        '\n' +
-        JSON.stringify(settings, null, 2).replaceAll('?', '\\u003f') +
-        '\n?>';
-      const next = settingsBlock.test(text)
-        ? text.replace(settingsBlock, () => block)
-        : text + (text.endsWith('\n') ? '' : '\n') + block + '\n';
-      const data = Buffer.from(next, encoding === 'utf-8' ? 'utf8' : 'utf16le');
-      if (encoding === 'utf-16be') data.swap16();
+      const next = await update(settings[section]);
+      if (next === undefined) return;
+      const data = encodeProjectSettings({ ...settings, [section]: next });
       if (data.length > MAX_PROJECT_SETTINGS_BYTES)
         throw new Error('The project settings file is too large.');
       await writeAtomic(target, data, async () => {
@@ -140,7 +100,7 @@ export function createProjectSettings({
   }
 
   async function readProjectSettings(root, section, maxEntries) {
-    return readSection((await projectSettings(root, maxEntries)).text, section);
+    return (await projectSettings(root, maxEntries)).settings[section];
   }
 
   return { readProjectSettings, updateProjectSettings, writeAtomic };

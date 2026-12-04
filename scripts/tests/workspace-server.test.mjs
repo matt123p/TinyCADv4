@@ -123,6 +123,18 @@ test('workspace persists projects, protects versions and resolves linked drawing
       .drawings.length,
     2,
   );
+  const marker = await call({
+    operation: 'read',
+    id: folder + '/My Project.tcproject',
+  });
+  assert.equal(marker.status, 200);
+  const projectSettings = JSON.parse(marker.value.data);
+  assert.deepEqual(projectSettings.libraries, {
+    version: 1,
+    libraries: [],
+    libraryFolders: [],
+  });
+  assert.equal(projectSettings.hierarchy.drawings.length, 2);
 
   const input = {
     operation: 'write',
@@ -369,6 +381,15 @@ test('development API starts without a renderer build and installs project examp
   const installed = await install('/Chosen example folder');
   assert.equal(installed.status, 200);
   assert.equal(installed.value.id, '/Chosen example folder');
+  const exampleMarker = example.project.files.find((name) =>
+    name.endsWith('.tcproject'),
+  );
+  const marker = await request(url, {
+    operation: 'read',
+    id: installed.value.id + '/' + path.basename(exampleMarker),
+  });
+  assert.equal(marker.status, 200);
+  assert.deepEqual(JSON.parse(marker.value.data), {});
   const repeated = await install('/Chosen example folder');
   assert.equal(repeated.status, 409);
   assert.equal(repeated.value.code, 'PROJECT_FOLDER_NOT_EMPTY');

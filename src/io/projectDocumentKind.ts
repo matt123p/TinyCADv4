@@ -34,7 +34,7 @@ const languageByExtension: Record<string, string> = {
   jsonc: 'json',
   jsonl: 'json',
   ndjson: 'json',
-  tcproject: 'xml',
+  tcproject: 'json',
   xhtml: 'xml',
   xsd: 'xml',
   xsl: 'xml',

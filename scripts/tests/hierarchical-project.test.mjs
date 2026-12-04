@@ -46,7 +46,8 @@ test('project hierarchy scan indexes DSN and DZN, observes nested ignores and re
   assert.deepEqual(first.drawings.map(({ path }) => path), ['Main.dsn', 'Parts/Child.dzn', 'Parts/Reincluded.dsn']);
   assert.deepEqual(first.drawings[0].links, [{ filename: 'Parts/Child.dzn', reference: 'U3' }]);
   assert.equal(first.drawings[1].hasSymbol, true);
-  assert.match(await readFile(path.join(root, path.basename(root) + '.tcproject'), 'utf8'), /tinycad-hierarchy/);
+  const marker = path.join(root, path.basename(root) + '.tcproject');
+  assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')).hierarchy.drawings, first.drawings);
   read.length = 0;
   assert.deepEqual((await index()(root)).drawings, first.drawings);
   assert.deepEqual(read, []);

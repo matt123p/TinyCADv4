@@ -73,7 +73,7 @@ try {
       path.join(project, 'Preview.svg'),
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
     ),
-    writeFile(marker, '<?xml version="1.0"?><TinyCADProject/>'),
+    writeFile(marker, '{}\n'),
     ...sourceFixtures.map(([name, content]) =>
       writeFile(path.join(project, name), content),
     ),

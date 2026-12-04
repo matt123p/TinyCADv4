@@ -135,7 +135,7 @@ test('project custom libraries are saved only on edits and reopen with relative 
   const config = { libraries: [local, shared], libraryFolders: [] };
   await request('save-project-library-config', { config, initialOnly: true });
   const content = await readFile(marker, 'utf8');
-  assert.match(content, /"id": "Libraries\/Local\.tclib"/);
+  assert.equal(JSON.parse(content).libraries.libraries[0].id, 'Libraries/Local.tclib');
   await request('save-project-library-config', { config: { ...config, libraries: [] }, initialOnly: true });
   assert.equal(await readFile(marker, 'utf8'), content);
   assert.deepEqual(await request('project-library-config'), { saved: true, config });
@@ -160,8 +160,8 @@ test('remembers export destinations per drawing and format in the project settin
   const other = path.join(folder, 'Other');
   await mkdir(other, { recursive: true });
   const marker = path.join(folder, 'Settings.tcproject');
-  const originalSettings = '<?xml version="1.0"?><TinyCADProject><Name>Test</Name></TinyCADProject>';
-  await writeFile(marker, originalSettings);
+  const libraries = { version: 1, libraries: [], libraryFolders: [] };
+  await writeFile(marker, JSON.stringify({ libraries }));
   const drawingId = path.join(folder, 'Circuit.dsn');
   const secondId = path.join(other, 'Circuit.dsn');
   await Promise.all([drawingId, secondId].map((id) => writeFile(id, 'drawing')));
@@ -202,9 +202,9 @@ test('remembers export destinations per drawing and format in the project settin
   }
   const location = (request, source, format) => request({ operation: 'export-destination', ...source, format });
   async function readSettings() {
-    const contents = await readFile(marker, 'utf8');
-    assert.ok(contents.startsWith(originalSettings));
-    return JSON.parse(contents.match(/<\?tinycad-exports\s+([\s\S]*?)\?>/)[1]);
+    const settings = JSON.parse(await readFile(marker, 'utf8'));
+    assert.deepEqual(settings.libraries, libraries);
+    return settings.exports;
   }
   let request = await register();
   selection = bom;

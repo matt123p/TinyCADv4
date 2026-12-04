@@ -7,10 +7,12 @@ import {
   isDrawingFile,
 } from '../../shared/drawingFiles.js';
 import {
+  encodeProjectSettings,
   isProjectFile,
   isWorkspaceProjectId,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  parseProjectSettings,
   validWorkspaceName,
 } from '../../shared/projectFiles.js';
 
@@ -30,12 +32,15 @@ const { DriveWorkspace } = loadComponent('src/io/google/driveWorkspace.ts', {
     isDrawingFile,
   },
   '../../../shared/projectFiles': {
+    encodeProjectSettings,
     isProjectFile,
     isWorkspaceProjectId,
     MAX_PROJECT_FILE_BYTES,
     MAX_PROJECT_SETTINGS_BYTES,
+    parseProjectSettings,
     validWorkspaceName,
   },
+  '../libraryConfig': loadComponent('src/io/libraryConfig.ts', {}),
   '../workspace/workspacePaths': loadComponent(
     'src/io/workspace/workspacePaths.ts',
     {},
@@ -113,6 +118,7 @@ function mockDrive() {
       )
         return new Response(null, { status: 412 });
       saved.version = String(Number(saved.version) + 1);
+      saved.mimeType = description.mimeType;
       saved.data = data;
       saved.size = String(data.length);
       return json(metadata(saved));
@@ -245,6 +251,54 @@ test('Drive project paths resolve linked drawings and writes check the file vers
   const result = await storage.request({ ...write, version });
   assert.notEqual(result.version, version);
   assert.equal(drive.get(child.id).data.toString(), 'updated');
+});
+
+test('Drive stores project libraries in JSON and preserves the other settings', async () => {
+  const drive = mockDrive();
+  const project = drive.add('Unit', [drive.root.id], folderMime);
+  const storage = new DriveWorkspace(
+    () => 'tester',
+    async () => ({ libraries: [], libraryFolders: [] }),
+    drive.respond,
+  );
+  const folder = '/Unit';
+  const save = {
+    operation: 'save-project-library-config',
+    project: folder,
+    config: {
+      libraries: [{ id: '/Unit/Local.tclib', name: 'Pièces ?>', folderId: null }],
+      libraryFolders: [],
+    },
+  };
+  const read = { operation: 'project-library-config', project: folder };
+  assert.equal((await storage.request(read)).saved, false);
+  await storage.request(save);
+  const id = '/Unit/Unit.tcproject';
+  const marker = drive.get(await storage.driveId(id));
+  assert.deepEqual(marker.parents, [project.id]);
+  assert.equal(marker.mimeType, 'application/json');
+  const settings = JSON.parse(marker.data.toString());
+  assert.deepEqual(settings.libraries, {
+    version: 1,
+    libraries: [{ id: 'Local.tclib', name: 'Pièces ?>', folderId: null }],
+    libraryFolders: [],
+  });
+  assert.deepEqual((await storage.request(read)).config.libraries, save.config.libraries);
+
+  const exports = { version: 1, drawings: {} };
+  await storage.request({
+    operation: 'write',
+    id,
+    folder,
+    name: 'Unit.tcproject',
+    version: await storage.request({ operation: 'fingerprint', id }),
+    data: Buffer.from(JSON.stringify({ ...settings, exports })),
+  });
+  await storage.request({ ...save, config: { ...save.config, libraries: [] } });
+  assert.deepEqual(JSON.parse(marker.data.toString()), {
+    libraries: { ...settings.libraries, libraries: [] },
+    exports,
+  });
 });
 
 test('Drive lists recent top-level projects and requires the name and identity to trash a folder', async (t) => {
