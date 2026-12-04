@@ -844,9 +844,11 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
                     {t('toolbar.generateSpiceNetlist')}
                   </MenuItem>
-                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
-                    {t('toolbar.createVhdlFile')}
-                  </MenuItem>
+                  {props.projectOpen && (
+                    <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
+                      {t('toolbar.createVhdlFile')}
+                    </MenuItem>
+                  )}
                 </MenuList></MenuPopover>
               </Menu>
               <MenuDivider />

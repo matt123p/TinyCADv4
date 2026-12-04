@@ -96,6 +96,7 @@ export type ProjectStorageRequest =
   | { operation: 'chat-read'; project: string; relative: string }
   | { operation: 'read-hierarchical-drawing'; project: string; owner?: string; filename: string }
   | { operation: 'choose-hierarchical-drawing'; project: string }
+  | { operation: 'choose-vhdl-save'; project: string; owner?: string; name: string }
   | { operation: 'choose-hierarchical-save'; project: string; owner?: string; name: string; compressed: boolean }
   | { operation: 'rebase-hierarchical-links'; project: string; owner: string; links: { owner?: string; filename: string }[] }
   | { operation: 'watch-folders'; folders: string[] }
@@ -178,6 +179,7 @@ export interface ProjectStorageResult {
   'read-hierarchical-drawing': { id: string; folder: string; relative: string; data: Uint8Array; version?: string };
   'choose-hierarchical-drawing': ProjectLocation | null;
   'choose-hierarchical-save': (ProjectLocation & { folder: string; version?: string }) | null;
+  'choose-vhdl-save': ProjectStorageResult['choose-hierarchical-save'];
   'rebase-hierarchical-links': string[];
   'watch-folders': void;
   read: { data: Uint8Array; version: string };

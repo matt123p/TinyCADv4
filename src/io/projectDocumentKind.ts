@@ -31,6 +31,7 @@ const languageByExtension: Record<string, string> = {
   cts: 'typescript',
   mts: 'typescript',
   tsx: 'typescript',
+  vhd: 'vhdl',
   jsonc: 'json',
   jsonl: 'json',
   ndjson: 'json',

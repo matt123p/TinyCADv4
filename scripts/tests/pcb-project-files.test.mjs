@@ -212,13 +212,34 @@ test('remembers export destinations per drawing and format in the project settin
   assert.equal(await location(request, second, 'bom'), null);
   selection = netlist;
   await save(request, first, 'PADS-PCB', 'nets');
-  selection = vhdl;
-  await save(request, second, 'VHDL', 'hdl');
-  assert.equal(await location(request, first, 'VHDL'), null);
   assert.deepEqual((await readSettings()).drawings, {
     'Circuit.dsn': { bom: 'Components.csv', 'PADS-PCB': netlist },
-    'Other/Circuit.dsn': { VHDL: 'Other/Circuit.vhdl' },
   });
+
+  const vhdlSave = {
+    operation: 'choose-vhdl-save',
+    project: folder,
+    owner: secondId,
+    name: 'Circuit.vhdl',
+  };
+  await assert.rejects(request({ ...vhdlSave, project: undefined }), /open project/);
+  selection = path.join(area, 'Outside.vhdl');
+  await assert.rejects(request(vhdlSave), /inside the open project/);
+  selection = path.join(other, 'Circuit.txt');
+  await assert.rejects(request(vhdlSave), /ending in .vhd or .vhdl/);
+  selection = undefined;
+  assert.equal(await request(vhdlSave), null);
+  selection = vhdl;
+  const target = await request(vhdlSave);
+  assert.deepEqual(target, { id: vhdl, folder: other, name: 'Circuit.vhdl', version: undefined });
+  assert.equal(dialogues.at(-1).defaultPath, vhdl);
+  await request({ operation: 'write', folder: target.folder, name: target.name, data: new TextEncoder().encode('entity Circuit is end;') });
+  selection = vhdl;
+  assert.ok((await request(vhdlSave)).version);
+  const shortVhdl = path.join(other, 'Component.VHD');
+  selection = shortVhdl;
+  assert.equal((await request(vhdlSave)).id, shortVhdl);
+  await assert.rejects(save(request, second, 'VHDL', 'hdl'), /Invalid export format/);
 
   request = await register();
   dialogues = [];

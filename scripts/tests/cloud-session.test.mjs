@@ -137,6 +137,77 @@ try {
     assert.deepEqual(reads, [linkedDrawing]);
     assert.deepEqual(connections, []);
   });
+  for (const provider of ['google', 'dropbox', 'onedrive']) {
+    await test(`VHDL export writes to the active ${provider} project subfolder`, async () => {
+      process.env.TARGET_SYSTEM = 'web';
+      globalThis.window = { dispatchEvent() {} };
+      const storage = loadComponent('src/io/cloud/storageProvider.ts', {});
+      const project = provider === 'google' ? '/Circuit' : storage.storagePath(provider, '/Circuit');
+      const folder = project + '/Logic';
+      const owner = folder + '/Main.dsn';
+      const name = 'Circuit.VHD';
+      const version = 'original-revision';
+      const contents = 'entity Circuit is end Circuit;';
+      const storageRequests = [];
+      const workspace = {
+        async request(input) {
+          storageRequests.push(input);
+          return { id: input.id, name: input.name, version: 'new-revision' };
+        },
+      };
+      const projects = loadComponent('src/io/projects.ts', {
+        './cloud/cloudActivity': { withCloudActivity: task => task() },
+        './cloud/storageProvider': {
+          ...storage,
+          connectedStorage: value => {
+            assert.equal(value, provider);
+            return workspace;
+          },
+        },
+        './google/driveConnection': {
+          connectedDrive: () => {
+            assert.equal(provider, 'google');
+            return { workspace };
+          },
+        },
+        './workspace/browserWorkspace': {
+          async browserProjectSelection(input, selectedProvider) {
+            assert.equal(selectedProvider, provider);
+            assert.deepEqual(input, {
+              operation: 'choose-vhdl-save', project, owner, name: 'Main.vhdl',
+            });
+            return { id: folder + '/' + name, folder, name, version };
+          },
+        },
+      });
+      const { saveNetlist } = loadComponent('src/io/files.tsx', {
+        './projects': {
+          ...projects,
+          readCurrentHierarchy: async () => ({}),
+        },
+        './designExports': {
+          designExportSource: () => ({ project, drawingId: owner, name: 'Main.dsn' }),
+        },
+        '../../shared/designExports': { vhdlExtension: '.vhdl' },
+        '../web-worker/worker': { wkrGenerateNetlist: async () => ({}) },
+        './netlists/netlistFiles': { netlistContents: () => contents },
+      });
+      const state = {
+        schematicTabs: { projectRoot: project },
+        docStore: { present: { drawing: {} } },
+      };
+      assert.equal(await saveNetlist('VHDL', true)(() => {}, () => state), true);
+      assert.deepEqual(storageRequests, [{
+        operation: 'write',
+        id: '/Circuit/Logic/' + name,
+        folder: '/Circuit/Logic',
+        name,
+        version,
+        data: new TextEncoder().encode(contents),
+        mediaType: 'text/plain',
+      }]);
+    });
+  }
   await test('overlapping operations keep activity visible until both settle, including errors', async () => {
     process.env.TARGET_SYSTEM = 'web';
     const activity = loadComponent('src/io/cloud/cloudActivity.ts', {});

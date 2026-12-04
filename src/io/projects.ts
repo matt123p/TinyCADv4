@@ -111,6 +111,8 @@ async function browserProjectRequest(request: ProjectStorageRequest, explicitPro
     const { pickWorkspaceProject } = await import('./workspace/projectPicker');
     return pickWorkspaceProject(undefined, provider);
   }
+  if (request.operation === 'choose-vhdl-save')
+    return (await browserProjectSelection(request, provider)) ?? null;
   const selectionRequired = ['choose', 'choose-hierarchical-drawing', 'choose-hierarchical-save'].includes(request.operation)
     || (request.operation === 'choose-project-libraries' && !request.id);
   let input = request as ProjectStorageRequest & { selection?: string; expectedVersion?: string };

@@ -60,7 +60,7 @@ import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
 import { bindDrawingExports, designExportSource, driveExportLocation, isLocalDesignExport, rememberDriveExport, saveDesignExport } from './designExports';
 import type { DesktopDesignExport, DesignExportFormat } from './designExports';
-import { designExportFormats, designExportName } from '../../shared/designExports';
+import { designExportFormats, designExportName, vhdlExtension } from '../../shared/designExports';
 import { findImporter, ImportedSymbol, type SymbolImportFile } from './kicad/importer';
 import { actionEditLibrarySymbol, actionSelectLibrarySymbol } from '../state/dispatcher/AppDispatcher';
 import { get_global_id } from '../util/global_id';
@@ -580,7 +580,7 @@ async function exportDrawingData(
     },
     save: async (enteredName: string, folderId?: string) => {
       const name = /\.[^/.]+$/.test(enteredName) ? enteredName : enteredName + extension;
-      if (!name.toLowerCase().endsWith(extension) && !(source.format === 'VHDL' && /\.vhd$/i.test(name)))
+      if (!name.toLowerCase().endsWith(extension))
         throw new Error(i18n.t('browserStorage.wrongExtension', { extension }));
       const id = remembered?.name === name && remembered.folderId === folderId ? remembered.id : undefined;
       const saved = await manager.saveExport(await contents(), { id, name, folderId }, mime);
@@ -607,12 +607,14 @@ export function saveBom(chooseLocation: boolean) {
   };
 }
 
-export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'>, chooseLocation: boolean) {
-  return (dispatch: Dispatch, getState: () => docDrawing) => {
+export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'> | 'VHDL', chooseLocation: boolean) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
     const state = getState();
-    const { drawing } = state.docStore.present;
+    const { drawing, editSymbol, editLibrary } = state.docStore.present;
     const source = designExportSource(state);
-    return exportDrawingData(dispatch, { ...source, format }, chooseLocation, async () => {
+    if (format === 'VHDL' && (!source.project || editSymbol || editLibrary))
+      return false;
+    const generate = async () => {
       const { readCurrentHierarchy } = await import('./projects');
       const linked = await readCurrentHierarchy(state, true);
       const netlist = await wkrGenerateNetlist(linked, !!source.project);
@@ -628,10 +630,38 @@ export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'>, chooseLo
       if (getState().docStore.present.drawing === drawing)
         dispatch(actionUpdateNetlistHints(netlist));
       return contents;
-    }).catch((error) => {
+    };
+
+    try {
+      if (format !== 'VHDL')
+        return await exportDrawingData(dispatch, { ...source, format }, chooseLocation, generate);
+
+      const destination = await projectRequest({
+        operation: 'choose-vhdl-save',
+        project: source.project,
+        owner: source.drawingId,
+        name: source.name.replace(/\.[^/.]+$/, '') + vhdlExtension,
+      });
+      if (!destination || getState().schematicTabs?.projectRoot !== source.project)
+        return false;
+      const contents = await generate();
+      if (getState().schematicTabs?.projectRoot !== source.project)
+        return false;
+      await projectRequest({
+        operation: 'write',
+        id: destination.version === undefined ? undefined : destination.id,
+        folder: destination.folder,
+        name: destination.name,
+        version: destination.version,
+        data: new TextEncoder().encode(contents),
+        mediaType: 'text/plain',
+      });
+      window.dispatchEvent(new Event(projectFilesChanged));
+      return true;
+    } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;
-    });
+    }
   };
 }
 

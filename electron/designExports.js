@@ -98,8 +98,7 @@ export function createDesignExportHandler({
       throw new Error('Invalid export format.');
     const { description, extension } = designExportFormats[format];
     const allowedExtension = (file) =>
-      path.extname(file).toLowerCase() === extension ||
-      (format === 'VHDL' && /\.vhd$/i.test(file));
+      path.extname(file).toLowerCase() === extension;
     const local = drawingId ? store.get(preference(format), null) : null;
     const approved =
       typeof local === 'string' &&
@@ -149,8 +148,7 @@ export function createDesignExportHandler({
         filters: [
           {
             name: description,
-            extensions:
-              format === 'VHDL' ? ['vhdl', 'vhd'] : [extension.slice(1)],
+            extensions: [extension.slice(1)],
           },
         ],
       });

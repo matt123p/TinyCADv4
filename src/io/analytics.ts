@@ -7,7 +7,7 @@ type FeatureEvent =
   | [name: 'project_mode_entered']
   | [name: 'drawing_started']
   | [name: 'advanced_feature_used', parameters:
-      | { feature_name: 'netlist_generation'; netlist_format: Exclude<DesignExportFormat, 'bom' | 'VHDL'> }
+      | { feature_name: 'netlist_generation'; netlist_format: Exclude<DesignExportFormat, 'bom'> }
       | { feature_name: 'vhdl_export' | 'bill_of_materials' | 'auto_layout' | 'kicad_symbol_import' }]
   | [name: 'cloud_provider_used', parameters: { cloud_provider: RemoteProvider }];
 

@@ -205,7 +205,7 @@ function writePCB(netlist: NetlistData) {
 
 export function netlistContents(
   filename: string,
-  file_type: Exclude<DesignExportFormat, 'bom'>,
+  file_type: Exclude<DesignExportFormat, 'bom'> | 'VHDL',
   netlist: NetlistData,
   spiceModelPacks?: SpiceModelPack[],
 ) {

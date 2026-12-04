@@ -48,6 +48,8 @@ const tableFixtures = [
   ['Caret.csv', '^'],
 ];
 const sourceFixtures = [
+  ['Gate.VHD', 'entity Gate is end Gate;\n', '.hljs-keyword', 'entity'],
+  ['Circuit.vhdl', '-- Test VHDL\narchitecture rtl of Circuit is\nbegin\nend rtl;\n', '.hljs-comment', '-- Test VHDL'],
   ['Config.json', '{"label":"demo","enabled":true}', '.hljs-attr', '"label"'],
   ['Parts.xml', '<parts><part id="a"/></parts>', '.hljs-name', 'parts'],
   ['Config.yaml', 'label: demo\nenabled: true\n', '.hljs-attr', 'label:'],

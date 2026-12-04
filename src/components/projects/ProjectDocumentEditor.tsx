@@ -13,6 +13,7 @@ import { Button, Slider } from '@fluentui/react-components';
 import { ZoomInRegular, ZoomOutRegular } from '@fluentui/react-icons';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
+import vhdl from 'highlight.js/lib/languages/vhdl';
 import 'highlight.js/styles/github.css';
 import type { ProjectDocument } from '../../io/useProjectDocuments';
 import { SheetTabLabel, SheetTabStrip } from '../toolbar/sheetTabStrip';
@@ -23,6 +24,8 @@ import {
   TextHistoryCommand,
   useProjectTextHistory,
 } from './useProjectTextHistory';
+
+hljs.registerLanguage('vhdl', vhdl);
 
 const ProjectPdfViewer = React.lazy(() => import('./ProjectPdfViewer'));
 

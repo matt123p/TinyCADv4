@@ -34,8 +34,10 @@ export const designExportFormats = {
     extension: '.cir',
     mime: 'text/plain',
   },
-  VHDL: { description: 'VHDL file', extension: '.vhdl', mime: 'text/plain' },
 };
+
+export const vhdlExtension = '.vhdl';
+export const isVhdlFile = (name) => /\.vhdl?$/i.test(name);
 
 export function designExportName(name, format) {
   return name.replace(/\.[^/.]+$/, '') + designExportFormats[format].extension;

@@ -249,7 +249,9 @@ function createWindow({ openAbout = false } = {}) {
           { type: 'separator' },
           { label: getMenuLabel('generateNetlist', 'Generate Netlist...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-netlist') },
           { label: getMenuLabel('generateSpiceNetlist', 'Generate Spice NetList'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-spice') },
-          { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          ...(project ? [
+            { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          ] : []),
         ]
       }]),
       ...(isLibraryMode ? [] : [{
