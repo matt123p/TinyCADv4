@@ -36,9 +36,6 @@ export const designExportFormats = {
   },
 };
 
-export const vhdlExtension = '.vhdl';
-export const isVhdlFile = (name) => /\.vhdl?$/i.test(name);
-
 export function designExportName(name, format) {
   return name.replace(/\.[^/.]+$/, '') + designExportFormats[format].extension;
 }

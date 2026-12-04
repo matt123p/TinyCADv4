@@ -40,6 +40,63 @@
       ]
     },
     {
+      "id": "digital-logic",
+      "title": "Digital logic",
+      "preview": "projects/nibbles/Preview.svg",
+      "description": "Explore a 4-bit processor and generate structural VHDL from its schematics.",
+      "examples": [
+        {
+          "id": "nibbles",
+          "title": "Nibbles 4-bit processor",
+          "path": "projects/nibbles/DataPath.dsn",
+          "preview": "projects/nibbles/Preview.svg",
+          "descriptionPath": "projects/nibbles/README.md",
+          "project": {
+            "folder": "Nibbles",
+            "files": [
+              "projects/nibbles/Adder4.dsn",
+              "projects/nibbles/AdderBit.vhd",
+              "projects/nibbles/AND2.vhd",
+              "projects/nibbles/ArithmeticUnit.dsn",
+              "projects/nibbles/BUF.vhd",
+              "projects/nibbles/BUF4.vhd",
+              "projects/nibbles/ControlUnit.dsn",
+              "projects/nibbles/CPU.vhd",
+              "projects/nibbles/Decoder.vhd",
+              "projects/nibbles/Decoder2to4.vhd",
+              "projects/nibbles/FullAdder.dsn",
+              "projects/nibbles/FunctionalUnit.dsn",
+              "projects/nibbles/InstMemory.vhd",
+              "projects/nibbles/JumpControl.vhd",
+              "projects/nibbles/LogicUnit.dsn",
+              "projects/nibbles/Memory.vhd",
+              "projects/nibbles/MUX2to1.dsn",
+              "projects/nibbles/MUX2to1_4.dsn",
+              "projects/nibbles/MUX4to1_4.vhd",
+              "projects/nibbles/MuxBit.vhd",
+              "projects/nibbles/NAND2.vhd",
+              "projects/nibbles/Nibbles.tcproject",
+              "projects/nibbles/NOR2.vhd",
+              "projects/nibbles/NOR4Bus.dsn",
+              "projects/nibbles/NOT1.vhd",
+              "projects/nibbles/OR2.vhd",
+              "projects/nibbles/PCReg.vhd",
+              "projects/nibbles/README.md",
+              "projects/nibbles/Register4.vhd",
+              "projects/nibbles/RegisterFile.dsn",
+              "projects/nibbles/Shifter.dsn",
+              "projects/nibbles/Simulate_CPU.vhd",
+              "projects/nibbles/StateRegister.vhd",
+              "projects/nibbles/UALogic.dsn",
+              "projects/nibbles/UALogic4.dsn",
+              "projects/nibbles/XOR2.vhd",
+              "projects/nibbles/zero.vhd"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "schematics",
       "title": "Schematics",
       "preview": "images/network-layout.png",

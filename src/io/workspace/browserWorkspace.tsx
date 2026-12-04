@@ -1,6 +1,5 @@
 import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
-import { isFileInProject } from './projectMembership';
 import { workspaceParent } from './workspacePaths';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,7 +21,6 @@ import {
 } from '@fluentui/react-components';
 import { ArrowUpRegular, ChevronRightRegular, DocumentRegular, FolderAddRegular, FolderRegular } from '@fluentui/react-icons';
 import { saveAs } from 'file-saver';
-import { isVhdlFile } from '../../../shared/designExports';
 import { validWorkspaceName } from '../../../shared/projectFiles';
 import { drawingFileName, isDrawingFile } from '../../../shared/drawingFiles';
 import type {
@@ -530,18 +528,6 @@ export async function browserProjectSelection(request: ProjectStorageRequest, pr
         boundary: request.project,
         accept: isDrawingFile,
         mode: 'open',
-      });
-    case 'choose-vhdl-save':
-      return pickWorkspace({
-        provider,
-        title: i18n.t('toolbar.createVhdlFile'),
-        start: request.owner && isFileInProject(request.project, request.owner)
-          ? workspaceParent(request.owner)
-          : request.project,
-        boundary: request.project,
-        name: request.name,
-        accept: isVhdlFile,
-        mode: 'save',
       });
     case 'choose-hierarchical-save': {
       const name = drawingFileName(request.name, request.compressed);

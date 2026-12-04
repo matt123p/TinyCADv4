@@ -202,16 +202,18 @@ export default function ProjectWorkspace({
   useEffect(() => {
     if (!root) return;
     const prefix = root.id.replace(/[\\/]$/, '') + pathSeparator(root.id);
-    const refreshSettings = () => {
+    const refreshChangedDocuments = (event: Event) => {
+      const written = event instanceof CustomEvent ? event.detail?.id : undefined;
       void refreshDocuments((id) => {
         if (!id.startsWith(prefix)) return false;
+        if (id === written) return true;
         const name = id.slice(prefix.length);
         return !/[\\/]/.test(name) && isProjectFile(name);
       });
     };
-    window.addEventListener(projectFilesChanged, refreshSettings);
+    window.addEventListener(projectFilesChanged, refreshChangedDocuments);
     return () =>
-      window.removeEventListener(projectFilesChanged, refreshSettings);
+      window.removeEventListener(projectFilesChanged, refreshChangedDocuments);
   }, [root, refreshDocuments]);
 
   useEffect(() => {

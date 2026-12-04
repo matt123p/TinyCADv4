@@ -29,6 +29,7 @@ export async function runRegression(contents, { bundlePackages = [] } = {}) {
           for (const name of bundlePackages) {
             builder.onResolve({ filter: new RegExp('^' + name + '$') }, () => ({ path: fileURLToPath(import.meta.resolve(name)) }));
           }
+          builder.onResolve({ filter: /^url:/ }, () => ({ path: 'asset', namespace: 'test' }));
           builder.onResolve({ filter: /\/startup$/ }, () => ({ path: 'startup', namespace: 'test' }));
           builder.onResolve({ filter: /\/i18n$/ }, () => ({ path: 'i18n', namespace: 'test' }));
           builder.onLoad({ filter: /.*/, namespace: 'test' }, ({ path: service }) => ({

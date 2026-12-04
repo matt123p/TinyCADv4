@@ -8,7 +8,6 @@ import { createProjectSettings } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
 import { installProjectExample } from './bundledExamples.js';
-import { isVhdlFile, vhdlExtension } from '../shared/designExports.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
 import {
   MAX_PROJECT_FILE_BYTES,
@@ -452,32 +451,22 @@ export function createProjectFiles({
     }
     if (operation === 'git')
       return runProjectGit(await resolve(folder, true), request.request);
-    if (operation === 'choose-hierarchical-save' || operation === 'choose-vhdl-save') {
+    if (operation === 'choose-hierarchical-save') {
       const { project, owner, compressed } = request;
-      const vhdl = operation === 'choose-vhdl-save';
-      const outsideProject = vhdl
-        ? 'Save the VHDL file inside the open project.'
-        : 'Save the linked schematic inside the open project.';
       if (!openedRoots.has(project) || !validProjectName(name))
-        throw new Error(vhdl ? outsideProject : 'Choose a schematic filename inside the open project.');
+        throw new Error('Choose a schematic filename inside the open project.');
       const folder = typeof owner === 'string' && within(project, owner)
         ? path.dirname(owner) : project;
       const extension = compressed === true ? 'dzn' : 'dsn';
       const selection = await dialog.showSaveDialog(window, {
-        defaultPath: path.join(folder, vhdl ? name : drawingFileName(name, compressed === true)),
-        filters: vhdl
-          ? [{ name: 'VHDL files', extensions: ['vhdl', 'vhd'] }]
-          : [{ name: 'TinyCAD schematics', extensions: [extension] }],
+        defaultPath: path.join(folder, drawingFileName(name, compressed === true)),
+        filters: [{ name: 'TinyCAD schematics', extensions: [extension] }],
       });
       if (selection.canceled || !selection.filePath) return null;
       const selected = path.resolve(selection.filePath);
-      const id = vhdl
-        ? selected + (path.extname(selected) ? '' : vhdlExtension)
-        : drawingFileName(selected, compressed === true);
+      const id = drawingFileName(selected, compressed === true);
       if (!within(project, id) || !validProjectName(path.basename(id)))
-        throw new Error(outsideProject);
-      if (vhdl && !isVhdlFile(id))
-        throw new Error('Choose a filename ending in .vhd or .vhdl.');
+        throw new Error('Save the linked schematic inside the open project.');
       await resolve(path.dirname(selected), true);
       let version;
       try {

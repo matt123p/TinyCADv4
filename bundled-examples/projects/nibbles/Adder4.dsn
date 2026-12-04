@@ -1,0 +1,459 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TinyCADSheets>
+  <TinyCAD>
+    <NAME>Sheet 1</NAME>
+    <DETAILS>
+      <Size width="1485" height="1050" />
+      <GUIDES horiz="7" vert="5" />
+      <TITLE />
+      <AUTHOR />
+      <REVISION>1.0</REVISION>
+      <DOCNUMBER />
+      <ORGANISATION />
+      <SHEETS>1 of 1</SHEETS>
+      <SHOWS>1</SHOWS>
+      <DATE />
+      <GRID spacing="100.00000" snap="1" />
+    </DETAILS>
+    <FONT id="1">
+      <HEIGHT>-10</HEIGHT>
+      <WIDTH>0</WIDTH>
+      <WEIGHT>400</WEIGHT>
+      <ITALIC>0</ITALIC>
+      <UNDERLINE>0</UNDERLINE>
+      <STRIKEOUT>0</STRIKEOUT>
+      <CHARSET>0</CHARSET>
+      <FACENAME>Arial</FACENAME>
+    </FONT>
+    <FONT id="3">
+      <HEIGHT>-13</HEIGHT>
+      <WIDTH>6</WIDTH>
+      <WEIGHT>400</WEIGHT>
+      <ITALIC>0</ITALIC>
+      <UNDERLINE>0</UNDERLINE>
+      <STRIKEOUT>0</STRIKEOUT>
+      <CHARSET>0</CHARSET>
+      <FACENAME>Arial</FACENAME>
+    </FONT>
+    <FONT id="4">
+      <HEIGHT>-13</HEIGHT>
+      <WIDTH>6</WIDTH>
+      <WEIGHT>400</WEIGHT>
+      <ITALIC>0</ITALIC>
+      <UNDERLINE>0</UNDERLINE>
+      <STRIKEOUT>0</STRIKEOUT>
+      <CHARSET>0</CHARSET>
+      <FACENAME>Arial</FACENAME>
+    </FONT>
+    <STYLE id="2">
+      <STYLE>0</STYLE>
+      <COLOR>000000</COLOR>
+      <THICKNESS>1</THICKNESS>
+    </STYLE>
+    <FILL id="0">
+      <INDEX>-1</INDEX>
+      <COLOR>000000</COLOR>
+    </FILL>
+    <SYMBOLDEF id="1">
+      <NAME type="1">INPUT</NAME>
+      <REF type="0">?</REF>
+      <DESCRIPTION>Input</DESCRIPTION>
+      <PPP>1</PPP>
+      <FIELD>
+        <NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+        <DEFAULT>5</DEFAULT>
+        <FT>000002</FT>
+        <VALUE />
+        <POS>0.00000,0.00000</POS>
+      </FIELD>
+      <FIELD>
+        <NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+        <DEFAULT>5</DEFAULT>
+        <FT>000002</FT>
+        <VALUE />
+        <POS>0.00000,0.00000</POS>
+      </FIELD>
+      <FIELD>
+        <NAME>Package</NAME>
+        <DEFAULT>package name for PCB layout</DEFAULT>
+        <FT>000001</FT>
+        <VALUE />
+        <POS>0.00000,0.00000</POS>
+      </FIELD>
+      <REF_POINT power="0" part="0" pos="26.00000,20.00000" />
+      <TinyCAD>
+        <PIN pos="26.00000,18.00000" which="0" elec="1" direction="2" part="0" number="1" show="1" length="30" number_pos="0" centre_name="0" />
+        <POLYGON pos="14.00000,16.00000" style="2" fill="0">
+          <POINT pos="6.00000,2.00000" arc="0" />
+          <POINT pos="4.00000,0.00000" arc="0" />
+          <POINT pos="0.00000,0.00000" arc="0" />
+          <POINT pos="0.00000,4.00000" arc="0" />
+          <POINT pos="4.00000,4.00000" arc="0" />
+          <POINT pos="6.00000,2.00000" arc="0" />
+        </POLYGON>
+      </TinyCAD>
+    </SYMBOLDEF>
+    <SYMBOLDEF id="2">
+      <NAME type="0">1-bit full adder</NAME>
+      <REF type="0">U?</REF>
+      <DESCRIPTION>Adds A, B and CARRY_IN. SUM is the low bit; CARRY_OUT is high when at least two inputs are high.</DESCRIPTION>
+      <PPP>1</PPP>
+      <REF_POINT power="0" part="0" pos="26,8" />
+      <TinyCAD>
+        <FONT id="1">
+          <HEIGHT>-10</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <FONT id="2">
+          <HEIGHT>-7</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <STYLE id="3">
+          <STYLE>0</STYLE>
+          <COLOR>000000</COLOR>
+          <THICKNESS>1</THICKNESS>
+        </STYLE>
+        <FILL id="0">
+          <INDEX>-1</INDEX>
+          <COLOR>000000</COLOR>
+        </FILL>
+        <FILL id="1">
+          <INDEX>0</INDEX>
+          <COLOR>80FFFF</COLOR>
+        </FILL>
+        <POLYGON pos="0,0" style="3" fill="1" polygon="1">
+          <POINT arc="0" pos="0,0" />
+          <POINT arc="0" pos="16,0" />
+          <POINT arc="0" pos="16,8" />
+          <POINT arc="0" pos="0,8" />
+          <POINT arc="0" pos="0,0" />
+        </POLYGON>
+        <PIN pos="-4,2" direction="3" length="20" number="1" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">A</PIN>
+        <TEXT pos="0.7,2.9" direction="3" font="2" color="000000">A</TEXT>
+        <PIN pos="-4,4" direction="3" length="20" number="2" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">B</PIN>
+        <TEXT pos="0.7,4.9" direction="3" font="2" color="000000">B</TEXT>
+        <PIN pos="-4,6" direction="3" length="20" number="3" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">CARRY_IN</PIN>
+        <TEXT pos="0.7,6.9" direction="3" font="2" color="000000">CARRY_IN</TEXT>
+        <PIN pos="20,3" direction="2" length="20" number="4" which="0" elec="1" part="0" show="0" number_pos="0" centre_name="0">SUM</PIN>
+        <TEXT pos="13.14,3.9" direction="3" font="2" color="000000">SUM</TEXT>
+        <PIN pos="20,5" direction="2" length="20" number="5" which="0" elec="1" part="0" show="0" number_pos="0" centre_name="0">CARRY_OUT</PIN>
+        <TEXT pos="8.82,5.9" direction="3" font="2" color="000000">CARRY_OUT</TEXT>
+        <PIN pos="8,-2" direction="1" length="10" number="6" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VCC</PIN>
+        <PIN pos="8,10" direction="0" length="10" number="7" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VSS</PIN>
+      </TinyCAD>
+    </SYMBOLDEF>
+    <SYMBOLDEF id="3">
+      <NAME type="1">OUTPUT</NAME>
+      <REF type="0">?</REF>
+      <DESCRIPTION>Output</DESCRIPTION>
+      <PPP>1</PPP>
+      <FIELD>
+        <NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+        <DEFAULT>5</DEFAULT>
+        <FT>000002</FT>
+        <VALUE />
+        <POS>0.00000,0.00000</POS>
+      </FIELD>
+      <FIELD>
+        <NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+        <DEFAULT>5</DEFAULT>
+        <FT>000002</FT>
+        <VALUE />
+        <POS>0.00000,0.00000</POS>
+      </FIELD>
+      <REF_POINT power="0" part="0" pos="40.00000,36.00000" />
+      <TinyCAD>
+        <PIN pos="28.00000,34.00000" which="0" elec="0" direction="3" part="0" number="1" show="1" length="30" number_pos="0" centre_name="0" />
+        <POLYGON pos="34.00000,32.00000" style="2" fill="0">
+          <POINT pos="0.00000,2.00000" arc="0" />
+          <POINT pos="2.00000,0.00000" arc="0" />
+          <POINT pos="6.00000,0.00000" arc="0" />
+          <POINT pos="6.00000,4.00000" arc="0" />
+          <POINT pos="2.00000,4.00000" arc="0" />
+          <POINT pos="0.00000,2.00000" arc="0" />
+        </POLYGON>
+      </TinyCAD>
+    </SYMBOLDEF>
+    <SYMBOLDEF id="5">
+      <NAME type="0">Logic buffer</NAME>
+      <REF type="1">Q?</REF>
+      <DESCRIPTION>Y follows A without inversion.</DESCRIPTION>
+      <PPP>1</PPP>
+      <REF_POINT power="0" part="0" pos="12,8" />
+      <TinyCAD>
+        <FONT id="1">
+          <HEIGHT>-10</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <FONT id="2">
+          <HEIGHT>-7</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <STYLE id="3">
+          <STYLE>0</STYLE>
+          <COLOR>000000</COLOR>
+          <THICKNESS>1</THICKNESS>
+        </STYLE>
+        <FILL id="0">
+          <INDEX>-1</INDEX>
+          <COLOR>000000</COLOR>
+        </FILL>
+        <FILL id="1">
+          <INDEX>0</INDEX>
+          <COLOR>80FFFF</COLOR>
+        </FILL>
+        <POLYGON pos="0,0" style="3" fill="1" polygon="1">
+          <POINT arc="0" pos="0,0" />
+          <POINT arc="0" pos="8,4" />
+          <POINT arc="0" pos="0,8" />
+          <POINT arc="0" pos="0,0" />
+        </POLYGON>
+        <PIN pos="-4,4" direction="3" length="20" number="1" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">A</PIN>
+        <TEXT pos="0.7,4.9" direction="3" font="2" color="000000">A</TEXT>
+        <PIN pos="12,4" direction="2" length="20" number="2" which="0" elec="1" part="0" show="0" number_pos="0" centre_name="0">Y</PIN>
+        <TEXT pos="6.58,4.9" direction="3" font="2" color="000000">Y</TEXT>
+        <PIN pos="4,-2" direction="1" length="10" number="3" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VCC</PIN>
+        <PIN pos="4,10" direction="0" length="10" number="4" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VSS</PIN>
+      </TinyCAD>
+    </SYMBOLDEF>
+    <SYMBOLDEF id="6">
+      <NAME type="0">XOR gate, 2-input</NAME>
+      <REF type="1">Q?</REF>
+      <DESCRIPTION>Y is high when A and B are different.</DESCRIPTION>
+      <PPP>1</PPP>
+      <REF_POINT power="0" part="0" pos="12,8" />
+      <TinyCAD>
+        <FONT id="1">
+          <HEIGHT>-10</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <FONT id="2">
+          <HEIGHT>-7</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <STYLE id="3">
+          <STYLE>0</STYLE>
+          <COLOR>000000</COLOR>
+          <THICKNESS>1</THICKNESS>
+        </STYLE>
+        <FILL id="0">
+          <INDEX>-1</INDEX>
+          <COLOR>000000</COLOR>
+        </FILL>
+        <FILL id="1">
+          <INDEX>0</INDEX>
+          <COLOR>80FFFF</COLOR>
+        </FILL>
+        <POLYGON pos="0,0" style="3" fill="1" polygon="1">
+          <POINT arc="0" pos="0,0" />
+          <POINT arc="0" pos="8,4" control="4,0" control2="6.4,1.2" />
+          <POINT arc="0" pos="0,8" control="6.4,6.8" control2="4,8" />
+          <POINT arc="0" pos="0,0" control="2.6666667,4" />
+        </POLYGON>
+        <POLYGON pos="0,0" style="3" fill="0" polygon="0">
+          <POINT arc="0" pos="-0.8,0" />
+          <POINT arc="0" pos="-0.8,8" control="1.8666667,4" />
+        </POLYGON>
+        <PIN pos="-4,2" direction="3" length="20" number="1" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">A</PIN>
+        <POLYGON pos="0,0" style="3" fill="0" polygon="0">
+          <POINT arc="0" pos="0,2" />
+          <POINT arc="0" pos="1,2" />
+        </POLYGON>
+        <TEXT pos="1.6,2.9" direction="3" font="2" color="000000">A</TEXT>
+        <PIN pos="-4,6" direction="3" length="20" number="2" which="0" elec="0" part="0" show="0" number_pos="0" centre_name="0">B</PIN>
+        <POLYGON pos="0,0" style="3" fill="0" polygon="0">
+          <POINT arc="0" pos="0,6" />
+          <POINT arc="0" pos="1,6" />
+        </POLYGON>
+        <TEXT pos="1.6,6.9" direction="3" font="2" color="000000">B</TEXT>
+        <PIN pos="12,4" direction="2" length="20" number="3" which="0" elec="1" part="0" show="0" number_pos="0" centre_name="0">Y</PIN>
+        <TEXT pos="6.58,4.9" direction="3" font="2" color="000000">Y</TEXT>
+        <PIN pos="4,-2" direction="1" length="10" number="4" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VCC</PIN>
+        <PIN pos="4,10" direction="0" length="10" number="5" which="4" elec="10" part="0" show="1" number_pos="0" centre_name="0">VSS</PIN>
+      </TinyCAD>
+    </SYMBOLDEF>
+    <OPTIONS>
+      <GRID>0</GRID>
+      <UNITS>0</UNITS>
+      <COLOR_WIRE>FF0000</COLOR_WIRE>
+      <COLOR_BUS>0000FF</COLOR_BUS>
+      <COLOR_JUNCTION>000000</COLOR_JUNCTION>
+      <COLOR_NOCONNECT>000000</COLOR_NOCONNECT>
+      <COLOR_LABEL>208000</COLOR_LABEL>
+      <COLOR_POWER>000000</COLOR_POWER>
+      <COLOR_PIN>4040C0</COLOR_PIN>
+      <COLOR_HIDDEN_PIN>208020</COLOR_HIDDEN_PIN>
+      <COLOR_BACKGROUND>FFFFFF</COLOR_BACKGROUND>
+      <COLOR_NOTETEXT_FILL>AFFFFF</COLOR_NOTETEXT_FILL>
+      <COLOR_NOTETEXT_LINE>FF0000</COLOR_NOTETEXT_LINE>
+      <COLOR_NOTETEXT_TEXT>FF0000</COLOR_NOTETEXT_TEXT>
+    </OPTIONS>
+    <SYMBOL id="1" pos="84,31" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="A(3:0)" show="0" pos="-23,-2" />
+      <FIELD type="1" description="Name" value="INPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="1" description="Package" value="package name for PCB layout" show="0" pos="1.00000,0.40000" />
+    </SYMBOL>
+    <SYMBOL id="1" pos="84,37.4" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="B(3:0)" show="0" pos="-23,-2" />
+      <FIELD type="1" description="Name" value="INPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="1" description="Package" value="package name for PCB layout" show="0" pos="1.00000,0.40000" />
+    </SYMBOL>
+    <SYMBOL id="2" pos="135,67" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="U1" show="1" pos="-25,-8.6" />
+      <FIELD type="0" description="Name" value="1-bit full adder" show="0" pos="1.00000,-18.00000" />
+      <FIELD description="VHDL Component" value="AdderBit" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <SYMBOL id="1" pos="84,43.8" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="Ci" show="0" pos="-23,-2" />
+      <FIELD type="1" description="Name" value="INPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="1" description="Package" value="package name for PCB layout" show="0" pos="1.00000,0.40000" />
+    </SYMBOL>
+    <SYMBOL id="3" pos="172,37.4" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="Co" show="0" pos="0,-2" />
+      <FIELD type="1" description="Name" value="OUTPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+    </SYMBOL>
+    <SYMBOL id="2" pos="135,88" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="U2" show="1" pos="-25,-8.6" />
+      <FIELD type="0" description="Name" value="1-bit full adder" show="0" pos="1.00000,-18.00000" />
+      <FIELD description="VHDL Component" value="AdderBit" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <SYMBOL id="2" pos="135,109" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="U3" show="1" pos="-25,-8.6" />
+      <FIELD type="0" description="Name" value="1-bit full adder" show="0" pos="1.00000,-18.00000" />
+      <FIELD description="VHDL Component" value="AdderBit" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <SYMBOL id="2" pos="135,130" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="U4" show="1" pos="-25,-8.6" />
+      <FIELD type="0" description="Name" value="1-bit full adder" show="0" pos="1.00000,-18.00000" />
+      <FIELD description="VHDL Component" value="AdderBit" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <SYMBOL id="3" pos="172,31" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="O(3:0)" show="0" pos="0,-2" />
+      <FIELD type="1" description="Name" value="OUTPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+    </SYMBOL>
+    <SYMBOL id="3" pos="172,43.8" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="0" description="Ref" value="V" show="0" pos="0,-2" />
+      <FIELD type="1" description="Name" value="OUTPUT" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_PROLOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+      <FIELD type="2" description="$$SPICE_EPILOG_PRIORITY" value="5" show="0" pos="0.00000,0.00000" />
+    </SYMBOL>
+    <SYMBOL id="5" pos="192,79" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="1" description="Ref" value="Q2" show="1" pos="-9.33203125,-9.5" />
+      <FIELD type="0" description="Name" value="Logic buffer" show="0" pos="1.00000,-6.00000" />
+      <FIELD description="VHDL Component" value="BUF" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <SYMBOL id="6" pos="192,104" part="0" rotate="0" can_scale="1" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="1" description="Ref" value="Q3" show="1" pos="-9.73203125,-9.5" />
+      <FIELD type="0" description="Name" value="XOR gate, 2-input" show="0" pos="1.00000,-8.00000" />
+      <FIELD description="VHDL Component" value="XOR2" type="0" show="0" pos="0,0" />
+    </SYMBOL>
+    <WIRE a="105,61" b="85,61" />
+    <LABEL pos="85,61" direction="3" font="3" color="208000" style="0">A(0)</LABEL>
+    <WIRE a="105,63" b="85,63" />
+    <LABEL pos="85,63" direction="3" font="3" color="208000" style="0">B(0)</LABEL>
+    <WIRE a="105,65" b="85,65" />
+    <LABEL pos="85,65" direction="3" font="3" color="208000" style="0">Ci</LABEL>
+    <WIRE a="129,62" b="147,62" />
+    <LABEL pos="133.5,62" direction="3" font="3" color="208000" style="0">O(0)</LABEL>
+    <WIRE a="129,64" b="147,64" />
+    <LABEL pos="133.5,64" direction="3" font="3" color="208000" style="0">Carry1</LABEL>
+    <WIRE a="105,82" b="85,82" />
+    <LABEL pos="85,82" direction="3" font="3" color="208000" style="0">A(1)</LABEL>
+    <WIRE a="105,84" b="85,84" />
+    <LABEL pos="85,84" direction="3" font="3" color="208000" style="0">B(1)</LABEL>
+    <WIRE a="105,86" b="85,86" />
+    <LABEL pos="85,86" direction="3" font="3" color="208000" style="0">Carry1</LABEL>
+    <WIRE a="129,83" b="147,83" />
+    <LABEL pos="133.5,83" direction="3" font="3" color="208000" style="0">O(1)</LABEL>
+    <WIRE a="129,85" b="147,85" />
+    <LABEL pos="133.5,85" direction="3" font="3" color="208000" style="0">Carry2</LABEL>
+    <WIRE a="105,103" b="85,103" />
+    <LABEL pos="85,103" direction="3" font="3" color="208000" style="0">A(2)</LABEL>
+    <WIRE a="105,105" b="85,105" />
+    <LABEL pos="85,105" direction="3" font="3" color="208000" style="0">B(2)</LABEL>
+    <WIRE a="105,107" b="85,107" />
+    <LABEL pos="85,107" direction="3" font="3" color="208000" style="0">Carry2</LABEL>
+    <WIRE a="129,104" b="147,104" />
+    <LABEL pos="133.5,104" direction="3" font="3" color="208000" style="0">O(2)</LABEL>
+    <WIRE a="129,106" b="147,106" />
+    <LABEL pos="133.5,106" direction="3" font="3" color="208000" style="0">Carry3</LABEL>
+    <WIRE a="105,124" b="85,124" />
+    <LABEL pos="85,124" direction="3" font="3" color="208000" style="0">A(3)</LABEL>
+    <WIRE a="105,126" b="85,126" />
+    <LABEL pos="85,126" direction="3" font="3" color="208000" style="0">B(3)</LABEL>
+    <WIRE a="105,128" b="85,128" />
+    <LABEL pos="85,128" direction="3" font="3" color="208000" style="0">Carry3</LABEL>
+    <WIRE a="129,125" b="147,125" />
+    <LABEL pos="133.5,125" direction="3" font="3" color="208000" style="0">O(3)</LABEL>
+    <WIRE a="129,127" b="147,127" />
+    <LABEL pos="133.5,127" direction="3" font="3" color="208000" style="0">Carry4</LABEL>
+    <WIRE a="84,29" b="96,29" />
+    <LABEL pos="87,29" direction="3" font="3" color="208000" style="0">A(3:0)</LABEL>
+    <WIRE a="84,35.4" b="96,35.4" />
+    <LABEL pos="87,35.4" direction="3" font="3" color="208000" style="0">B(3:0)</LABEL>
+    <WIRE a="84,41.8" b="96,41.8" />
+    <LABEL pos="87,41.8" direction="3" font="3" color="208000" style="0">Ci</LABEL>
+    <WIRE a="160,29" b="146,29" />
+    <LABEL pos="146,29" direction="3" font="3" color="208000" style="0">O(3:0)</LABEL>
+    <WIRE a="160,35.4" b="146,35.4" />
+    <LABEL pos="146,35.4" direction="3" font="3" color="208000" style="0">Co</LABEL>
+    <WIRE a="160,41.8" b="146,41.8" />
+    <LABEL pos="146,41.8" direction="3" font="3" color="208000" style="0">V</LABEL>
+    <WIRE a="176,75" b="160.4,75" />
+    <LABEL pos="160.4,75" direction="3" font="3" color="208000" style="0">Carry4</LABEL>
+    <WIRE a="192,75" b="204.8,75" />
+    <LABEL pos="195.2,75" direction="3" font="3" color="208000" style="0">Co</LABEL>
+    <WIRE a="176,98" b="160.4,98" />
+    <LABEL pos="160.4,98" direction="3" font="3" color="208000" style="0">Carry3</LABEL>
+    <WIRE a="176,102" b="160.4,102" />
+    <LABEL pos="160.4,102" direction="3" font="3" color="208000" style="0">Carry4</LABEL>
+    <WIRE a="192,100" b="204.8,100" />
+    <LABEL pos="195.2,100" direction="3" font="3" color="208000" style="0">V</LABEL>
+  </TinyCAD>
+</TinyCADSheets>

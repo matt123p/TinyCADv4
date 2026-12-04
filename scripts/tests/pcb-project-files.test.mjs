@@ -2,7 +2,43 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { loadComponent } from './load-component.mjs';
+import * as projectFiles from '../../shared/projectFiles.js';
 import { recentProjectFolders, registerProjectFiles } from '../../electron/projectFiles.js';
+
+test('VHDL export writes to the configured Electron project folder', async (t) => {
+  const tmp = path.resolve('.tmp');
+  await mkdir(tmp, { recursive: true });
+  const project = await mkdtemp(path.join(tmp, 'vhdl-output-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  let handle;
+  const mainFrame = {};
+  const webContents = { mainFrame };
+  registerProjectFiles({
+    ipcMain: { handle: (_, callback) => { handle = callback; } },
+    getWindow: () => ({ webContents }),
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [project] }) },
+    store: { get: (_, fallback) => fallback, set() {} },
+    documents: project,
+  });
+  const request = (payload) => handle({ sender: webContents, senderFrame: mainFrame }, payload);
+  await request({ operation: 'choose-project-folder' });
+  const window = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  t.after(() => { globalThis.window = window; });
+  const { saveProjectVhdl } = loadComponent('src/io/projectVhdl.ts', {
+    '../i18n': { t: key => key },
+    './projects': { projectRequest: request },
+    '../../shared/projectFiles': projectFiles,
+    './projectStorage': { projectFilesChanged: 'project-files-changed' },
+  });
+  const saved = () => saveProjectVhdl(project, 'Circuit.dsn', () => 'entity Circuit is end;', () => true);
+  assert.equal(await saved(), true);
+  assert.equal(await readFile(path.join(project, 'output', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
+  await writeFile(path.join(project, 'Project.tcproject'), '{"vhdlOutputFolder":"With Spaces"}');
+  assert.equal(await saved(), true);
+  assert.equal(await readFile(path.join(project, 'With Spaces', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
+});
 
 test('hierarchical schematics and chat stay within the active project', async (t) => {
   const parent = path.resolve('.tmp');
@@ -196,7 +232,6 @@ test('remembers export destinations per drawing and format in the project settin
   const second = { ...first, drawingId: secondId, draftId: 'draft-two' };
   const bom = path.join(folder, 'Components.csv');
   const netlist = path.join(area, 'Board.net');
-  const vhdl = path.join(other, 'Circuit.vhdl');
   function save(request, source, format, text, saveAs = true) {
     return request({ operation: 'save-design-export', ...source, format, text, saveAs });
   }
@@ -216,29 +251,6 @@ test('remembers export destinations per drawing and format in the project settin
     'Circuit.dsn': { bom: 'Components.csv', 'PADS-PCB': netlist },
   });
 
-  const vhdlSave = {
-    operation: 'choose-vhdl-save',
-    project: folder,
-    owner: secondId,
-    name: 'Circuit.vhdl',
-  };
-  await assert.rejects(request({ ...vhdlSave, project: undefined }), /open project/);
-  selection = path.join(area, 'Outside.vhdl');
-  await assert.rejects(request(vhdlSave), /inside the open project/);
-  selection = path.join(other, 'Circuit.txt');
-  await assert.rejects(request(vhdlSave), /ending in .vhd or .vhdl/);
-  selection = undefined;
-  assert.equal(await request(vhdlSave), null);
-  selection = vhdl;
-  const target = await request(vhdlSave);
-  assert.deepEqual(target, { id: vhdl, folder: other, name: 'Circuit.vhdl', version: undefined });
-  assert.equal(dialogues.at(-1).defaultPath, vhdl);
-  await request({ operation: 'write', folder: target.folder, name: target.name, data: new TextEncoder().encode('entity Circuit is end;') });
-  selection = vhdl;
-  assert.ok((await request(vhdlSave)).version);
-  const shortVhdl = path.join(other, 'Component.VHD');
-  selection = shortVhdl;
-  assert.equal((await request(vhdlSave)).id, shortVhdl);
   await assert.rejects(save(request, second, 'VHDL', 'hdl'), /Invalid export format/);
 
   request = await register();

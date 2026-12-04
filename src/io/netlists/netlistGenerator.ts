@@ -122,8 +122,13 @@ export class NetlistGenerator implements NetlistData {
     delete this.nodes;
   }
 
+  private nodeKey([x, y]: Coordinate) {
+    // Symbol transforms and XML coordinates can differ by floating-point roundoff.
+    return Math.round(x * 1e8) + ',' + Math.round(y * 1e8);
+  }
+
   Find(a: Coordinate) {
-    return this.nodes[a[0] + ',' + a[1]];
+    return this.nodes[this.nodeKey(a)];
   }
 
   addSymbol(symbol: dsnSymbol) {
@@ -207,7 +212,7 @@ export class NetlistGenerator implements NetlistData {
   // Add a new point to the list of nodes
   //
   updateNode(a: Coordinate, netlist: string) {
-    this.nodes[a[0] + ',' + a[1]] = netlist;
+    this.nodes[this.nodeKey(a)] = netlist;
   }
 
   //

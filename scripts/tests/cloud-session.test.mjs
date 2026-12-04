@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadComponent } from './load-component.mjs';
+import * as projectFiles from '../../shared/projectFiles.js';
 
 const originalTarget = process.env.TARGET_SYSTEM;
 const originalWindow = globalThis.window;
@@ -138,21 +139,53 @@ try {
     assert.deepEqual(connections, []);
   });
   for (const provider of ['google', 'dropbox', 'onedrive']) {
-    await test(`VHDL export writes to the active ${provider} project subfolder`, async () => {
+    await test(`VHDL export uses the configured ${provider} project output folder`, async () => {
       process.env.TARGET_SYSTEM = 'web';
-      globalThis.window = { dispatchEvent() {} };
       const storage = loadComponent('src/io/cloud/storageProvider.ts', {});
       const project = provider === 'google' ? '/Circuit' : storage.storagePath(provider, '/Circuit');
-      const folder = project + '/Logic';
-      const owner = folder + '/Main.dsn';
-      const name = 'Circuit.VHD';
+      const folderName = provider === 'google' ? 'output' : 'Generated';
+      const folder = '/Circuit/' + folderName;
+      const marker = '/Circuit/Circuit.tcproject';
+      const filename = 'Main.vhdl';
+      const id = folder + '/' + filename;
       const version = 'original-revision';
-      const contents = 'entity Circuit is end Circuit;';
-      const storageRequests = [];
+      const contents = 'entity Main is end Main;';
+      const writes = [];
+      let generated = 0;
+      let folderExists = false;
+      let written = false;
+      let allowReplace = false;
+      let configured = provider === 'google' ? {} : { vhdlOutputFolder: folderName };
+      globalThis.window = { dispatchEvent() {}, confirm: () => allowReplace };
       const workspace = {
         async request(input) {
-          storageRequests.push(input);
-          return { id: input.id, name: input.name, version: 'new-revision' };
+          switch (input.operation) {
+            case 'list':
+              if (input.folder === '/Circuit') return [
+                { id: marker, name: 'Circuit.tcproject', folder: false },
+                ...(folderExists ? [{ id: folder, name: folderName, folder: true }] : []),
+              ];
+              assert.equal(input.folder, folder);
+              return written ? [{ id, name: filename, folder: false }] : [];
+            case 'read':
+              assert.equal(input.id, marker);
+              return { data: projectFiles.encodeProjectSettings(configured) };
+            case 'mkdir':
+              assert.equal(input.folder, '/Circuit');
+              assert.equal(input.name, folderName);
+              assert.equal(folderExists, false);
+              folderExists = true;
+              return { id: folder, name: folderName };
+            case 'fingerprint':
+              assert.equal(input.id, id);
+              return version;
+            case 'write':
+              writes.push(input);
+              written = true;
+              return { id, name: filename, version };
+            default:
+              assert.fail(`Unexpected operation ${input.operation}`);
+          }
         },
       };
       const projects = loadComponent('src/io/projects.ts', {
@@ -170,42 +203,46 @@ try {
             return { workspace };
           },
         },
-        './workspace/browserWorkspace': {
-          async browserProjectSelection(input, selectedProvider) {
-            assert.equal(selectedProvider, provider);
-            assert.deepEqual(input, {
-              operation: 'choose-vhdl-save', project, owner, name: 'Main.vhdl',
-            });
-            return { id: folder + '/' + name, folder, name, version };
-          },
-        },
+      });
+      const vhdl = loadComponent('src/io/projectVhdl.ts', {
+        './projects': projects,
+        '../i18n': { t: key => key },
+        '../../shared/projectFiles': projectFiles,
+        './projectStorage': { projectFilesChanged: 'project-files-changed' },
       });
       const { saveNetlist } = loadComponent('src/io/files.tsx', {
-        './projects': {
-          ...projects,
-          readCurrentHierarchy: async () => ({}),
-        },
+        './projects': { ...projects, readCurrentHierarchy: async () => ({}) },
+        './projectVhdl': vhdl,
         './designExports': {
-          designExportSource: () => ({ project, drawingId: owner, name: 'Main.dsn' }),
+          designExportSource: () => ({ project, drawingId: project + '/Logic/Main.dsn', name: 'Main.dsn' }),
         },
-        '../../shared/designExports': { vhdlExtension: '.vhdl' },
         '../web-worker/worker': { wkrGenerateNetlist: async () => ({}) },
-        './netlists/netlistFiles': { netlistContents: () => contents },
+        './netlists/netlistFiles': { netlistContents: () => { generated++; return contents; } },
       });
       const state = {
         schematicTabs: { projectRoot: project },
         docStore: { present: { drawing: {} } },
       };
-      assert.equal(await saveNetlist('VHDL', true)(() => {}, () => state), true);
-      assert.deepEqual(storageRequests, [{
+      const save = () => saveNetlist('VHDL', false)(() => {}, () => state);
+      assert.equal(await save(), true);
+      assert.equal(await save(), false);
+      assert.equal(generated, 1);
+      allowReplace = true;
+      assert.equal(await save(), true);
+      const expected = {
         operation: 'write',
-        id: '/Circuit/Logic/' + name,
-        folder: '/Circuit/Logic',
-        name,
-        version,
+        folder,
+        name: filename,
         data: new TextEncoder().encode(contents),
         mediaType: 'text/plain',
-      }]);
+      };
+      assert.deepEqual(writes, [
+        { ...expected, id: undefined, version: undefined },
+        { ...expected, id, version },
+      ]);
+      configured = { vhdlOutputFolder: '../Outside' };
+      await assert.rejects(vhdl.saveProjectVhdl(project, 'Main.dsn', () => contents, () => true), /vhdlOutputFolder/);
+      assert.equal(writes.length, 2);
     });
   }
   await test('overlapping operations keep activity visible until both settle, including errors', async () => {

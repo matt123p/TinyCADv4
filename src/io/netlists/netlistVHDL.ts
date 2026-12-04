@@ -1,6 +1,25 @@
 import { NetlistData } from './netlistGenerator';
 import { updateSymbol } from '../../manipulators/updateSymbol';
 
+const reservedWords = new Set(
+  ('abs access after alias all and architecture array assert assume assume_guarantee attribute '
+  + 'begin block body buffer bus case component configuration constant context cover default disconnect '
+  + 'downto else elsif end entity exit fairness file for force function generate generic group guarded '
+  + 'if impure in inertial inout is label library linkage literal loop map mod nand new next nor not '
+  + 'null of on open or others out package parameter port postponed procedure process property '
+  + 'protected pure range record register reject release rem report restrict restrict_guarantee '
+  + 'return rol ror select sequence severity shared signal sla sll sra srl strong subtype then to '
+  + 'transport type unaffected units until use variable view vmode vprop vunit wait when while with '
+  + 'xnor xor').split(' '),
+);
+
+function identifier(name: string): string {
+  if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/i.test(name) && !reservedWords.has(name.toLowerCase()))
+    return name;
+  // Bundled pin names such as SELECT can be VHDL keywords.
+  return '\\' + name.replaceAll('\\', '\\\\') + '\\';
+}
+
 // Bus properties parser - matches C++ Bus_Properties class
 interface BusProperties {
   name: string;
@@ -38,9 +57,9 @@ function formatSignalDec(bus: BusProperties): string {
   const inOrOut = bus.type === 'input' ? 'in ' : bus.type === 'output' ? 'out ' : '';
   
   if (bus.is_bus) {
-    return `${bus.name}: ${inOrOut}std_logic_vector(${bus.start} downto ${bus.end})`;
+    return `${identifier(bus.name)}: ${inOrOut}std_logic_vector(${bus.start} downto ${bus.end})`;
   } else {
-    return `${bus.name}: ${inOrOut}std_logic`;
+    return `${identifier(bus.name)}: ${inOrOut}std_logic`;
   }
 }
 
@@ -49,12 +68,12 @@ function formatSignalRef(ref: string): string {
   const bus = parseBusProperties(ref);
   if (bus.is_bus) {
     if (bus.start === bus.end) {
-      return `${bus.name}(${bus.start})`;
+      return `${identifier(bus.name)}(${bus.start})`;
     } else {
-      return `${bus.name}(${bus.start} downto ${bus.end})`;
+      return `${identifier(bus.name)}(${bus.start} downto ${bus.end})`;
     }
   } else {
-    return bus.name;
+    return identifier(bus.name);
   }
 }
 
@@ -82,15 +101,20 @@ class Signals {
   }
 }
 
+function componentName(symbol: NetlistData['symbols'][number][1]): string {
+  return symbol.text.find(({ description }) => description === 'VHDL Component')?.value.trim()
+    || symbol._symbol?.name?.value || '';
+}
+
 // Create netlist and output as VHDL
 export function writeVHDL(netlist: NetlistData, filename: string) {
   let txt = '';
-  const short_filename = filename.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_]/g, '_');
+  const entity = identifier(filename.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_]/g, '_'));
 
   txt += '-- File Created by TinyCad VHDL\n';
   txt += 'library ieee;\n';
   txt += 'use ieee.std_logic_1164.all;\n\n';
-  txt += `entity ${short_filename} is\n`;
+  txt += `entity ${entity} is\n`;
 
   // Data structures matching C++ implementation
   const referencedComponents = new Set<string>();
@@ -140,15 +164,15 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
     txt += portStr;
     txt += ');\n';
   }
-  txt += `end ${short_filename};\n`;
+  txt += `end ${entity};\n`;
 
   // Writes the Architecture
-  txt += `\narchitecture structural of ${short_filename} is\n`;
+  txt += `\narchitecture structural of ${entity} is\n`;
 
   // Go through all the components in the design
   for (let i = 0; i < netlist.symbols.length; ++i) {
     const symbol = netlist.symbols[i][1];
-    const name = symbol._symbol?.name?.value || '';
+    const name = componentName(symbol);
     const ref = symbol.text.find(t => t.description === 'Ref')?.value || '';
 
     mapReferenceName[ref] = name;
@@ -157,7 +181,7 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
     if (name && !referencedComponents.has(name) && name !== 'INPUT' && name !== 'OUTPUT') {
       referencedComponents.add(name);
 
-      txt += `\tcomponent ${name}\n \t\tport(\t`;
+      txt += `\tcomponent ${identifier(name)}\n \t\tport(\t`;
 
       const updater = new updateSymbol(symbol);
       const activePoints = updater.active_points();
@@ -212,6 +236,8 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
   // Writes the Signals - iterate through nets
   for (const netId in netlist.nets) {
     const nodes = netlist.nets[netId];
+    // Hidden power pins form SPICE nets without physical connection points.
+    if (nodes.every(({ a }) => !a)) continue;
     
     let theLabel = '';
     let labeled = false;
@@ -239,7 +265,7 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
           s[1].text.find(t => t.description === 'Ref')?.value === node.reference
         );
         if (sym) {
-          const symName = sym[1]._symbol?.name?.value || '';
+          const symName = componentName(sym[1]);
           if (symName === 'INPUT' || symName === 'OUTPUT') {
             theLabel = node.reference;
             labeled = true;
@@ -304,7 +330,7 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
           s[1].text.find(t => t.description === 'Ref')?.value === node.reference
         );
         if (sym) {
-          const symName = sym[1]._symbol?.name?.value || '';
+          const symName = componentName(sym[1]);
           if (symName !== 'INPUT' && symName !== 'OUTPUT' && node.pin) {
             if (!portmaps[node.reference]) portmaps[node.reference] = {};
             const pos = mapPinNumberToPos[symName]?.[node.pin];
@@ -321,7 +347,7 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
   const sortedRefs = Object.keys(portmaps).sort();
   for (const ref of sortedRefs) {
     const componentName = mapReferenceName[ref];
-    txt += `\t${ref}: ${componentName} port map (`;
+    txt += `\t${identifier(ref)}: ${identifier(componentName)} port map (`;
 
     const singlePortmap = portmaps[ref];
     const sortedPositions = Object.keys(singlePortmap).map(Number).sort((a, b) => a - b);

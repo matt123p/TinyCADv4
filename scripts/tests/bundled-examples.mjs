@@ -510,6 +510,28 @@ try {
   assert.equal(child.relative, 'Mono amplifier.dsn');
   assert.ok(settings.get('recentProjectFolders').includes(first.id));
 
+  const nibbles = bundled.groups.find(group => group.id === 'digital-logic').examples
+    .find(example => example.id === 'nibbles');
+  const processor = await project('install-project-example', {
+    groupId: 'digital-logic', exampleId: nibbles.id,
+  });
+  assert.equal(processor.initialDrawing.name, 'DataPath.dsn');
+  assert.deepEqual(
+    (await readdir(processor.id)).sort(),
+    [nibbles.path, ...nibbles.project.files].map(file => path.basename(file)).sort(),
+  );
+  assert.match(await readFile(path.join(processor.id, 'Simulate_CPU.vhd'), 'utf8'), /entity Simulate_CPU is/i);
+  const sourceNames = new Set([nibbles.path, ...nibbles.project.files].map(file => path.basename(file)));
+  for (const filename of sourceNames) {
+    if (filename.endsWith('.dsn')) {
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhd')));
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhdl')));
+    }
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(processor.id, 'Nibbles.tcproject'), 'utf8')), {
+    vhdlOutputFolder: 'output',
+  });
+
   const tutorialGroups = bundled.groups.filter(group =>
     ['spice-tutorial', 'xspice-tutorial'].includes(group.id));
   // The introductory guide reuses the divider drawing as a separate entry.

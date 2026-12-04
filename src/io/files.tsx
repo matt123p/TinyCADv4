@@ -60,7 +60,7 @@ import { wkrGenerateNetlist } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
 import { bindDrawingExports, designExportSource, driveExportLocation, isLocalDesignExport, rememberDriveExport, saveDesignExport } from './designExports';
 import type { DesktopDesignExport, DesignExportFormat } from './designExports';
-import { designExportFormats, designExportName, vhdlExtension } from '../../shared/designExports';
+import { designExportFormats, designExportName } from '../../shared/designExports';
 import { findImporter, ImportedSymbol, type SymbolImportFile } from './kicad/importer';
 import { actionEditLibrarySymbol, actionSelectLibrarySymbol } from '../state/dispatcher/AppDispatcher';
 import { get_global_id } from '../util/global_id';
@@ -636,28 +636,11 @@ export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'> | 'VHDL',
       if (format !== 'VHDL')
         return await exportDrawingData(dispatch, { ...source, format }, chooseLocation, generate);
 
-      const destination = await projectRequest({
-        operation: 'choose-vhdl-save',
-        project: source.project,
-        owner: source.drawingId,
-        name: source.name.replace(/\.[^/.]+$/, '') + vhdlExtension,
-      });
-      if (!destination || getState().schematicTabs?.projectRoot !== source.project)
-        return false;
-      const contents = await generate();
-      if (getState().schematicTabs?.projectRoot !== source.project)
-        return false;
-      await projectRequest({
-        operation: 'write',
-        id: destination.version === undefined ? undefined : destination.id,
-        folder: destination.folder,
-        name: destination.name,
-        version: destination.version,
-        data: new TextEncoder().encode(contents),
-        mediaType: 'text/plain',
-      });
-      window.dispatchEvent(new Event(projectFilesChanged));
-      return true;
+      const { saveProjectVhdl } = await import('./projectVhdl');
+      return await saveProjectVhdl(
+        source.project, source.name, generate,
+        () => getState().schematicTabs?.projectRoot === source.project,
+      );
     } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;
@@ -1365,7 +1348,7 @@ export function handleMenuCommand(command: string) {
         dispatch(saveNetlist('SPICE', true) as any);
         break;
       case 'tools-vhdl':
-        dispatch(saveNetlist('VHDL', true) as any);
+        dispatch(saveNetlist('VHDL', false) as any);
         break;
       case 'import-kicad-symbols':
         dispatch(importSymbolsFromFile() as any);
