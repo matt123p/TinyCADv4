@@ -647,7 +647,7 @@ if (
   const repository = fileURLToPath(new URL('../', import.meta.url));
   const workspace =
     process.env.TINYCAD_WORKSPACE ??
-    (development ? path.join(repository, '.workspace') : '/workspace');
+    (development ? path.join(repository, '.workspace') : './workspace');
   const assets = development
     ? undefined
     : process.env.TINYCAD_ASSETS ?? 'build/workspace-web';

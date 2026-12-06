@@ -50,5 +50,5 @@ server.bundle.js
 /test-results/
 /drawing-server.bundle.js
 /src/chat/native.bundle.js
-
 /bundled-examples/projects/nibbles/output/
+workspace/
