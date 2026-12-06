@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Chat history",
+      "backToChatHistory": "Back to chat history",
+      "noChatHistoryYet": "No chat history yet.",
       "platformAction3": "Open in File Manager",
       "platformAction2": "Open in File Explorer",
       "platformAction1": "Open in Finder",

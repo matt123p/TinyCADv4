@@ -92,6 +92,23 @@
   line-height: 1.5;
   color: #536c7b;
 }
+.chat-history > button {
+  margin-bottom: 12px;
+}
+.chat-history > ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-history > ul > li > button {
+  width: 100%;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chat-message {
   margin-bottom: 12px;
   padding: 10px;

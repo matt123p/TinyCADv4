@@ -34,6 +34,11 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from 'react-redux';
 import { ChatSession } from '../../chat/session';
+import {
+  loadChatHistory,
+  previousPrompts,
+  saveChatHistory,
+} from '../../chat/history';
 import { byokAuth, createTransport } from '../../chat/providers';
 import {
   ChatMessage,
@@ -172,6 +177,13 @@ export const ChatPanel: React.FC<{
   const [configure, setConfigure] = useState(false);
   const [restoring, setRestoring] = useState(isElectron);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const historyKey = `tinycad.chat.history.v1:${project?.root.id ?? ''}`;
+  const [history, setHistory] = useState(() => loadChatHistory(historyKey) ?? []);
+  const [showHistory, setShowHistory] = useState(false);
+  const [viewedChatId, setViewedChatId] = useState<string>();
+  const viewedChat = history.find((chat) => chat.id === viewedChatId);
+  const chatId = useRef<string>();
+  const recall = useRef<{ prompts: string[]; index: number; draft: string }>();
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [input, setInput] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -189,6 +201,15 @@ export const ChatPanel: React.FC<{
   const urls = useRef<string[]>([]);
   const transcript = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const syncHistory = (event: StorageEvent) => {
+      if (event.key !== historyKey) return;
+      const stored = loadChatHistory(historyKey);
+      if (stored) setHistory(stored);
+    };
+    window.addEventListener('storage', syncHistory);
+    return () => window.removeEventListener('storage', syncHistory);
+  }, [historyKey]);
   useEffect(
     () => () => {
       controller.current?.abort();
@@ -199,7 +220,7 @@ export const ChatPanel: React.FC<{
   useEffect(() => {
     if (open)
       transcript.current?.scrollTo({ top: transcript.current.scrollHeight });
-  }, [messages.length, busy, open]);
+  }, [messages.length, busy, open, showHistory]);
   useEffect(() => {
     if (!geminiGoogle) return;
     return watchGeminiGoogleAccount(geminiGoogle, () => {
@@ -215,6 +236,8 @@ export const ChatPanel: React.FC<{
   }, [geminiGoogle]);
   const reset = () => {
     session.current = undefined;
+    chatId.current = undefined;
+    recall.current = undefined;
     setMessages([]);
     setDownloads([]);
     setError('');
@@ -370,6 +393,40 @@ export const ChatPanel: React.FC<{
     if (model !== settings.model) session.current?.changeModel();
     setSettings((previous) => ({ ...previous, model, thinkingLevel }));
   };
+  const handlePromptKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
+      return;
+    }
+    const up = event.key === 'ArrowUp';
+    if (
+      (!up && event.key !== 'ArrowDown') ||
+      event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
+    ) return;
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    if (selectionStart !== selectionEnd) return;
+    if (!recall.current) {
+      // Let the arrows move the caret normally until it reaches the first line.
+      if (!up || input.slice(0, selectionStart).includes('\n')) return;
+      const prompts = previousPrompts(history);
+      if (!prompts.length) return;
+      recall.current = { prompts, index: -1, draft: input };
+    }
+    const current = recall.current;
+    event.preventDefault();
+    current.index = Math.min(
+      current.prompts.length - 1,
+      current.index + (up ? 1 : -1),
+    );
+    if (current.index < 0) {
+      setInput(current.draft);
+      recall.current = undefined;
+    } else {
+      setInput(current.prompts[current.index]);
+    }
+  };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (
@@ -510,14 +567,29 @@ export const ChatPanel: React.FC<{
         'Convert the attached reference into editable TinyCAD circuitry or a symbol, according to its content.';
       setInput('');
       setFiles([]);
-      await session.current.send(
-        prompt,
-        attachments,
-        transport,
-        abort.signal,
-        setMessages,
-        context,
-      );
+      recall.current = undefined;
+      const activeSession = session.current;
+      const id = (chatId.current ??= crypto.getRandomValues(new Uint32Array(4)).join('-'));
+      let savedPrompt = false;
+      try {
+        await activeSession.send(
+          prompt,
+          attachments,
+          transport,
+          abort.signal,
+          (next) => {
+            setMessages(next);
+            if (!savedPrompt) {
+              savedPrompt = true;
+              setHistory(saveChatHistory(historyKey, history, id, next));
+            }
+          },
+          context,
+        );
+      } finally {
+        if (savedPrompt)
+          setHistory(saveChatHistory(historyKey, history, id, activeSession.messages));
+      }
     } catch (e) {
       setError(
         abort.signal.aborted
@@ -543,6 +615,31 @@ export const ChatPanel: React.FC<{
         <header>
           <strong>{uiText("TinyCAD assistant")}</strong>
           <div>
+            <button
+              type="button"
+              className="chat-icon-button"
+              aria-label={uiText("Chat history")}
+              title={uiText("Chat history")}
+              aria-pressed={showHistory}
+              onClick={() => {
+                setShowHistory(!showHistory);
+                setViewedChatId(undefined);
+              }}
+            >
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6m3-5v5l3 2" />
+              </svg>
+            </button>
             <button
               type="button"
               className="chat-icon-button"
@@ -574,6 +671,8 @@ export const ChatPanel: React.FC<{
               disabled={busy}
               onClick={() => {
                 reset();
+                setShowHistory(false);
+                setViewedChatId(undefined);
                 setInput('');
                 setFiles([]);
                 setPdfPages('');
@@ -620,48 +719,77 @@ export const ChatPanel: React.FC<{
               onClose={() => setConfigure(false)}
             />
           ))}
-        <div
-          ref={transcript}
-          className={`chat-transcript${
-            !authenticated && !messages.length
-              ? " chat-transcript-signed-out"
-              : ''
-          }`}
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-        >
-          {!authenticated && !messages.length && (
-            <button
-              type="button"
-              className="chat-sign-in"
-              disabled={restoring}
-              onClick={() => setConfigure(true)}
-            >{chatGPTSignInAvailable
-                ? uiText("Click here to Sign in to use AI")
-                : uiText("Click here to connect AI")}</button>
-          )}
-          {authenticated && !messages.length && (
-            <p>{uiText("Describe a circuit, ask about your drawing, or attach a datasheet or circuit image. The assistant can read and edit the open circuit. Use Undo to revert an edit.")}</p>
-          )}
-          <ChatTranscript messages={messages} />
-          {downloads.length > 0 && (
-            <section aria-label={uiText("Chat files")} className="chat-files">
-              {downloads.map((file, i) => (
-                <div key={i}>
-                  <a href={file.url} download={file.name}>
-                    {file.name}
-                  </a>
-                </div>
-              ))}
-            </section>
-          )}
-        </div>
+        {showHistory ? (
+          <section
+            key={viewedChat?.id ?? 'history'}
+            className="chat-transcript chat-history"
+            aria-label={uiText("Chat history")}
+          >
+            {viewedChat ? (
+              <>
+                <button type="button" onClick={() => setViewedChatId(undefined)}>
+                  {uiText("Back to chat history")}
+                </button>
+                <ChatTranscript messages={viewedChat.messages} />
+              </>
+            ) : history.length ? (
+              <ul>
+                {history.map((chat) => (
+                  <li key={chat.id}>
+                    <button type="button" onClick={() => setViewedChatId(chat.id)}>
+                      {chat.messages[0].text.replace(/\s+/g, ' ')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>{uiText("No chat history yet.")}</p>
+            )}
+          </section>
+        ) : (
+          <div
+            ref={transcript}
+            className={`chat-transcript${
+              !authenticated && !messages.length
+                ? " chat-transcript-signed-out"
+                : ''
+            }`}
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+          >
+            {!authenticated && !messages.length && (
+              <button
+                type="button"
+                className="chat-sign-in"
+                disabled={restoring}
+                onClick={() => setConfigure(true)}
+              >{chatGPTSignInAvailable
+                  ? uiText("Click here to Sign in to use AI")
+                  : uiText("Click here to connect AI")}</button>
+            )}
+            {authenticated && !messages.length && (
+              <p>{uiText("Describe a circuit, ask about your drawing, or attach a datasheet or circuit image. The assistant can read and edit the open circuit. Use Undo to revert an edit.")}</p>
+            )}
+            <ChatTranscript messages={messages} />
+            {downloads.length > 0 && (
+              <section aria-label={uiText("Chat files")} className="chat-files">
+                {downloads.map((file, i) => (
+                  <div key={i}>
+                    <a href={file.url} download={file.name}>
+                      {file.name}
+                    </a>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        )}
         {error && (
           <div className="chat-error" role="alert">{uiText(error)}</div>
         )}
         {welcome && <ChatGPTPlanWelcome onClose={() => setWelcome(false)} />}
-        <form onSubmit={submit} className="chat-compose">
+        <form onSubmit={submit} className="chat-compose" hidden={showHistory}>
           {chatGPT?.sharing && (
             <div className="chat-plan-indicator">
               <span>
@@ -700,13 +828,12 @@ export const ChatPanel: React.FC<{
             }
             rows={3}
             placeholder={uiText("Add a 555 timer circuit, or explain this net…")}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
+            aria-keyshortcuts="ArrowUp ArrowDown"
+            onChange={(e) => {
+              recall.current = undefined;
+              setInput(e.target.value);
             }}
+            onKeyDown={handlePromptKey}
           />
           <div className="chat-attachment-status" role="status">{preparingAttachments ? uiText("Preparing attachments…") : ''}</div>
           {project?.active && (

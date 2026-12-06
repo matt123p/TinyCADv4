@@ -48,8 +48,12 @@ and the composer's combined model popup. Default preferences save on Finish/Save
 without storing credentials. Popups support Escape and contain keyboard focus.
 
 The header's **pencil in a box** starts a new chat and clears the draft/attachments.
-Both header controls use icons with accessible names and tooltips. The input has
-an accessible Message label without a visible heading above it.
+The **Chat history** button opens the last 20 text conversations for the current
+project, or for the standalone editor. History is stored in the local app or
+browser profile and survives reloads. The input has an accessible Message label.
+With the cursor on the first line, press **Up Arrow** to recall recently sent
+prompts. **Down Arrow** moves forward through them and restores the original
+draft. You can edit a recalled prompt before sending it.
 
 The small model icon opens one popup containing both **Model** and **Thinking**.
 Its tooltip shows the current selection. Latest models are grouped by the highest
@@ -67,7 +71,7 @@ provider/account. The output-token limit is an internal default and has no user
 control. All non-secret provider, endpoint, model, thinking and connection-method
 settings are persisted. Desktop restores the last completed connection on launch
 when its credentials are available. Clearing a key removes its saved credential
-while retaining preferences. Chat history remains in memory. Desktop API keys
+while retaining preferences. Desktop API keys
 and ChatGPT OAuth credentials use the protected storage described below.
 
 ## Local Ollama

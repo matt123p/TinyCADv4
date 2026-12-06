@@ -745,6 +745,73 @@ test('chat renders Markdown safely and sends the selected model and thinking eff
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 });
 
+test('chat history survives reload and arrow keys recall editable prompts', async ({ page }) => {
+  let requests = 0;
+  await page.route('https://api.openai.com/v1/models', (route) =>
+    route.fulfill({ json: { data: [{ id: 'gpt-6.1-sol' }] } }),
+  );
+  await page.route('https://api.openai.com/v1/chat/completions', (route) => {
+    const request = route.request().postDataJSON();
+    const content = request.messages.filter(({ role }) => role === 'user').at(-1).content;
+    const prompt = (typeof content === 'string' ? content : content[0].text).split('\n')[0];
+    requests++;
+    return route.fulfill({
+      json: { choices: [{ finish_reason: 'stop', message: {
+        role: 'assistant', content: `Reply to ${prompt}`,
+      } }] },
+    });
+  });
+  const openChat = page.getByRole('button', { name: 'Chat', exact: true });
+  await openChat.click();
+  await chooseProvider(page, 'openai');
+  await page.getByLabel('API key', { exact: true }).fill('history-test-key');
+  await connectApiKey(page);
+  await selectModel(page, 'GPT-6.1 Sol');
+
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  for (const prompt of ['Explain R1', 'Explain C1']) {
+    await message.fill(prompt);
+    await message.press('Enter');
+    await expect(page.getByText(`Reply to ${prompt}`, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  }
+  await page.reload();
+  await openChat.click();
+  const history = page.getByRole('button', { name: 'Chat history', exact: true });
+  await history.click();
+  await expect(page.getByRole('region', { name: 'Chat history' }).getByRole('button')).toHaveText([
+    'Explain C1', 'Explain R1',
+  ]);
+  await page.getByRole('button', { name: 'Explain R1', exact: true }).click();
+  await expect(page.getByText('Reply to Explain R1', { exact: true })).toBeVisible();
+  await history.click();
+  await chooseProvider(page, 'openai');
+  await page.getByLabel('API key', { exact: true }).fill('history-test-key');
+  await connectApiKey(page);
+  await selectModel(page, 'GPT-6.1 Sol');
+
+  const requestsBeforeRecall = requests;
+  await message.fill('Draft\nSecond line');
+  await message.press('ArrowUp');
+  await expect(message).toHaveValue('Draft\nSecond line');
+  await message.press('ArrowUp');
+  await expect(message).toHaveValue('Explain C1');
+  await message.press('ArrowUp');
+  await expect(message).toHaveValue('Explain R1');
+  await message.press('ArrowDown');
+  await expect(message).toHaveValue('Explain C1');
+  await message.press('ArrowDown');
+  await expect(message).toHaveValue('Draft\nSecond line');
+  expect(requests).toBe(requestsBeforeRecall);
+
+  await message.press('Control+Home');
+  await message.press('ArrowUp');
+  await message.press('End');
+  await message.press('!');
+  await message.press('Enter');
+  await expect(page.getByText('Reply to Explain C1!', { exact: true })).toBeVisible();
+});
+
 test('create then insert a symbol preserves the current circuit and supports wiring, editing and Undo', async ({
   page,
 }) => {

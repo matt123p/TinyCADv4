@@ -4,6 +4,7 @@
 
 ### Added
 
+- Open **Chat history** in the AI assistant to read recent conversations. Press **Up Arrow** in the message box to recall and edit previous prompts, or **Down Arrow** to return to your draft. Text history is stored locally for each project and the standalone editor.
 - Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and add local files by dropping them into the project explorer. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
 - Use **Open Project** to open Google Drive projects in the browser editor, with project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
 - In browsers without direct file access, open a local drawing or library by dropping it into the **Local File** dialog. **Save** downloads the edited file, and the local editor hides **Save As** in this mode.
