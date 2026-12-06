@@ -13,12 +13,10 @@ import MainAppElectronContainer from './state/containers/mainAppElectronContaine
 import MainAppBrowserContainer from './state/containers/mainAppBrowserContainer';
 import { AltStoreReducer } from './state/stores/altStoreReducer';
 import {
-  actionCopyEvent,
-  actionCutEvent,
   actionMenuSetRecentFileList,
   actionPasteEvent,
 } from './state/dispatcher/AppDispatcher';
-import { imageFile } from './io/files';
+import { imageFile, selectAllInDrawing } from './io/files';
 import i18n from './i18n';
 import { loadDrawingFonts } from './util/measureText';
 
@@ -179,12 +177,12 @@ document.addEventListener('paste', function (e) {
     return false;
   }
 
-  // Check the clipboard for data
+  if (e.clipboardData.types.includes('text/plain')) {
+    store.dispatch(actionPasteEvent(e.clipboardData.getData('text/plain'), null));
+  }
+
   for (const item of Array.from(e.clipboardData.items)) {
-    if (item.kind == 'string') {
-      const text = e.clipboardData.getData('text/plain');
-      store.dispatch(actionPasteEvent(text, null));
-    } else if (item.kind == 'file') {
+    if (item.kind == 'file') {
       const file = item.getAsFile();
       if (!file) {
         continue;
@@ -205,26 +203,19 @@ document.addEventListener('paste', function (e) {
   return false;
 });
 
-document.addEventListener('cut', function (e) {
-  if (shouldUseNativeClipboard(e)) {
-    return true;
+document.addEventListener('keydown', (event) => {
+  if (
+    event.defaultPrevented ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.altKey ||
+    event.shiftKey ||
+    event.key.toLowerCase() !== 'a'
+  ) {
+    return;
   }
-
-  // cancel paste
-  e.preventDefault();
-  store.dispatch(actionCutEvent());
-  return false;
-});
-
-document.addEventListener('copy', function (e) {
-  if (shouldUseNativeClipboard(e)) {
-    return true;
+  if (selectAllInDrawing(store.getState())) {
+    event.preventDefault();
   }
-
-  // cancel paste
-  e.preventDefault();
-  store.dispatch(actionCopyEvent());
-  return false;
 });
 
 void loadDrawingFonts().then(() => {

@@ -180,7 +180,7 @@ function createWindow({ openAbout = false } = {}) {
           { role: 'copy' },
           { role: 'paste' },
           { role: 'delete' },
-          { role: 'selectAll' },
+          { label: getMenuLabel('selectAll', 'Select All'), accelerator: 'CmdOrCtrl+A', click: () => mainWindow.webContents.send('menu-command', 'edit-select-all') },
           { type: 'separator' },
           { label: getMenuLabel('rotateLeft', 'Rotate Left'), click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-left') },
           { label: getMenuLabel('rotateRight', 'Rotate Right'), click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-right') },
@@ -277,6 +277,24 @@ function createWindow({ openAbout = false } = {}) {
     return {
       action: 'deny'
     };
+  });
+
+  mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
+    if (!isEditable && !selectionText) {
+      return;
+    }
+
+    const items = isEditable
+      ? [
+        { role: 'cut', enabled: editFlags.canCut },
+        { role: 'copy', enabled: editFlags.canCopy },
+        { role: 'paste', enabled: editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: editFlags.canSelectAll },
+      ]
+      : [{ role: 'copy', enabled: editFlags.canCopy }];
+
+    Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
   mainWindow.webContents.on('did-create-window', (child, details) => {

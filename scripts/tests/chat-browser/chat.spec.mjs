@@ -83,6 +83,78 @@ const run = (page, name, args = {}) =>
   });
 const snapshot = (page) => page.evaluate(() => window.chatTest.snapshot());
 
+test('clipboard commands edit the chat prompt and selected drawing text', async ({
+  page,
+  context,
+}) => {
+  await page.route('https://api.openai.com/v1/models', (route) =>
+    route.fulfill({ json: { data: [{ id: 'gpt-6.1-sol' }] } }),
+  );
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await chooseProvider(page, 'openai');
+  await page.getByLabel('API key', { exact: true }).fill('private-test-key');
+  await connectApiKey(page);
+
+  const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
+  await prompt.fill('chat text');
+  await prompt.press('ControlOrMeta+a');
+  await prompt.press('ControlOrMeta+c');
+  await expect.poll(clipboard).toBe('chat text');
+  await prompt.press('ControlOrMeta+x');
+  await expect(prompt).toHaveValue('');
+  await prompt.press('ControlOrMeta+v');
+  await expect(prompt).toHaveValue('chat text');
+
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.evaluate(() => window.chatTest.load(`<TinyCADSheets><TinyCAD><NAME>Text test</NAME>
+    <FONT id="0"><HEIGHT>-16</HEIGHT><FACENAME>Arial</FACENAME><WEIGHT>400</WEIGHT><ITALIC>0</ITALIC></FONT>
+    <TEXT pos="120,200" direction="3" font="0">one two three</TEXT>
+  </TinyCAD></TinyCADSheets>`));
+  const note = page.locator('#svg-drawing').getByText('one two three', { exact: true });
+  // TinyCAD's SVG handles pointer events on the drawing rather than the text node.
+  await note.click({ force: true });
+  await page.keyboard.press('End');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(clipboard).toBe('three');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect.poll(async () => (await snapshot(page)).xml).toContain('>one two </NOTE_TEXT>');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(async () => (await snapshot(page)).xml).toContain('>one two three</NOTE_TEXT>');
+
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+    'text/plain': new Blob(['NEW'], { type: 'text/plain' }),
+    'text/html': new Blob(['<strong>NEW</strong>'], { type: 'text/html' }),
+  })]));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(async () => (await snapshot(page)).xml).toContain('>NEW two three</NOTE_TEXT>');
+
+  await page.keyboard.press('ControlOrMeta+a');
+  // Use the current selection geometry so this also works if the note wraps.
+  const textSelection = page.locator('#svg-drawing .text-selection').first();
+  await textSelection.scrollIntoViewIfNeeded();
+  const selection = await textSelection.boundingBox();
+  const rightClickText = () =>
+    page.mouse.click(selection.x + 2, selection.y + selection.height / 2, { button: 'right' });
+
+  await rightClickText();
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+  await expect.poll(clipboard).toBe('NEW two three');
+  await expect(page.locator('.circuit-drawing')).toBeFocused();
+
+  await rightClickText();
+  await page.getByRole('menuitem', { name: 'Cut', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).xml).not.toContain('NEW two three');
+
+  await rightClickText();
+  await page.getByRole('menuitem', { name: 'Paste', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).xml).toContain('>NEW two three</NOTE_TEXT>');
+});
+
 test('attachments show files immediately and invalid selections keep existing files', async ({
   page,
 }) => {

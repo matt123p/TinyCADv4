@@ -20,6 +20,8 @@ import {
   updateTextFactory,
 } from '../../manipulators/updateFactory';
 import {
+  actionCopyEvent,
+  actionCutEvent,
   actionKeyDown,
   actionKeyPress,
   actionUnfocus,
@@ -442,7 +444,6 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
     }
 
     if (
-      ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A')) ||
       e.keyCode === 35 || // End
       e.keyCode === 36 || // Home
       (e.keyCode >= 37 && e.keyCode <= 40) || // Cursor keys
@@ -484,10 +485,51 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
     this.props.dispatch(actionKeyPress(e.charCode, e.shiftKey, e.ctrlKey));
   }
 
-  onfocus(e: any) {}
+  selectAll(): boolean {
+    const focused = document.activeElement;
+    if (
+      !this._div ||
+      this.props.contextMenu ||
+      document.getSelection()?.isCollapsed === false ||
+      (focused !== this._div && focused !== document.body)
+    ) {
+      return false;
+    }
 
-  onblur(e: any) {
-    this.props.dispatch(actionUnfocus());
+    if (focused !== this._div) {
+      this._div.focus({ preventScroll: true });
+    }
+
+    if (this.wantKeyPress()) {
+      this.props.dispatch(actionKeyDown(65, false, true, false, false));
+    } else {
+      this.props.dispatch(actionCommand('select_all'));
+    }
+    return true;
+  }
+
+  onClipboard = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if (
+      event.defaultPrevented ||
+      document.activeElement !== event.currentTarget ||
+      document.getSelection()?.isCollapsed === false
+    ) {
+      return;
+    }
+    event.preventDefault();
+    this.props.dispatch(event.type === 'cut' ? actionCutEvent() : actionCopyEvent());
+  };
+
+  onfocus(e: React.FocusEvent<HTMLDivElement>) {
+    if (e.target === e.currentTarget) {
+      document.getSelection()?.removeAllRanges();
+    }
+  }
+
+  onblur(e: React.FocusEvent<HTMLDivElement>) {
+    if (!e.relatedTarget?.closest('[data-drawing-context-menu]')) {
+      this.props.dispatch(actionUnfocus());
+    }
   }
 
   onscroll(e: any) {
@@ -1671,6 +1713,8 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
               tabIndex={-1}
               onKeyDown={this.onkeydown}
               onKeyPress={this.onkeypress}
+              onCopy={this.onClipboard}
+              onCut={this.onClipboard}
               onFocus={this.onfocus}
               onBlur={this.onblur}
             >
@@ -1853,6 +1897,8 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
           tabIndex={-1}
           onKeyDown={this.onkeydown}
           onKeyPress={this.onkeypress}
+          onCopy={this.onClipboard}
+          onCut={this.onClipboard}
           onFocus={this.onfocus}
           onBlur={this.onblur}
           style={{ width: '100%', height: '100%' }}
