@@ -1,0 +1,9 @@
+# BOM and PCB symbol information
+
+Use the exact attribute names `Vendor`, `SKU`, `Price`, and `Web Link` for BOM information. Use the supplier's name and catalogue SKU, the unit price as a decimal with a point, and the direct product URL. TinyCAD ignores currency prefixes in prices and multiplies the numeric price by quantity. Keep all prices for a BOM in the same currency. Preserve existing values wherever the user has requested no change. Use blank values for explicitly requested placeholders and leave unverified purchasing details unspecified.
+
+Use `Package` for the PCB footprint identifier exported by TinyCAD's PADS, Eagle and Protel netlists. Preserve the exact identifier used by the target PCB library. Confirm the package variant, dimensions and physical pin-to-pad numbering from the supplied footprint or other applicable evidence before selecting one. A generic schematic symbol can fit several footprint variants. Ask for the intended footprint or leave the requested field blank when the evidence is insufficient.
+
+Call `read_metadata` for the current revision and target. For a placed symbol, call `set_symbol_information` with `baseRevision`, the placed `reference`, its one-based `sheet`, and `information` as a list of `{name, value}` entries. You can rely on the selection only when exactly one placed symbol is selected. For the active reusable library symbol, omit `reference` and `sheet`. For new reusable symbols, pass the same `information` list on each relevant item in `add_library_components`. A library attribute supplies a default for future placements. Update placed instances directly when the user wants their existing schematic changed.
+
+Use `read_drawing` or `read_library` to verify the requested values after an edit. Leave drawing exports, PCB layout and artwork edits to separate requests.

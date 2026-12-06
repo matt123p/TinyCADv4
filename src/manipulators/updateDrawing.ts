@@ -73,7 +73,6 @@ export class updateDrawing {
   }
 
   makeBomForDrawing(drawing: dsnDrawing): dsnBomEntry[] {
-    // Generate the netlist
     let bom: dsnBomEntry[] = [];
     const update_sheet = new updateView();
     const pending = [{ drawing, prefix: '' }];

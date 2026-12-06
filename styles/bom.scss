@@ -6,6 +6,8 @@
 table.bomTable {
   border: 2px;
   border-collapse: collapse;
+  width: 100%;
+  overflow-wrap: anywhere;
 }
 table.bomTable td,
 table.bomTable th {
@@ -17,6 +19,15 @@ table.bomTable tbody td {
 table.bomTable tr:nth-child(even) {
   background: #e0e0e0;
 }
+table.bomTable tfoot {
+  font-weight: bold;
+  background: #e0e0e0;
+}
+
+table.bomTable tfoot th {
+  text-align: right;
+}
+
 table.bomTable thead {
   background: #333333;
 }

@@ -33,7 +33,9 @@ const reduceWithHistory = undoable(DocStoreReducer, {
     const now = new Date();
     needHistory =
       needHistory ||
-      currentState.drawing != previousHistory._latestUnfiltered?.drawing;
+      currentState.drawing != previousHistory._latestUnfiltered?.drawing ||
+      (action.type === SymbolActionTypes.SymbolEditSymbol &&
+        currentState.editSymbol?.Attributes !== previousHistory._latestUnfiltered?.editSymbol?.Attributes);
     let undoCheckpoint = now.getTime() - lastEvent.getTime() > 500;
     if (action.type === MenuActionTypes.MenuSetStyle && action.style.image) undoCheckpoint = true;
     if (action.type.startsWith('simulation/') || action.type === MenuActionTypes.MenuCommand || action.type === DocActionTypes.ApplyAutoLayout || action.type === DocActionTypes.ApplyChatEdit || action.type === DocActionTypes.ApplyChatLibrary) {
@@ -80,6 +82,8 @@ export function DocStoreWithHistory(
   action: AppActionTypes,
 ): StateWithHistory<docStore> {
   if (state && (action.type === SymbolActionTypes.SetPropertyFonts ||
+      (action.type === SymbolActionTypes.SymbolEditSymbol &&
+        action.editSymbol.Attributes !== state.present.editSymbol?.Attributes) ||
       (action.type === MenuActionTypes.MenuSetStyle && action.style.image))) {
     state = { ...state, _latestUnfiltered: state.present };
   }

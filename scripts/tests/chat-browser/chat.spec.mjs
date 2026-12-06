@@ -1844,6 +1844,60 @@ test('component IDs place repeated instances without XML and direct layout appli
   );
 });
 
+test('symbol editor footer adds missing BOM and PCB fields and AI updates both editor modes', async ({ page }) => {
+  const created = (await run(page, 'create_ic_symbol', {
+    name: 'Info part',
+    pins: [{ name: 'IN', number: '1', side: 'west', order: 1 }],
+    includeDefinition: true, format: 'svg',
+  })).data;
+  await page.evaluate((xml) => window.chatTest.openLibrary(xml), created.definition);
+  const initial = (await run(page, 'read_library')).data;
+  const libraryEdit = (await run(page, 'set_symbol_information', {
+    baseRevision: initial.revision,
+    information: [{ name: 'Vendor', value: 'Test Supplier' }],
+  })).data;
+  expect(libraryEdit.applied).toBe(true);
+
+  const bomButton = page.getByRole('button', { name: 'Add BOM Information', exact: true });
+  const pcbButton = page.getByRole('button', { name: 'Add PCB Information', exact: true });
+  await bomButton.click();
+  await pcbButton.click();
+  await expect(bomButton).toBeDisabled();
+  await expect(pcbButton).toBeDisabled();
+
+  const inventory = (await run(page, 'read_library')).data;
+  expect(inventory.components[0].attributes.map(({ AttName, AttValue }) => [AttName, AttValue])).toEqual([
+    ['Vendor', 'Test Supplier'], ['SKU', ''], ['Price', ''], ['Web Link', ''], ['Package', ''],
+  ]);
+  await expect(run(page, 'set_symbol_information', {
+    baseRevision: initial.revision,
+    information: [{ name: 'Package', value: 'TEST-1' }],
+  })).rejects.toThrow(/changed/);
+  await page.evaluate(() => window.chatTest.undo());
+  await expect(pcbButton).toBeEnabled();
+  await expect(bomButton).toBeDisabled();
+
+  await page.evaluate((xml) => window.chatTest.load(xml), circuit);
+  const metadata = (await run(page, 'read_metadata')).data;
+  const placed = (await run(page, 'place_component', {
+    componentId: created.componentId, baseRevision: metadata.revision, reference: 'U1', sheet: 1,
+  })).data;
+  const before = await snapshot(page);
+  const placedEdit = (await run(page, 'set_symbol_information', {
+    baseRevision: placed.revision, reference: 'U1', sheet: 1,
+    information: [{ name: 'Package', value: 'TEST-1' }, { name: 'Price', value: '£0.25' }],
+  })).data;
+  expect(placedEdit.applied).toBe(true);
+  const xml = (await run(page, 'read_drawing')).data.definition;
+  const fields = await page.evaluate((definition) => Object.fromEntries(
+    Array.from(new DOMParser().parseFromString(definition, 'application/xml').querySelectorAll('SYMBOL > FIELD'))
+      .map((field) => [field.getAttribute('description'), field.getAttribute('value')]),
+  ), xml);
+  expect(fields).toMatchObject({ Ref: 'U1', Package: 'TEST-1', Price: '£0.25' });
+  await page.evaluate(() => window.chatTest.undo());
+  expect((await snapshot(page)).xml).toBe(before.xml);
+});
+
 test('library batch additions preserve unsaved artwork, reject stale edits and undo atomically', async ({
   page,
 }) => {
@@ -1880,7 +1934,10 @@ test('library batch additions preserve unsaved artwork, reject stale edits and u
   const batch = {
     baseRevision: unsaved.data.revision,
     components: [
-      { componentId: first.data.componentId, reference: 'Q?' },
+      {
+        componentId: first.data.componentId, reference: 'Q?',
+        information: [{ name: 'Package', value: 'TEST-1' }],
+      },
       { componentId: second.data.componentId },
     ],
   };
@@ -1899,6 +1956,7 @@ test('library batch additions preserve unsaved artwork, reject stale edits and u
   const library = await page.evaluate(() => window.chatTest.library());
   expect(library.symbols[0].Data).toContain('40,40');
   expect(library.names[1].Reference).toBe('Q?');
+  expect(inventory.components[1].attributes).toMatchObject([{ AttName: 'Package', AttValue: 'TEST-1' }]);
   await expect(run(page, 'add_library_components', batch)).rejects.toThrow(
     /changed/,
   );

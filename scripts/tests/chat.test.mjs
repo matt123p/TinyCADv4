@@ -19,9 +19,11 @@ const {
   './models': loadComponent('src/chat/models.ts', {}),
 });
 const { ChatSession } = loadComponent('src/chat/session.ts', {});
+const bomModel = loadComponent('src/model/dsnBomEntry.ts', {});
+const symbolInformation = loadComponent('src/model/symbolInformation.ts', { './dsnBomEntry': bomModel });
 const { toolSpecs, checkArguments } = loadComponent(
   'src/chat/tool-specs.ts',
-  {},
+  { '../model/symbolInformation': symbolInformation },
 );
 const context = vm.createContext({ console, TextEncoder });
 vm.runInContext(
@@ -96,6 +98,25 @@ test('direct tools include every MCP operation plus editor and netlist tools', (
     /baseRevision/,
   );
 });
+test('the built-in symbol information skill uses the same fields as the editor tool', () => {
+  const spec = toolSpecs.find(({ name }) => name === 'set_symbol_information');
+  const guide = resources['references/symbol-information.md'];
+  const schema = spec.parameters.properties.information.items.properties.name;
+  for (const name of symbolInformation.SYMBOL_INFORMATION_NAMES) {
+    assert.ok(guide.includes(name));
+    assert.doesNotThrow(() => checkArguments(
+      { baseRevision: '1', information: [{ name, value: 'test' }] },
+      spec.parameters,
+    ));
+  }
+  assert.deepEqual(schema.enum, ['Vendor', 'SKU', 'Price', 'Web Link', 'Package']);
+  assert.throws(() => checkArguments(
+    { baseRevision: '1', information: [{ name: 'Footprint', value: 'SOIC-8' }] },
+    spec.parameters,
+  ), /invalid string value/);
+  assert.ok(resources['references/editor-common.md'].includes('references/symbol-information.md'));
+});
+
 test('OpenAI tool history preserves adjacent responses before preview vision messages', () => {
   const messages = [
     { role: 'user', text: 'Convert', attachments: [pdf, image] },

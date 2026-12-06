@@ -1149,7 +1149,7 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
 
     case SymbolActionTypes.SymbolAdd:
       if (sheet) {
-        sheet = update_view.showAdd(view, sheet);
+        sheet = update_view.showAdd(view, sheet, action.name);
         update_hatches = true;
       }
       break;

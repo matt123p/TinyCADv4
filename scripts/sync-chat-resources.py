@@ -23,7 +23,7 @@ files = [Path('SKILL.md'), *sorted(Path('references') / p.name for p in (skill /
          *sorted(Path('assets') / p.name for p in (skill / 'assets').iterdir() if p.is_file())]
 resources = {p.as_posix(): (skill / p).read_text(encoding='utf-8') for p in files}
 # Live-editor workflows depend on this client's tools and are maintained here.
-for reference in ('editor-common', 'editor-drawing', 'editor-library', 'spice-models'):
+for reference in ('editor-common', 'editor-drawing', 'editor-library', 'spice-models', 'symbol-information'):
     resources[f'references/{reference}.md'] = (destination / f'{reference}.md').read_text(encoding='utf-8')
 (destination / 'resources.json').write_text(json.dumps(resources, indent=2) + '\n')
 if args.resources_only:

@@ -16,6 +16,8 @@ Use `read_metadata`, `read_netlist` and `render_drawing` to inspect the current 
 
 Keep replies concise; do not paste XML, netlists, tool details or large previews into final messages unless asked. Summarize what changed and material remaining assumptions. Export only when the user explicitly requests a file. Do not claim simulation, hardware testing, PCB readiness or verified datasheet facts without evidence.
 
+For purchasing fields or PCB footprint assignment, read `references/symbol-information.md`.
+
 ## Refine generated IC artwork
 
 When no suitable library part is available, use `create_ic_symbol(includeDefinition: true)` as a starting point. Arrange the verified pins by function when choosing sides and order. Keep related channels or interfaces together, and separate supply pins or input/output groups where the part's function makes that clearer.

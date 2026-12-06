@@ -5,10 +5,18 @@ import {
   actionSymbolEditOutline,
   actionSymbolEditSymbol,
 } from '../../state/dispatcher/AppDispatcher';
-import { tclibLibraryEntry } from '../../model/tclib';
+import { BOM_ATTRIBUTE_NAMES, bomAttributeName } from '../../model/dsnBomEntry';
+import {
+  matchesSymbolInformation,
+  PCB_PACKAGE_ATTRIBUTE,
+  setLibrarySymbolInformation,
+  SymbolInformationName,
+} from '../../model/symbolInformation';
+import { tclibLibraryEntry, TextDisplayMethod } from '../../model/tclib';
 import { DocItem } from '../../model/dsnItem';
 import update from 'immutability-helper';
 import {
+  Button,
   Dropdown,
   Option,
   Field,
@@ -132,10 +140,30 @@ export class EditSymbolPanel extends React.PureComponent<EditSymbolPanelProps> {
       actionSymbolEditSymbol({
         ...this.props.editSymbol,
         Attributes: update(this.props.editSymbol.Attributes, {
-          $push: [{ AttName: 'Other', AttValue: '', ShowAtt: 1 }],
+          $push: [{ AttName: 'Other', AttValue: '', ShowAtt: TextDisplayMethod.HideValue }],
         }),
       }),
     );
+  }
+
+  missingInformation(names: readonly SymbolInformationName[]) {
+    return names.filter((name) => !this.props.editSymbol.Attributes.some((attribute) =>
+      matchesSymbolInformation(attribute.AttName, name),
+    ));
+  }
+
+  addInformation(names: readonly SymbolInformationName[]) {
+    const editSymbol = this.props.editSymbol;
+    const missing = this.missingInformation(names);
+    if (missing.length === 0) return;
+
+    this.props.dispatch(actionSymbolEditSymbol({
+      ...editSymbol,
+      Attributes: setLibrarySymbolInformation(
+        editSymbol.Attributes,
+        missing.map((name) => ({ name, value: '' })),
+      ),
+    }));
   }
 
   deleteAttribute(id: string | number) {
@@ -184,7 +212,7 @@ export class EditSymbolPanel extends React.PureComponent<EditSymbolPanelProps> {
       name: v.AttName,
       value: v.AttValue,
       show: v.ShowAtt,
-      editable: true,
+      editable: !bomAttributeName(v.AttName) && v.AttName !== PCB_PACKAGE_ATTRIBUTE,
       deletable: true,
     })).filter((v) => v.name !== 'Ref' && !v.name.startsWith('$$SPICE')
       && v.name !== MODEL_BINDING && v.name !== BUNDLED_SPICE_SYMBOL);
@@ -212,43 +240,63 @@ export class EditSymbolPanel extends React.PureComponent<EditSymbolPanelProps> {
     ];
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'row', gap: '10px', height: '100%' }}>
-        <div style={{ flex: 2, overflow: 'hidden', minHeight: '200px' }}>
-          <EditablePropertyTable
-            title={t('panel.editSymbol.symbolAttributes')}
-            items={items}
-            showOptions={displayOptions}
-            onNameChange={(id, val) => this.changeName(id, val)}
-            onValueChange={(id, val) => this.changeValue(id, val)}
-            onShowChange={(id, val) => this.changeShowAtt(id, val)}
-            onDelete={(id) => this.deleteAttribute(id)}
-            onAdd={() => this.addAttribute()}
-          />
-        </div>
-        
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
-          <Field label={t('panel.editSymbol.outline')}>
-            <Dropdown
-              value={pppOptions[this.props.heterogeneous ? 1 : 0].text}
-              onOptionSelect={(e, data) =>
-                this.changeOutline(data.optionValue === '1')
-              }
-            >
-              {pppOptions.map((o) => (
-                <Option key={o.key} value={o.key.toString()}>
-                  {o.text}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-          
-          <Field label={t('panel.editSymbol.description')}>
-            <Textarea
-              value={this.props.editSymbol.Description}
-              onChange={(e, data) => this.changeDescription(data.value)}
-              style={{ minHeight: '100px', resize: 'vertical' }}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: '100%' }}>
+        <div style={{ display: 'flex', flex: 1, minHeight: 0, gap: '10px' }}>
+          <div style={{ flex: 2, overflow: 'hidden' }}>
+            <EditablePropertyTable
+              title={t('panel.editSymbol.symbolAttributes')}
+              items={items}
+              showOptions={displayOptions}
+              onNameChange={(id, val) => this.changeName(id, val)}
+              onValueChange={(id, val) => this.changeValue(id, val)}
+              onShowChange={(id, val) => this.changeShowAtt(id, val)}
+              onDelete={(id) => this.deleteAttribute(id)}
+              onAdd={() => this.addAttribute()}
             />
-          </Field>
+          </div>
+
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
+            <Field label={t('panel.editSymbol.outline')}>
+              <Dropdown
+                value={pppOptions[this.props.heterogeneous ? 1 : 0].text}
+                onOptionSelect={(e, data) =>
+                  this.changeOutline(data.optionValue === '1')
+                }
+              >
+                {pppOptions.map((o) => (
+                  <Option key={o.key} value={o.key.toString()}>
+                    {o.text}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
+
+            <Field label={t('panel.editSymbol.description')}>
+              <Textarea
+                value={this.props.editSymbol.Description}
+                onChange={(e, data) => this.changeDescription(data.value)}
+                style={{ minHeight: '100px', resize: 'vertical' }}
+              />
+            </Field>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end', gap: '6px' }}>
+          <Button
+            appearance="subtle"
+            size="small"
+            disabled={!this.missingInformation(BOM_ATTRIBUTE_NAMES).length}
+            onClick={() => this.addInformation(BOM_ATTRIBUTE_NAMES)}
+          >
+            {t('panel.editSymbol.addBomInformation')}
+          </Button>
+          <Button
+            appearance="subtle"
+            size="small"
+            disabled={!this.missingInformation([PCB_PACKAGE_ATTRIBUTE]).length}
+            onClick={() => this.addInformation([PCB_PACKAGE_ATTRIBUTE])}
+          >
+            {t('panel.editSymbol.addPcbInformation')}
+          </Button>
         </div>
       </div>
     );

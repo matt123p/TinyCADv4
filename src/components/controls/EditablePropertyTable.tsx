@@ -5,6 +5,11 @@ import {
   makeStyles,
   tokens,
   Text,
+  Menu,
+  MenuTrigger,
+  MenuPopover,
+  MenuList,
+  MenuItem,
 } from '@fluentui/react-components';
 import {
   CheckboxCheckedRegular,
@@ -157,6 +162,7 @@ interface EditablePropertyTableProps {
   showOptions?: { key: number; text: string }[];
   showColumn?: boolean;
   addLabel?: string;
+  addOptions?: { name: string; onClick: () => void }[];
   onNameChange: (id: string | number, name: string) => void;
   onValueChange: (id: string | number, value: string) => void;
   onShowChange: (id: string | number, show: any) => void;
@@ -170,6 +176,7 @@ export const EditablePropertyTable: React.FC<EditablePropertyTableProps> = ({
   showOptions,
   showColumn = true,
   addLabel,
+  addOptions,
   onNameChange,
   onValueChange,
   onShowChange,
@@ -287,14 +294,27 @@ export const EditablePropertyTable: React.FC<EditablePropertyTableProps> = ({
               <th className={styles.headerCell} style={{ minWidth: '100px' }}>{uiText("Name")}</th>
               <th className={styles.headerCell}>{uiText("Value")}</th>
               <th className={styles.headerCellCenter} style={{ width: '110px' }}>
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  icon={<AddRegular />}
-                  onClick={onAdd}
-                >
-                  {addLabel || t('dialogues.netlistTypeEditor.addAttribute')}
-                </Button>
+                {addOptions?.length ? (
+                  <Menu>
+                    <MenuTrigger disableButtonEnhancement>
+                      <Button appearance="subtle" size="small" icon={<AddRegular />}>
+                        {addLabel || t('dialogues.netlistTypeEditor.addAttribute')}
+                      </Button>
+                    </MenuTrigger>
+                    <MenuPopover>
+                      <MenuList>
+                        {addOptions.map(({ name, onClick }) => (
+                          <MenuItem key={name} onClick={onClick}>{name}</MenuItem>
+                        ))}
+                        <MenuItem onClick={onAdd}>{t('bom.customAttribute')}</MenuItem>
+                      </MenuList>
+                    </MenuPopover>
+                  </Menu>
+                ) : (
+                  <Button appearance="subtle" size="small" icon={<AddRegular />} onClick={onAdd}>
+                    {addLabel || t('dialogues.netlistTypeEditor.addAttribute')}
+                  </Button>
+                )}
               </th>
             </tr>
           </thead>

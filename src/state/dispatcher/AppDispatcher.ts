@@ -1,3 +1,4 @@
+import type { BomAttributeName } from '../../model/dsnBomEntry';
 ﻿import { SimulationAction } from '../../simulation/actions';
 import {
   SetDocument,
@@ -668,8 +669,8 @@ export function actionSymbolDelete(index: number) {
   return action;
 }
 
-export function actionSymbolAdd() {
-  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd };
+export function actionSymbolAdd(name?: BomAttributeName) {
+  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd, name };
   return action;
 }
 

@@ -1,3 +1,5 @@
+import { bomAttributeName, BomAttributeName } from '../model/dsnBomEntry';
+import { matchesSymbolInformation, SymbolInformation } from '../model/symbolInformation';
 import { updatePointBase } from './updatePointBase';
 import { dragObject } from './dragObject';
 import { UtilityService } from '../util/utilityService';
@@ -967,12 +969,35 @@ export class updateSymbol
     return new updateSymbol({ ...this.item, text, _active_points: null }).post_construction();
   }
 
-  showAdd() {
+  setInformation(information: readonly SymbolInformation[]) {
+    const text = [...this.item.text];
+    for (const { name, value } of information) {
+      const exact = text.findIndex((field) => field.description === name);
+      const index = exact >= 0 ? exact : text.findIndex((field) =>
+        matchesSymbolInformation(field.description, name),
+      );
+      if (index < 0) {
+        text.push({
+          description: name, value, position: [0, 0], show: false,
+          display: TextDisplayMethod.ShowValueExtra,
+        });
+      } else {
+        text[index] = { ...text[index], value };
+      }
+    }
+    return this.withText(text);
+  }
+
+  showAdd(name?: BomAttributeName) {
+    if (name && this.item.text.some((field) => bomAttributeName(field.description) === name)) {
+      return this.item;
+    }
+
     const field: SymbolTextItem = {
       position: [0, 0],
-      value: '..',
-      description: 'Other',
-      show: true,
+      value: name ? '' : '..',
+      description: name ?? 'Other',
+      show: !name,
       display: TextDisplayMethod.ShowValueExtra,
     };
 

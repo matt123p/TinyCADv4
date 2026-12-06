@@ -1,3 +1,4 @@
+import { PCB_PACKAGE_ATTRIBUTE } from '../../model/symbolInformation';
 import { NetlistData } from './netlistGenerator';
 import { writeVHDL } from './netlistVHDL';
 import { writeSpiceWithModels } from './netlistSpice';
@@ -16,7 +17,7 @@ function writePADS(netlist: NetlistData, withValue: boolean) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     if (withValue && !!value) {
@@ -80,7 +81,7 @@ function writeEagle(netlist: NetlistData) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     // const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     txt += `ADD '${ref}' ${pkg} R0 (0.${x_pos} 0.${y_pos});\n`;
@@ -129,7 +130,7 @@ function writeProtel(netlist: NetlistData) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     txt += `[\n${ref}\n${pkg}\n${value}\n\n\n\n]\n`;

@@ -1,3 +1,4 @@
+import { bomCsv } from './bomCsv';
 import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
@@ -595,11 +596,11 @@ export function saveBom(chooseLocation: boolean) {
     const state = getState();
     const { bom } = state.docStore.present;
     if (!bom) return false;
-    const csv = (text: string) => '"' + text.replaceAll('"', '""') + '"';
-    return exportDrawingData(dispatch, { ...designExportSource(state), format: 'bom' }, chooseLocation, () =>
-      'Reference,Quantity,Name\r\n' + bom.map(({ References, Quantity, Name }) =>
-        `${csv(References.join(','))},${Quantity},${csv(Name)}`,
-      ).join('\r\n'),
+    return exportDrawingData(
+      dispatch,
+      { ...designExportSource(state), format: 'bom' },
+      chooseLocation,
+      () => bomCsv(bom),
     ).catch((error) => {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;

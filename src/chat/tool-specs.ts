@@ -1,4 +1,5 @@
 import { ToolSpec } from './types';
+import { SYMBOL_INFORMATION_NAMES } from '../model/symbolInformation';
 const str = (description = '', maxLength = 1048576) => ({
   type: 'string',
   description,
@@ -31,7 +32,11 @@ const baseRevision = str(
   'Exact revision returned by read_drawing. Read again after any user or tool edit.',
   64,
 );
-const spiceTarget = { sheet, reference: str('Exact placed component reference. Omit to use the one selected component.', 64) };
+const symbolInformation = array(obj({
+  name: choice(...SYMBOL_INFORMATION_NAMES),
+  value: str('Attribute value. Use an empty string only to request a blank field.', 1024),
+}, ['name', 'value']), SYMBOL_INFORMATION_NAMES.length, 1);
+const placedSymbol = { sheet, reference: str('Exact placed component reference. Omit to use the one selected component.', 64) };
 const spiceCatalogId = {
   modelId: str('Exact model ID from search_spice_models', 80),
   packId: str('Exact catalog pack ID', 64),
@@ -78,7 +83,7 @@ export const projectToolSpecs = [
 ];
 export const toolSpecs: ToolSpec[] = [
   spec('search_spice_models', 'Search all locally bundled SPICE catalogs by part number, alias or family when the user requests SPICE support. Works in drawing and library mode. Search exact parts, known drop-in replacements and generic models. Returns descriptions, exact IDs, sources and terminal order.', {
-    query: str('Part number, alias or device family', 200), ...spiceTarget,
+    query: str('Part number, alias or device family', 200), ...placedSymbol,
     selected: { type: 'boolean', description: 'Restrict the search to the selected placed symbol.' },
     componentId: str('Restrict the search to a retained component from symbol search or creation.', 128),
     limit: int(1, 20),
@@ -87,14 +92,20 @@ export const toolSpecs: ToolSpec[] = [
     ...spiceCatalogId,
   }, ['modelId', 'packId', 'revision']),
   spec('inspect_spice_target', 'Inspect a placed symbol or retained componentId and optionally preview its mapping to a catalog model. Returns physical pins, current template or attachment, revision, and any preverified or suggested mapping.', {
-    ...spiceTarget, ...spiceCatalogId, componentId: str('Retained component instead of a placed reference or selection.', 128),
+    ...placedSymbol, ...spiceCatalogId, componentId: str('Retained component instead of a placed reference or selection.', 128),
   }),
   spec('attach_spice_model', 'Attach a bundled SPICE model to a placed symbol in one undoable edit. Bundled symbols use verified mappings. Otherwise supply the reviewed symbol pin numbers in model-terminal order. Obtain explicit approval before replacing a custom template.', {
-    ...spiceTarget, ...spiceCatalogId, baseRevision,
+    ...placedSymbol, ...spiceCatalogId, baseRevision,
     pins: array(str('Placed symbol pin number in model terminal order', 32), 64, 1),
     parameters: array(obj({ name: str('Exact model parameter name', 30), value: str('SPICE quantity', 64) }, ['name', 'value']), 32),
     replaceExisting: { type: 'boolean', description: 'User approved replacement of their existing custom SPICE template.' },
   }, ['reference', 'sheet', 'modelId', 'packId', 'revision', 'baseRevision']),
+  spec(
+    'set_symbol_information',
+    'Add or update BOM and PCB attributes on one placed symbol or the currently open library symbol. Supply the attributes to change. Use Package for the PCB footprint identifier. In a drawing, identify the part by reference and sheet or use the one selected symbol. In a library, omit reference and sheet. Undoable.',
+    { baseRevision, ...placedSymbol, information: symbolInformation },
+    ['baseRevision', 'information'],
+  ),
   spec(
     'search_bundled_symbols',
     'Search bundled TinyCAD libraries FIRST, before online search or generating a symbol. Searches names, descriptions and attributes in all catalog libraries, including unselected ones; optionally restrict by libraryId. Returns reusable componentIds for get_symbol, place_component or add_library_components, with original SPICE attributes. Does not change library selection. Check errors before treating missing matches as absent.',
@@ -291,6 +302,7 @@ export const toolSpecs: ToolSpec[] = [
             description: str('', 1024),
             spiceModel,
             customSpice,
+            information: symbolInformation,
           },
           ['componentId'],
         ),
@@ -383,6 +395,7 @@ export const toolSpecs: ToolSpec[] = [
         'references/editor-drawing.md',
         'references/editor-library.md',
         'references/spice-models.md',
+        'references/symbol-information.md',
         'assets/symbol.xml',
         'assets/drawing.dsn',
         'assets/ic-555.json',

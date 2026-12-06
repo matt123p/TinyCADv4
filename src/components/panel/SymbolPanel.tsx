@@ -19,6 +19,7 @@ import type { dsnDrawing } from '../../model/dsnDrawing';
 import { BUNDLED_SPICE_SYMBOL, MODEL_BINDING, SPICE_ALTERNATE } from '../../simulation/catalogBindings';
 import { changeSpiceModel } from '../../simulation/spiceModelCatalog';
 import { ArrowResetRegular, PulseRegular } from '@fluentui/react-icons';
+import { BOM_ATTRIBUTE_NAMES, bomAttributeName } from '../../model/dsnBomEntry';
 import { dsnSymbol } from '../../model/dsnItem';
 import { updateSymbol } from '../../manipulators/updateSymbol';
 import {
@@ -180,7 +181,7 @@ export const SymbolPanel: React.FC<SymbolPanelProps> = ({
         name: v.description,
         value: v.value,
         show: v.show,
-        editable: editable,
+        editable: editable && !bomAttributeName(v.description),
         deletable: editable,
         isRef: isRef,
       });
@@ -306,6 +307,9 @@ export const SymbolPanel: React.FC<SymbolPanelProps> = ({
             onShowChange={handleShowChange}
             onDelete={handleDelete}
             onAdd={handleAdd}
+            addOptions={BOM_ATTRIBUTE_NAMES.filter((name) =>
+              !propertyItems.some((item) => bomAttributeName(item.name) === name),
+            ).map((name) => ({ name, onClick: () => dispatch(actionSymbolAdd(name)) }))}
           />
         </div>
 

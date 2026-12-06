@@ -66,7 +66,7 @@ import { updatePower } from './updatePower';
 import { updatePin } from './updatePin';
 import { updateLabel } from './updateLabel';
 import { updateBusLabel } from './updateBusLabel';
-import { dsnBomEntry } from '../model/dsnBomEntry';
+import { bomAttributeName, BomAttributeName, dsnBomEntry, parseBomPrice } from '../model/dsnBomEntry';
 import { tclibLibraryEntry, TextDisplayMethod } from '../model/tclib';
 import { ReplaceSymbolScope } from '../state/actions/symbolActions';
 import md5 from 'md5';
@@ -3373,14 +3373,14 @@ export class updateView {
     return sheet;
   }
 
-  showAdd(view: dsnView, sheet: dsnSheet): dsnSheet {
+  showAdd(view: dsnView, sheet: dsnSheet, name?: BomAttributeName): dsnSheet {
     let _selectedSymbol = this.getSelectedSymbol(view, sheet);
     if (_selectedSymbol) {
       const update_selected = new updateSymbol(_selectedSymbol);
       return this.updateObject(
         sheet,
         _selectedSymbol,
-        update_selected.showAdd(),
+        update_selected.showAdd(name),
       );
     }
 
@@ -3804,8 +3804,18 @@ export class updateView {
               (a) => a.description === 'Name',
             ).value;
 
-            let bomEntry = bom.find(
-              (be) => be.Name.toLowerCase() === myName.toLowerCase(),
+            const attribute = (name: BomAttributeName) =>
+              (ObjPtr.text.find((field) => field.description === name) ??
+                ObjPtr.text.find((field) => bomAttributeName(field.description) === name))
+                ?.value.trim() ?? '';
+            const Vendor = attribute('Vendor');
+            const SKU = attribute('SKU');
+            const Price = parseBomPrice(attribute('Price'));
+            const WebLink = attribute('Web Link');
+
+            const bomEntry = bom.find(
+              (be) => be.Name.toLowerCase() === myName.toLowerCase() &&
+                be.Vendor === Vendor && be.SKU === SKU && be.Price === Price && be.WebLink === WebLink,
             );
             if (bomEntry) {
               bomEntry.References.push(myRefDes);
@@ -3818,6 +3828,10 @@ export class updateView {
                   Name: myName,
                   References: [myRefDes],
                   Quantity: 1,
+                  Vendor,
+                  SKU,
+                  Price,
+                  WebLink,
                 },
               ];
             }

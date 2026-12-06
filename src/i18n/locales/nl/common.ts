@@ -1823,6 +1823,13 @@ const common = {
     reference: 'Referentie',
     quantity: 'Aantal',
     name: 'Naam',
+    vendor: 'Leverancier',
+    sku: 'SKU',
+    unitPrice: 'Stukprijs',
+    webLink: 'Weblink',
+    lineTotal: 'Totaalprijs',
+    grandTotal: 'Eindtotaal',
+    customAttribute: 'Aangepast attribuut',
   },
   dialogues: {
     localFileDrop: {
@@ -2164,6 +2171,8 @@ const common = {
       resultsCount: 'DRC-resultaten ({{count}})',
     },
     editSymbol: {
+      addBomInformation: 'Stuklijstinformatie toevoegen',
+      addPcbInformation: 'PCB-informatie toevoegen',
       symbolAttributes: 'Symboolattributen',
       outline: 'Omtrek',
       description: 'Beschrijving',

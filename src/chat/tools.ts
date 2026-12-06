@@ -8,6 +8,9 @@ import { ioXML } from '../io/ioXml';
 import { XMLBuilder } from '../util/xmlbuilder';
 import { docDrawing } from '../state/undo/undo';
 import { DocActionTypes } from '../state/actions/docActions';
+import { SymbolActionTypes } from '../state/actions/symbolActions';
+import { updateSymbol } from '../manipulators/updateSymbol';
+import { matchesSymbolInformation, setLibrarySymbolInformation, SymbolInformation } from '../model/symbolInformation';
 import { DocItemTypes, type dsnSymbol } from '../model/dsnItem';
 import { BUNDLED_SPICE_SYMBOL, MODEL_BINDING, SPICE_ALTERNATE, bundledSpiceIdentity, hasCustomSpiceTemplate, modelBinding, nativeSpiceTemplate, symbolField } from '../simulation/catalogBindings';
 import { bindSpiceModel, catalogModelPack, changeSpiceModel, inspectSpiceModel, searchSpiceModels, spiceSymbolPins } from '../simulation/spiceModelCatalog';
@@ -79,9 +82,9 @@ export function createEditorTools(
   const found = new Map<number, any>();
   const bundledFound = new Map<string, string>();
   const present = () => (store.getState() as docDrawing).docStore.present;
-  function spiceTarget(reference?: string, sheetNumber?: number) {
+  function placedSymbolTarget(reference?: string, sheetNumber?: number) {
     const state = present();
-    if (state.editLibrary || state.editSymbol) throw new Error('Open a circuit drawing to use SPICE model tools.');
+    if (state.editLibrary || state.editSymbol) throw new Error('Open a circuit drawing to find a placed symbol.');
     const matches = state.drawing.sheets.flatMap((sheet, index) => {
       if (sheet.kind === 'simulation' || (sheetNumber !== undefined && index !== sheetNumber - 1)) return [];
       if (!reference && index !== state.view.selected_sheet) return [];
@@ -267,7 +270,7 @@ export function createEditorTools(
     id: args.modelId, packId: args.packId, revision: args.revision,
   });
   const readSpiceTarget = async (args: any, signal: AbortSignal) => {
-    if (!args.componentId) return spiceTarget(args.reference, args.sheet);
+    if (!args.componentId) return placedSymbolTarget(args.reference, args.sheet);
     if (args.reference || args.sheet !== undefined || args.selected)
       throw new Error('Choose a retained component or a placed symbol.');
     const asset = await resolveComponent(args.componentId, signal);
@@ -316,7 +319,7 @@ export function createEditorTools(
       } };
     }
     if (name === 'attach_spice_model') {
-      const target = spiceTarget(args.reference, args.sheet);
+      const target = placedSymbolTarget(args.reference, args.sheet);
       const { symbol, sheet, sheetNumber, reference } = target;
       const source = present().drawing;
       if (args.baseRevision !== revision()) throw new Error('The drawing changed. Inspect the target again before attaching the model.');
@@ -327,8 +330,46 @@ export function createEditorTools(
       });
       store.dispatch({ type: 'simulation/catalog-model', source, drawing });
       if (present().drawing !== drawing) throw new Error('The drawing changed during model attachment.');
-      const binding = modelBinding(spiceTarget(reference, sheetNumber).symbol);
+      const binding = modelBinding(placedSymbolTarget(reference, sheetNumber).symbol);
       return { data: { reference, sheet: sheetNumber, revision: revision(), modelId: binding.modelId, source: binding.source, pins: binding.pins, parameters: binding.parameters } };
+    }
+    if (name === 'set_symbol_information') {
+      const before = present();
+      if (args.baseRevision !== revision())
+        throw new Error('The editor changed. Read metadata again before editing.');
+      const information: SymbolInformation[] = args.information;
+      if (new Set(information.map(({ name }) => name)).size !== information.length)
+        throw new Error('Supply each attribute name once.');
+
+      if (before.editLibrary) {
+        if (!before.editSymbol || before.editLibrary.readOnly)
+          throw new Error('Open an editable library symbol first.');
+        if (args.reference !== undefined || args.sheet !== undefined)
+          throw new Error('Library edits target the open symbol. Omit reference and sheet.');
+        const Attributes = setLibrarySymbolInformation(before.editSymbol.Attributes, information);
+        store.dispatch({
+          type: SymbolActionTypes.SymbolEditSymbol,
+          editSymbol: { ...before.editSymbol, Attributes },
+        });
+        if (present().editSymbol?.Attributes !== Attributes)
+          throw new Error('The editor did not apply the library symbol edit.');
+        return { data: { applied: true, revision: revision(), name: before.editSymbol.Name, information } };
+      }
+
+      const { symbol, sheet, sheetNumber, reference } = placedSymbolTarget(args.reference, args.sheet);
+      if (symbol.hierarchicalFile !== undefined)
+        throw new Error('Open the linked schematic to edit its components.');
+      const edited = new updateSymbol(symbol).setInformation(information);
+      const source = before.drawing;
+      const sheets = [...source.sheets];
+      sheets[sheetNumber - 1] = {
+        ...sheet, items: sheet.items.map((item) => item === symbol ? edited : item),
+      };
+      const drawing = { ...source, sheets };
+      store.dispatch({ type: DocActionTypes.ApplyChatEdit, source, sourceSymbol: before.editSymbol, drawing });
+      if (present().drawing !== drawing)
+        throw new Error('The editor did not apply the placed symbol edit.');
+      return { data: { applied: true, revision: revision(), sheet: sheetNumber, reference, information } };
     }
     if (name === 'read_skill_reference') {
       if (args.path === 'SKILL.md') await bundledLibraries.initialize();
@@ -344,6 +385,8 @@ export function createEditorTools(
                 resources['references/editor-common.md'] +
                 '\n' +
                 resources['references/spice-models.md'] +
+                '\n' +
+                resources['references/symbol-information.md'] +
                 '\n' +
                 resources[
                   present().editLibrary
@@ -568,6 +611,17 @@ export function createEditorTools(
         const asset = await resolveComponent(item.componentId, signal);
         const component = { ...asset, name: item.name || asset.name,
           reference: item.reference || asset.reference, description: item.description ?? asset.description };
+        if (item.information) {
+          const information: SymbolInformation[] = item.information;
+          if (new Set(information.map(({ name }) => name)).size !== information.length)
+            throw new Error('Supply each attribute name once.');
+          component.attributes = [
+            ...(component.attributes ?? []).filter((attribute) =>
+              !information.some(({ name }) => matchesSymbolInformation(attribute.name, name)),
+            ),
+            ...information,
+          ];
+        }
         if (item.spiceModel && item.customSpice)
           throw new Error('Choose one SPICE definition per component.');
         if (item.spiceModel) {

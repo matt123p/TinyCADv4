@@ -1823,6 +1823,13 @@ const common = {
     reference: 'Oznaczenie',
     quantity: 'Ilość',
     name: 'Nazwa',
+    vendor: 'Dostawca',
+    sku: 'SKU',
+    unitPrice: 'Cena jednostkowa',
+    webLink: 'Link',
+    lineTotal: 'Cena łączna',
+    grandTotal: 'Suma końcowa',
+    customAttribute: 'Atrybut niestandardowy',
   },
   dialogues: {
     localFileDrop: {
@@ -2164,6 +2171,8 @@ const common = {
       resultsCount: 'Wyniki DRC ({{count}})',
     },
     editSymbol: {
+      addBomInformation: 'Dodaj informacje do BOM',
+      addPcbInformation: 'Dodaj informacje o PCB',
       symbolAttributes: 'Atrybuty symbolu',
       outline: 'Obrys',
       description: 'Opis',

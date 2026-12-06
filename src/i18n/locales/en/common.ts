@@ -1826,6 +1826,13 @@ const common = {
     reference: 'Reference',
     quantity: 'Quantity',
     name: 'Name',
+    vendor: 'Vendor',
+    sku: 'SKU',
+    unitPrice: 'Unit Price',
+    webLink: 'Web Link',
+    lineTotal: 'Total Price',
+    grandTotal: 'Grand Total',
+    customAttribute: 'Custom Attribute',
   },
   dialogues: {
     localFileDrop: {
@@ -2167,6 +2174,8 @@ const common = {
       resultsCount: 'DRC Results ({{count}})',
     },
     editSymbol: {
+      addBomInformation: 'Add BOM Information',
+      addPcbInformation: 'Add PCB Information',
       symbolAttributes: 'Symbol Attributes',
       outline: 'Outline',
       description: 'Description',
