@@ -1,4 +1,4 @@
-import { NetlistData } from './netlistGenerator';
+import type { NetlistData } from './netlistGenerator';
 import { updateSymbol } from '../../manipulators/updateSymbol';
 
 const reservedWords = new Set(
@@ -20,22 +20,27 @@ function identifier(name: string): string {
   return '\\' + name.replaceAll('\\', '\\\\') + '\\';
 }
 
-// Bus properties parser - matches C++ Bus_Properties class
+function identifierKey(name: string): string {
+  const formatted = identifier(name);
+  return formatted.startsWith('\\') ? formatted : formatted.toLowerCase();
+}
 interface BusProperties {
   name: string;
   is_bus: boolean;
   start: number;
   end: number;
-  type: 'internal' | 'input' | 'output';
+  type: 'internal' | 'input' | 'output' | 'inout';
+  is_range: boolean;
 }
 
-function parseBusProperties(ref: string, type: 'internal' | 'input' | 'output' = 'internal'): BusProperties {
+function parseBusProperties(ref: string, type: BusProperties['type'] = 'internal'): BusProperties {
   const result: BusProperties = {
     name: ref,
     is_bus: false,
+    is_range: false,
     start: 0,
     end: 0,
-    type: type
+    type,
   };
 
   // Parse bus notation like "A(7:0)" or "B(3)"
@@ -45,55 +50,54 @@ function parseBusProperties(ref: string, type: 'internal' | 'input' | 'output' =
     result.is_bus = true;
     result.start = parseInt(match[2], 10);
     result.end = match[3] !== undefined ? parseInt(match[3], 10) : result.start;
-    // Ensure end <= start (C++ does: if (end > start) end = start)
-    if (result.end > result.start) result.end = result.start;
+    result.is_range = match[3] !== undefined;
   }
 
   return result;
 }
 
-// Format signal declaration for VHDL (matches print_signal_dec / _ftprintf_signal_dec)
+function busRange(bus: BusProperties): string {
+  return `${bus.start} ${bus.start < bus.end ? 'to' : 'downto'} ${bus.end}`;
+}
+
+function busWidth(bus: BusProperties): number {
+  return Math.abs(bus.start - bus.end) + 1;
+}
+
+const portModes = { input: 'in ', output: 'out ', inout: 'inout ', internal: '' };
+
 function formatSignalDec(bus: BusProperties): string {
-  const inOrOut = bus.type === 'input' ? 'in ' : bus.type === 'output' ? 'out ' : '';
-  
-  if (bus.is_bus) {
-    return `${identifier(bus.name)}: ${inOrOut}std_logic_vector(${bus.start} downto ${bus.end})`;
-  } else {
-    return `${identifier(bus.name)}: ${inOrOut}std_logic`;
-  }
+  const subtype = bus.is_bus ? `std_logic_vector(${busRange(bus)})` : 'std_logic';
+  return `${identifier(bus.name)}: ${portModes[bus.type]}${subtype}`;
 }
 
-// Format signal reference for VHDL (matches _ftprintf_signal_ref)
-function formatSignalRef(ref: string): string {
-  const bus = parseBusProperties(ref);
-  if (bus.is_bus) {
-    if (bus.start === bus.end) {
-      return `${identifier(bus.name)}(${bus.start})`;
-    } else {
-      return `${identifier(bus.name)}(${bus.start} downto ${bus.end})`;
-    }
-  } else {
-    return identifier(bus.name);
-  }
-}
-
-// Signals class - stores all signals accessed by signal name (matches C++ Signals class)
 class Signals {
   private signals: Map<string, BusProperties> = new Map();
 
   add(bus: BusProperties): void {
-    const existing = this.signals.get(bus.name);
+    const key = identifierKey(bus.name);
+    const existing = this.signals.get(key);
     if (!existing) {
-      this.signals.set(bus.name, { ...bus });
-    } else {
-      // Expand the bus range
-      existing.start = Math.max(bus.start, existing.start);
-      existing.end = Math.min(bus.end, existing.end);
+      this.signals.set(key, { ...bus });
+    } else if (existing.is_bus !== bus.is_bus) {
+      throw new Error(`Signal ${bus.name} is used as both a scalar and a bus`);
+    } else if (existing.type === 'internal') {
+      const low = Math.min(existing.start, existing.end, bus.start, bus.end);
+      const high = Math.max(existing.start, existing.end, bus.start, bus.end);
+      const ascending = existing.is_range ? existing.start < existing.end : bus.start < bus.end;
+      existing.start = ascending ? low : high;
+      existing.end = ascending ? high : low;
+      existing.is_range ||= bus.is_range;
+    } else if (
+      Math.min(bus.start, bus.end) < Math.min(existing.start, existing.end)
+      || Math.max(bus.start, bus.end) > Math.max(existing.start, existing.end)
+    ) {
+      throw new Error(`Bus reference ${bus.name} is outside the declared port range`);
     }
   }
 
   get(name: string): BusProperties | undefined {
-    return this.signals.get(name);
+    return this.signals.get(identifierKey(name));
   }
 
   forEach(callback: (bus: BusProperties) => void): void {
@@ -102,8 +106,9 @@ class Signals {
 }
 
 function componentName(symbol: NetlistData['symbols'][number][1]): string {
-  return symbol.text.find(({ description }) => description === 'VHDL Component')?.value.trim()
-    || symbol._symbol?.name?.value || '';
+  const name = symbol._symbol?.name?.value || '';
+  if (name === 'INPUT' || name === 'OUTPUT') return name;
+  return symbol.text.find(({ description }) => description === 'VHDL Component')?.value.trim() || name;
 }
 
 // Create netlist and output as VHDL
@@ -116,262 +121,168 @@ export function writeVHDL(netlist: NetlistData, filename: string) {
   txt += 'use ieee.std_logic_1164.all;\n\n';
   txt += `entity ${entity} is\n`;
 
-  // Data structures matching C++ implementation
-  const referencedComponents = new Set<string>();
+  const components = new Map<string, Map<string, BusProperties>>();
+  const symbols = new Map<string, string>();
   const signals = new Signals();
-  const mapReferenceName: { [ref: string]: string } = {};  // Maps reference to component name
-  const mapPinNumberToPos: { [compName: string]: { [pinNum: string]: number } } = {};  // Maps pin number to position
-  const mapPinNumberToName: { [compName: string]: { [pinNum: string]: string } } = {};  // Maps pin number to pin name
-  const signalLabels: { [netId: string]: string } = {};  // Maps net index to net label
-  const portmaps: { [ref: string]: { [pos: number]: string } } = {};  // Maps reference and position to signal label
+  const connections = new Map<string, Map<string, string>>();
+  const assignments: string[] = [];
 
-  // Writes the INPUT ports
-  let portStr = '';
-  let first = true;
-  for (let i = 0; i < netlist.symbols.length; ++i) {
-    const symbol = netlist.symbols[i][1];
-    const name = symbol._symbol?.name?.value || '';
+  const signalRef = (bus: BusProperties, useElement = false) => {
+    const name = identifier(bus.name);
+    if (!bus.is_bus) return name;
+    if (useElement || !bus.is_range) return `${name}(${bus.start})`;
+    const declared = signals.get(bus.name);
+    if (declared?.start === bus.start && declared.end === bus.end) return name;
+    return `${name}(${busRange(bus)})`;
+  };
 
-    if (name === 'INPUT') {
-      if (!first) portStr += ';\n\t\t';
-      else first = false;
-
-      const ref = symbol.text.find(t => t.description === 'Ref')?.value || '';
-      const bus = parseBusProperties(ref, 'input');
-      portStr += formatSignalDec(bus);
+  const portDeclarations: string[] = [];
+  const portMarkers = [['INPUT', 'input'], ['OUTPUT', 'output']] as const;
+  for (const [marker, mode] of portMarkers) {
+    for (const [, symbol] of netlist.symbols) {
+      if (symbol._symbol?.name?.value !== marker) continue;
+      const bus = parseBusProperties(symbol.text.find((field) => field.description === 'Ref')?.value || '', mode);
+      if (signals.get(bus.name)) throw new Error(`Duplicate VHDL port name ${bus.name}`);
       signals.add(bus);
+      portDeclarations.push(formatSignalDec(bus));
     }
   }
 
-  // Writes the OUTPUT ports
-  for (let i = 0; i < netlist.symbols.length; ++i) {
-    const symbol = netlist.symbols[i][1];
-    const name = symbol._symbol?.name?.value || '';
-
-    if (name === 'OUTPUT') {
-      if (!first) portStr += ';\n\t\t';
-      else first = false;
-
-      const ref = symbol.text.find(t => t.description === 'Ref')?.value || '';
-      const bus = parseBusProperties(ref, 'output');
-      portStr += formatSignalDec(bus);
-      signals.add(bus);
-    }
-  }
-
-  if (portStr) {
-    txt += '\tport(\t';
-    txt += portStr;
-    txt += ');\n';
-  }
+  if (portDeclarations.length) txt += `\tport(\t${portDeclarations.join(';\n\t\t')});\n`;
   txt += `end ${entity};\n`;
-
-  // Writes the Architecture
   txt += `\narchitecture structural of ${entity} is\n`;
 
-  // Go through all the components in the design
-  for (let i = 0; i < netlist.symbols.length; ++i) {
-    const symbol = netlist.symbols[i][1];
+  // Keep the input/output ordering used by existing structural exports.
+  const pinModes: [BusProperties['type'], number[]][] = [
+    ['input', [0]],
+    ['output', [1, 2, 3, 11]],
+    ['inout', [5]],
+  ];
+  for (const [, symbol] of netlist.symbols) {
     const name = componentName(symbol);
-    const ref = symbol.text.find(t => t.description === 'Ref')?.value || '';
+    const ref = symbol.text.find((field) => field.description === 'Ref')?.value || '';
+    symbols.set(ref, name);
+    const component = identifierKey(name);
+    if (!name || name === 'INPUT' || name === 'OUTPUT' || components.has(component)) continue;
 
-    mapReferenceName[ref] = name;
-
-    // Do we need to output this component?
-    if (name && !referencedComponents.has(name) && name !== 'INPUT' && name !== 'OUTPUT') {
-      referencedComponents.add(name);
-
-      txt += `\tcomponent ${identifier(name)}\n \t\tport(\t`;
-
-      const updater = new updateSymbol(symbol);
-      const activePoints = updater.active_points();
-      
-      // Initialize maps for this component
-      if (!mapPinNumberToPos[name]) mapPinNumberToPos[name] = {};
-      if (!mapPinNumberToName[name]) mapPinNumberToName[name] = {};
-
-      let position = 0;
-      let firstPin = true;
-
-      // Writes the input pins (elec === 0)
-      for (let j = 0; j < activePoints.length; ++j) {
-        const pin = activePoints[j][2];
-        if (pin.elec === 0) {  // Input pin
-          if (!firstPin) txt += ';\n\t\t\t';
-          else firstPin = false;
-
-          if (mapPinNumberToPos[name][pin.number] !== undefined) {
-            txt += `ERROR: Duplicated pin number, ${name} pin number ${pin.number}\n`;
-          }
-
-          const pinBus = parseBusProperties(pin.name, 'input');
-          txt += formatSignalDec(pinBus);
-          mapPinNumberToPos[name][pin.number] = position++;
-          mapPinNumberToName[name][pin.number] = pin.name;
-        }
+    const points = new updateSymbol(symbol).active_points();
+    const pins = new Map<string, BusProperties>();
+    const declarations: string[] = [];
+    for (const [mode, electricalTypes] of pinModes) {
+      for (const [, , pin] of points) {
+        if (!electricalTypes.includes(pin.elec)) continue;
+        if (pins.has(pin.number))
+          throw new Error(`Duplicate pin number ${pin.number} on VHDL component ${name}`);
+        const bus = parseBusProperties(pin.name, mode);
+        pins.set(pin.number, bus);
+        declarations.push(formatSignalDec(bus));
       }
-
-      // Writes the output pins (elec === 1)
-      for (let j = 0; j < activePoints.length; ++j) {
-        const pin = activePoints[j][2];
-        if (pin.elec === 1) {  // Output pin
-          if (!firstPin) txt += ';\n\t\t\t';
-          else firstPin = false;
-
-          if (mapPinNumberToPos[name][pin.number] !== undefined) {
-            txt += `ERROR: Duplicated pin number, ${name} pin number ${pin.number}\n`;
-          }
-
-          const pinBus = parseBusProperties(pin.name, 'output');
-          txt += formatSignalDec(pinBus);
-          mapPinNumberToPos[name][pin.number] = position++;
-          mapPinNumberToName[name][pin.number] = pin.name;
-        }
-      }
-
-      txt += ');\n \tend component;\n';
+    }
+    components.set(component, pins);
+    if (declarations.length) {
+      txt += `\tcomponent ${identifier(name)}\n`;
+      txt += `\t\tport(\t${declarations.join(';\n\t\t\t')});\n\tend component;\n`;
     }
   }
 
-  // Writes the Signals - iterate through nets
-  for (const netId in netlist.nets) {
-    const nodes = netlist.nets[netId];
-    // Hidden power pins form SPICE nets without physical connection points.
-    if (nodes.every(({ a }) => !a)) continue;
-    
-    let theLabel = '';
-    let labeled = false;
-    let inOut = false;
-    let busSize = 0;
+  const labelsByNet = new Map<string, string[]>();
+  for (const [label, netId] of Object.entries(netlist.labels)) {
+    const labels = labelsByNet.get(netId) ?? [];
+    labels.push(label);
+    labelsByNet.set(netId, labels);
+  }
+  const usedNames = new Set([
+    ...Object.keys(netlist.labels).map((label) => identifierKey(parseBusProperties(label).name)),
+    ...Array.from(symbols).filter(([, name]) => name === 'INPUT' || name === 'OUTPUT')
+      .map(([ref]) => identifierKey(parseBusProperties(ref).name)),
+  ]);
 
-    // Search all the nodes of the net for a label
-    for (const node of nodes) {
-      // Check for explicit label
-      const labelKey = Object.keys(netlist.labels).find(key => netlist.labels[key] === netId);
-      if (labelKey && !labeled) {
-        theLabel = labelKey;
-        labeled = true;
-        const bus = parseBusProperties(theLabel);
-        const newBusSize = bus.start - bus.end + 1;
-        if (!busSize) busSize = newBusSize;
-        else if (busSize !== newBusSize) {
-          txt += `ERROR: Different BUS sizes at label ${theLabel}\n`;
-        }
-      }
+  for (const [netId, nodes] of Object.entries(netlist.nets)) {
+    const physical = nodes.filter(({ a }) => a);
+    if (!physical.length) continue;
 
-      // Check for INPUT/OUTPUT which automatically label the net
-      if (node.reference) {
-        const sym = netlist.symbols.find(s => 
-          s[1].text.find(t => t.description === 'Ref')?.value === node.reference
-        );
-        if (sym) {
-          const symName = componentName(sym[1]);
-          if (symName === 'INPUT' || symName === 'OUTPUT') {
-            theLabel = node.reference;
-            labeled = true;
-            inOut = true;
-            const bus = parseBusProperties(theLabel);
-            const newBusSize = bus.start - bus.end + 1;
-            if (!busSize) busSize = newBusSize;
-            else if (busSize !== newBusSize) {
-              txt += `ERROR: Different BUS sizes at IN/OUT ${theLabel}\n`;
-            }
-          } else if (node.pin) {
-            const pinName = mapPinNumberToName[symName]?.[node.pin];
-            if (pinName) {
-              const bus = parseBusProperties(pinName);
-              const newBusSize = bus.start - bus.end + 1;
-              if (!busSize) busSize = newBusSize;
-              else if (busSize !== newBusSize) {
-                txt += `ERROR: Different BUS sizes: ${node.reference} pin name ${pinName}, pin number ${node.pin}\n`;
-              }
-            }
-          }
+    const inputs = new Set<string>();
+    const outputs = new Set<string>();
+    const pins: [string, string][] = [];
+    let width = 0;
+    const checkWidth = (bus: BusProperties, context: string) => {
+      const size = busWidth(bus);
+      if (width && width !== size)
+        throw new Error(`Different bus sizes at ${context} (net ${netId}: ${width} and ${size})`);
+      width = size;
+    };
+    const labels = labelsByNet.get(netId) ?? [];
+    for (const label of labels) checkWidth(parseBusProperties(label), `label ${label}`);
+
+    for (const { reference, pin } of physical) {
+      if (!reference) continue;
+      const name = symbols.get(reference);
+      if (name === 'INPUT' || name === 'OUTPUT') {
+        checkWidth(parseBusProperties(reference), reference);
+        (name === 'INPUT' ? inputs : outputs).add(reference);
+      } else if (name && pin) {
+        const port = components.get(identifierKey(name))?.get(pin);
+        if (port) {
+          checkWidth(port, `${reference} pin ${pin} (${port.name})`);
+          pins.push([reference, pin]);
         }
       }
     }
 
-    // Generate default label if not labeled
-    if (!labeled) {
-      const labelNum = parseInt(netId, 10);
-      if (busSize <= 1) {
-        theLabel = `N${labelNum.toString().padStart(2, '0')}`;
-      } else {
-        theLabel = `N${labelNum.toString().padStart(2, '0')}(${busSize - 1}:0)`;
-      }
+    if (inputs.size > 1)
+      throw new Error(`Multiple input ports share net ${netId}: ${Array.from(inputs).join(', ')}`);
+    const sourcePort = inputs.values().next().value ?? outputs.values().next().value;
+    let label = sourcePort ?? labels[0];
+    if (!label) {
+      const base = `N${netId.padStart(2, '0')}`;
+      let uniqueName = base;
+      for (let suffix = 1; usedNames.has(identifierKey(uniqueName)); suffix++)
+        uniqueName = `${base}_${suffix}`;
+      usedNames.add(identifierKey(uniqueName));
+      label = width > 1 ? `${uniqueName}(${width - 1}:0)` : uniqueName;
     }
-    signalLabels[netId] = theLabel;
-
-    if (!inOut) {
-      const bus = parseBusProperties(theLabel, 'internal');
-      signals.add(bus);
+    if (!sourcePort) signals.add(parseBusProperties(label));
+    for (const target of outputs) {
+      if (target === label) continue;
+      const targetName = signalRef(parseBusProperties(target), width === 1);
+      const sourceName = signalRef(parseBusProperties(label), width === 1);
+      assignments.push(`\t${targetName} <= ${sourceName};\n`);
+    }
+    for (const [reference, pin] of pins) {
+      const portMap = connections.get(reference) ?? new Map<string, string>();
+      portMap.set(pin, label);
+      connections.set(reference, portMap);
     }
   }
 
-  // Output internal signals
-  signals.forEach(bus => {
-    if (bus.type === 'internal') {
-      txt += '\tsignal ';
-      txt += formatSignalDec(bus);
-      txt += ';\n';
-    }
+  signals.forEach((bus) => {
+    if (bus.type === 'internal') txt += `\tsignal ${formatSignalDec(bus)};\n`;
   });
 
   txt += 'begin\n';
-
-  // Go through all the signals (nets) and add them to the components portmap
-  for (const netId in netlist.nets) {
-    const nodes = netlist.nets[netId];
-    const theLabel = signalLabels[netId];
-
-    for (const node of nodes) {
-      if (node.reference) {
-        const sym = netlist.symbols.find(s => 
-          s[1].text.find(t => t.description === 'Ref')?.value === node.reference
-        );
-        if (sym) {
-          const symName = componentName(sym[1]);
-          if (symName !== 'INPUT' && symName !== 'OUTPUT' && node.pin) {
-            if (!portmaps[node.reference]) portmaps[node.reference] = {};
-            const pos = mapPinNumberToPos[symName]?.[node.pin];
-            if (pos !== undefined) {
-              portmaps[node.reference][pos] = theLabel;
-            }
-          }
-        }
+  txt += assignments.join('');
+  for (const ref of Array.from(connections.keys()).sort()) {
+    const name = symbols.get(ref)!;
+    const ports = components.get(identifierKey(name))!;
+    const portMap = connections.get(ref)!;
+    let named = false;
+    const associations = Array.from(ports, ([pin, port]) => {
+      const label = portMap.get(pin);
+      const formal = identifier(port.name);
+      if (!label) {
+        const actual = port.type === 'input' ? (port.is_bus ? "(others => 'U')" : "'U'") : 'open';
+        return { formal, actual };
       }
-    }
-  }
-
-  // Prints to the file the port map of all the components
-  const sortedRefs = Object.keys(portmaps).sort();
-  for (const ref of sortedRefs) {
-    const componentName = mapReferenceName[ref];
-    txt += `\t${identifier(ref)}: ${identifier(componentName)} port map (`;
-
-    const singlePortmap = portmaps[ref];
-    const sortedPositions = Object.keys(singlePortmap).map(Number).sort((a, b) => a - b);
-    
-    let firstSig = true;
-    for (const pos of sortedPositions) {
-      if (firstSig) firstSig = false;
-      else txt += ', ';
-
-      let theLabel = singlePortmap[pos];
-
-      // Use just the signal name if adequate
-      const bus = parseBusProperties(theLabel);
-      if (bus.is_bus) {
-        const signalBus = signals.get(bus.name);
-        if (signalBus && bus.start === signalBus.start && bus.end === signalBus.end) {
-          theLabel = bus.name;
-        }
+      const bus = parseBusProperties(label);
+      if (port.is_bus && !bus.is_range) {
+        // A scalar net or a bit tap can bind to an element of a one-bit vector port.
+        named = true;
+        return { formal: `${formal}(${port.start})`, actual: signalRef(bus) };
       }
-
-      txt += formatSignalRef(theLabel);
-    }
-
-    txt += ');\n';
+      return { formal, actual: signalRef(bus, !port.is_bus) };
+    });
+    const actuals = associations.map(({ formal, actual }) => named ? `${formal} => ${actual}` : actual);
+    txt += `\t${identifier(ref)}: ${identifier(name)} port map (${actuals.join(', ')});\n`;
   }
 
   txt += 'end structural;\n';

@@ -56,6 +56,7 @@
     "test:libraries": "node scripts/tests/bundled-libraries.mjs",
     "examples:package": "node scripts/package-examples.mjs",
     "test:examples": "node scripts/tests/bundled-examples.mjs && node --test scripts/tests/example-*.test.mjs",
+    "test:vhdl": "node --test --test-name-pattern=VHDL scripts/tests/vhdl.test.mjs scripts/tests/example-vhdl.test.mjs scripts/tests/pcb-project-files.test.mjs scripts/tests/cloud-session.test.mjs",
     "test:example-markdown": "node scripts/tests/example-markdown.mjs",
     "tutorials:videos": "node scripts/tutorials/record-videos.mjs",
     "verify:tutorial-videos": "node scripts/tutorials/verify-videos.mjs",

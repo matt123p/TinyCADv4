@@ -143,6 +143,12 @@ Run the commands from the repository root. Each `start:*` command starts Parcel 
 
 The workspace development server stores files in the ignored `.workspace/` directory. For a production workspace, run `npm run build:workspace` followed by `npm run run:workspace`. [Workspace development and production setup](docs/self-hosted-container.md)
 
+### VHDL tests
+
+Run `npm run test:vhdl` with GHDL available on your PATH, or set `GHDL` to the compiler executable.
+The suite exports the bundled Nibbles schematics to a temporary project, checks component binding,
+and simulates the CPU, adder, and focused wiring fixtures. It also tests project export settings and file replacement.
+
 ## Build Outputs
 
 - **Browser editor build**: `npm run build:web`
