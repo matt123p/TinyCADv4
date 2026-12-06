@@ -9,7 +9,7 @@ import {
   ToolSpec,
   Attachment,
 } from './types';
-import { toolPayload } from './providers';
+import { toolPayload, withToolAttachments } from './providers';
 import { thinkingParameters } from './thinking';
 import { ModelOutputLimitError } from './errors';
 
@@ -133,7 +133,7 @@ export function chatGPTRequest(
   tools: ToolSpec[],
 ) {
   const input: any[] = [];
-  for (const message of messages) {
+  for (const message of withToolAttachments(messages)) {
     if (message.role === 'user')
       input.push({
         role: 'user',

@@ -56,6 +56,8 @@ export interface HierarchyScan {
   cacheUnavailable: boolean;
 }
 
+export type ProjectSearchCursor = { path: string; line: number };
+
 export type ProjectStorageRequest =
   | { operation: 'root' }
   | { operation: 'git-clone'; source: string; name: string }
@@ -94,6 +96,8 @@ export type ProjectStorageRequest =
   | { operation: 'list'; folder: string; tree?: boolean }
   | { operation: 'chat-list'; project: string; relative?: string; offset?: number }
   | { operation: 'chat-read'; project: string; relative: string }
+  | { operation: 'chat-search'; project: string; relative?: string; query: string;
+      mode?: 'content' | 'path'; caseSensitive?: boolean; cursor?: ProjectSearchCursor }
   | { operation: 'read-hierarchical-drawing'; project: string; owner?: string; filename: string }
   | { operation: 'choose-hierarchical-drawing'; project: string }
   | { operation: 'choose-hierarchical-save'; project: string; owner?: string; name: string; compressed: boolean }
@@ -175,6 +179,12 @@ export interface ProjectStorageResult {
   list: ProjectItem[];
   'chat-list': { entries: { path: string; kind: 'file' | 'folder' }[]; nextOffset: number | null };
   'chat-read': Uint8Array;
+  'chat-search': {
+    matches: { path: string; kind: 'file' | 'folder'; line?: number; text?: string }[];
+    nextCursor: ProjectSearchCursor | null;
+    scanned: number;
+    skipped: { nonText: number; unreadable: number };
+  };
   'read-hierarchical-drawing': { id: string; folder: string; relative: string; data: Uint8Array; version?: string };
   'choose-hierarchical-drawing': ProjectLocation | null;
   'choose-hierarchical-save': (ProjectLocation & { folder: string; version?: string }) | null;

@@ -79,7 +79,9 @@ test('hierarchical schematics and chat stay within the active project', async (t
     documents: area,
   });
   const request = (payload) => handler({ sender: webContents, senderFrame: mainFrame }, payload);
+  const search = (options) => request({ operation: 'chat-search', project, ...options });
   await assert.rejects(request({ operation: 'chat-list', project }), /inside the current project/);
+  await assert.rejects(search({ query: 'VCC' }), /inside the current project/);
   await request({ operation: 'choose-project-folder' });
   selected = outside;
   await request({ operation: 'choose-project-folder' });
@@ -93,6 +95,32 @@ test('hierarchical schematics and chat stay within the active project', async (t
   for (const relative of ['../Outside/Private.txt', path.join(outside, 'Private.txt'), '.git/config', 'Docs\\Pins.txt'])
     await assert.rejects(request({ operation: 'chat-read', project, relative }), /inside the current project/);
   await assert.rejects(request({ operation: 'chat-read', project, relative: 'Linked/Private.txt' }), /Symbolic links/);
+  assert.deepEqual((await search({ query: 'vcc' })).matches,
+    [{ path: 'Docs/Pins.txt', kind: 'file', line: 1, text: 'Pin 1: VCC' }]);
+  assert.deepEqual((await search({ query: 'vcc', caseSensitive: true })).matches, []);
+  assert.deepEqual((await search({ query: '', mode: 'path' })).matches, [
+    { path: 'Child.dsn', kind: 'file' },
+    { path: 'Docs', kind: 'folder' },
+    { path: 'Docs/Pins.txt', kind: 'file' },
+    { path: 'Docs/Top.dsn', kind: 'file' },
+  ]);
+  for (const query of ['outside data', 'git metadata'])
+    assert.deepEqual((await search({ query })).matches, []);
+  await assert.rejects(search({ query: 'VCC', relative: '../Outside' }), /inside the current project/);
+  await assert.rejects(search({ query: 'VCC', relative: 'Linked' }), /Symbolic links/);
+  await assert.rejects(search({ query: 'VCC', relative: 'Docs', cursor: { path: 'Child.dsn', line: 1 } }), /cursor/);
+
+  await writeFile(path.join(project, 'Docs', 'Bulk.txt'), 'MATCH.\r\n'.repeat(55));
+  await writeFile(path.join(project, 'Docs', 'Binary.bin'), Buffer.from([0, 1, 2, 3]));
+  const first = await search({ query: 'match.', relative: 'Docs' });
+  assert.equal(first.matches.length, 50);
+  assert.equal(first.skipped.nonText, 1);
+  assert.deepEqual(first.nextCursor, { path: 'Docs/Bulk.txt', line: 51 });
+  const next = await search({ query: 'match.', relative: 'Docs', cursor: first.nextCursor });
+  assert.equal(next.matches.length, 5);
+  assert.equal(next.matches.at(-1).line, 55);
+  assert.equal(next.matches.at(-1).text, 'MATCH.');
+  assert.equal(next.nextCursor, null);
   const owner = path.join(project, 'Docs', 'Top.dsn');
   const linked = await request({ operation: 'read-hierarchical-drawing', project, owner, filename: '..\\Child.dsn' });
   assert.equal(linked.id, path.join(project, 'Child.dsn'));

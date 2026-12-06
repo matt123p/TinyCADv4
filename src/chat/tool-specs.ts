@@ -56,15 +56,24 @@ const spec = (
   required: string[] = [],
 ): ToolSpec => ({ name, description, parameters: obj(properties, required) });
 export const projectToolSpecs = [
-  spec('list_project_files', 'List a folder inside the current project. Browse returned relative folder paths to see the project hierarchy.', {
+  spec('list_project_files', 'List the files and subfolders inside one project folder. Start at the root to browse the hierarchy. Pass nextOffset as offset to continue the listing.', {
     path: str('Project-relative folder using forward slashes. Omit to list the project root.', 4096),
     offset: int(0, 1000000),
   }),
-  spec('read_project_file', 'Read a file inside the current project using a relative path. Supports source, CSV, Markdown, TinyCAD drawings and libraries, images and PDF pages. Use nextOffset to read more text and request a PDF page image when checking diagrams or pin tables.', {
-    path: str('Exact project-relative file path from list_project_files, using forward slashes.', 4096),
+  spec('search_project_files', 'Recursively search the current project. Content mode finds literal text in saved text files and returns exact relative paths, line numbers and excerpts. Path mode finds files and folders by name or relative path, including PDFs and images. Pass nextCursor unchanged as cursor to continue, even when a page has no matches.', {
+    query: str('Literal, single-line text or path fragment. Case-insensitive by default. In path mode, an empty string lists the full folder tree.', 256),
+    path: str('Optional project-relative folder to search. Omit to search the whole project.', 4096),
+    mode: choice('content', 'path'),
+    caseSensitive: { type: 'boolean' },
+    cursor: obj({ path: str('Path from nextCursor.', 4096), line: int(1, 33554432) }, ['path', 'line']),
+  }, ['query']),
+  spec('read_project_file', 'Read or inspect a project file. Supports text, TinyCAD drawings and libraries, images as vision input, and PDF text, page images or full PDF attachments. Use nextOffset to read more text.', {
+    path: str('Exact project-relative file path from the project listing or search, using forward slashes.', 4096),
     offset: int(0, 100000000),
     page: int(1, 100000),
     image: { type: 'boolean', description: 'Include a page image for a PDF.' },
+    attach: { type: 'boolean', description: 'For a PDF, send it to the model like an uploaded attachment. Use page and image instead to inspect one specific page.' },
+    pages: str('Optional page numbers or ranges when attaching a PDF with Ollama or a compatible provider, for example 1-4,12.', 200),
   }, ['path']),
 ];
 export const toolSpecs: ToolSpec[] = [
@@ -130,7 +139,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'create_ic_symbol',
-    'After library search finds no suitable part, generate a compact rectangular IC with verified physical pin mapping. Returns a componentId, dimensions, hotspots and previews. Next call place_component for a circuit or add_library_components for a library. XML is omitted unless includeDefinition=true.',
+    'After library search finds no suitable part, generate a compact IC starting point with verified physical pin mapping. Set includeDefinition=true to refine the artwork. Validate and preview the refined XML, then use store_component and place or add the resulting componentId.',
     {
       includeDefinition: { type: 'boolean' },
       reference: str('Reference prefix, e.g. U?', 32),

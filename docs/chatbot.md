@@ -135,6 +135,13 @@ receive locally rendered selected PDF pages (up to 20). Inputs total at most
 10 MiB and six files; converted images are also bounded to 10 MiB. Provider
 limits still apply. Select a model supporting tools and vision for diagrams.
 
+In project mode, the assistant can browse folders and find files by name. It can
+also search saved text files recursively for literal text and get matching paths,
+line numbers and excerpts. Ask about a project PDF or image by filename or describe
+what to look for. The assistant can read it directly from the project. It can get
+text or a page image from a PDF, or send the PDF as model input using the same
+limits and provider handling as an upload.
+
 All original MCP function names are local tools: `search_symbols`, `get_symbol`,
 `create_ic_symbol`, `validate_component`, `render_component`, `validate_drawing`,
 `render_drawing`, `auto_tidy_drawing`. Additional tools are `read_drawing`,

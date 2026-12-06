@@ -67,6 +67,7 @@ import {
 import type { ChatProject } from '../../chat/project-context';
 import type { docDrawing } from '../../state/undo/undo';
 import { projectRequest } from '../../io/projects';
+import type { ProjectSearchCursor } from '../../io/projectStorage';
 import './chat.css';
 
 const storageKey = 'tinycad.chat.settings.v1';
@@ -508,7 +509,8 @@ export const ChatPanel: React.FC<{
           async (name, args, signal) => {
             const current = store.getState();
             const { project: scope, target } = turnContext.current;
-            if (name === 'list_project_files' || name === 'read_project_file') {
+            const projectTool = projectToolSpecs.find((tool) => tool.name === name);
+            if (projectTool) {
               if (
                 !scope ||
                 current.schematicTabs?.projectRoot !== scope.root.id
@@ -516,16 +518,26 @@ export const ChatPanel: React.FC<{
                 throw new Error(
                   'Open the project and send a new message to browse its files.',
                 );
-              checkArguments(
-                args,
-                projectToolSpecs.find((tool) => tool.name === name).parameters,
-              );
+              checkArguments(args, projectTool.parameters);
               if (name === 'read_project_file')
                 return readProjectReference(
                   scope,
                   args as Parameters<typeof readProjectReference>[1],
+                  settings.provider,
                   signal,
                 );
+              if (name === 'search_project_files')
+                return {
+                  data: await projectRequest({
+                    operation: 'chat-search',
+                    project: scope.root.id,
+                    relative: args.path as string,
+                    query: args.query as string,
+                    mode: args.mode as 'content' | 'path',
+                    caseSensitive: args.caseSensitive as boolean,
+                    cursor: args.cursor as ProjectSearchCursor,
+                  }),
+                };
               return {
                 data: await projectRequest({
                   operation: 'chat-list',

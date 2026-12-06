@@ -1,4 +1,5 @@
 import { isDrawingFile } from '../../shared/drawingFiles';
+import { decodeProjectText } from '../../shared/projectText';
 import type { ProjectLocation } from '../io/projectStorage';
 import type { ProjectDocument } from '../io/useProjectDocuments';
 import type { docDrawing } from '../state/undo/undo';
@@ -35,19 +36,6 @@ function sliceText(text: string, offset: number) {
     nextOffset: end < text.length ? end : null,
     length: text.length,
   };
-}
-
-function projectText(bytes: Uint8Array) {
-  const encoding =
-    bytes[0] === 0xff && bytes[1] === 0xfe
-      ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff
-      ? 'utf-16be'
-      : 'utf-8';
-  const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-  if (/[\x00-\x08\x0e-\x1a]/.test(text))
-    throw new Error('This file does not contain supported text.');
-  return text;
 }
 
 async function imageAttachment(
@@ -94,7 +82,15 @@ async function imageAttachment(
 
 export async function readProjectReference(
   project: ChatProject,
-  args: { path: string; offset?: number; page?: number; image?: boolean },
+  args: {
+    path: string;
+    offset?: number;
+    page?: number;
+    image?: boolean;
+    attach?: boolean;
+    pages?: string;
+  },
+  provider: ProviderKind,
   signal: AbortSignal,
 ): Promise<ToolResult> {
   const { path, offset = 0, page = 1, image = false } = args;
@@ -144,6 +140,14 @@ export async function readProjectReference(
   }
   const kind = active ?? projectDocumentKind(name);
   if (kind.kind === 'pdf') {
+    if (args.attach) {
+      const file = new File([bytes.slice()], name, { type: kind.mime });
+      const files = await readAttachments([file], provider, args.pages, signal);
+      const data = { path, kind: 'pdf', attached: files.map(({ name }) => name) };
+      return files[0]?.mime === 'application/pdf'
+        ? { data, attachments: files }
+        : { data, images: files };
+    }
     const { readPdfPage } = await import('./pdf-import');
     const result = await readPdfPage(bytes, name, page, image, signal);
     const preview =
@@ -177,7 +181,7 @@ export async function readProjectReference(
     return { data: { path, kind: 'image' }, images: [attachment] };
   }
   return {
-    data: { path, kind: 'text', ...sliceText(projectText(bytes), offset) },
+    data: { path, kind: 'text', ...sliceText(decodeProjectText(bytes), offset) },
   };
 }
 

@@ -67,6 +67,9 @@ const operations = {
   'recent-project-folders': [],
   'delete-project-folder': ['id'],
   'open-recent-project-folder': ['id'],
+  'chat-list': ['project'],
+  'chat-read': ['project'],
+  'chat-search': ['project'],
   'read-hierarchical-drawing': ['project', 'owner'],
   'choose-hierarchical-drawing': ['project'],
   'choose-hierarchical-save': ['project', 'owner'],
@@ -492,7 +495,15 @@ export async function createWorkspaceServer({
         409,
         'The file changed. Reopen it before renaming.',
       );
+    if (['chat-read', 'chat-list', 'chat-search'].includes(operation)) {
+      const relative = request.relative ?? '';
+      if (typeof relative !== 'string' ||
+          (relative && !relative.split('/').every(validWorkspaceName)))
+        throw new RequestError(400, 'Choose a path inside the current project.');
+      await location(clientId(request.project) + (relative ? '/' + relative : ''));
+    }
     const result = await handle({ selection }, request);
+    if (operation === 'chat-read') return { data: result };
     if (operation === 'project-library-config')
       return { ...result, config: libraryConfig(result.config, false) };
     if (

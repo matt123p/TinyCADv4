@@ -92,11 +92,16 @@ test('project chat sends the visible tab and reads linked references through pro
   pdf.addPage().text('Pin 1 VCC, pin 2 GND');
   pdf.end();
   const datasheet = await complete;
+  const projectImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7X8AAAAASUVORK5CYII=', 'base64');
   const directoryRequests = [];
   await page.exposeFunction('testProjectReference', (request) => {
     directoryRequests.push(request);
     if (request.operation === 'chat-list')
       return { entries: [{ path: 'Docs/Pins.txt', kind: 'file' }], nextOffset: null };
+    if (request.operation === 'chat-search')
+      return { matches: [{ path: 'Docs/Pins.txt', kind: 'file', line: 1, text: 'Linked pin reference' }], nextCursor: null };
+    if (request.relative === 'Docs/Pinout.png') return [...projectImage];
+    if (request.relative === 'Docs/Datasheet.pdf') return [...datasheet];
     if (request.relative !== 'Docs/Pins.txt')
       throw new Error('Choose a path inside the current project.');
     return Array.from(Buffer.from('Linked pin reference'));
@@ -120,7 +125,7 @@ test('project chat sends the visible tab and reads linked references through pro
         version: 'initial',
         data: request.id.endsWith('.pdf') ? new Uint8Array(bytes) : new TextEncoder().encode('# Initial'),
       };
-      if (request.operation === 'chat-list') return window.testProjectReference(request);
+      if (['chat-list', 'chat-search'].includes(request.operation)) return window.testProjectReference(request);
       if (request.operation === 'chat-read') return new Uint8Array(await window.testProjectReference(request));
     };
     window.dispatchEvent(new CustomEvent('tinycad:project-folder-opened', { detail: root }));
@@ -133,7 +138,12 @@ test('project chat sends the visible tab and reads linked references through pro
     requests.push(request);
     let call = {
       1: tool('list', 'list_project_files', { path: 'Docs' }),
-      2: tool('read', 'read_project_file', { path: 'Docs/Pins.txt' }),
+      2: [
+        tool('search', 'search_project_files', { query: 'pin', path: 'Docs' }),
+        tool('read', 'read_project_file', { path: 'Docs/Pins.txt' }),
+        tool('project-image', 'read_project_file', { path: 'Docs/Pinout.png' }),
+        tool('project-pdf', 'read_project_file', { path: 'Docs/Datasheet.pdf', attach: true, pages: '2' }),
+      ],
       4: tool('pdf', 'read_project_file', { path: 'Datasheet.pdf', page: 2, image: true }),
       6: tool('create', 'create_ic_symbol', {
         name: 'Datasheet part',
@@ -151,7 +161,7 @@ test('project chat sends the visible tab and reads linked references through pro
     }
     await route.fulfill({ json: { choices: [{
       finish_reason: call ? 'tool_calls' : 'stop',
-      message: call ? { role: 'assistant', tool_calls: [call] }
+      message: call ? { role: 'assistant', tool_calls: [call].flat() }
         : { role: 'assistant', content: { 3: 'Notes read.', 5: 'Datasheet read.', 8: 'Symbol packaged.' }[requests.length] },
     }] } });
   });
@@ -175,12 +185,27 @@ test('project chat sends the visible tab and reads linked references through pro
   await expect(page.getByText('Notes read.', { exact: true })).toBeVisible();
   const first = requests[0];
   expect(first.messages[0].content).toContain('project mode');
+  expect(first.tools.some(({ function: tool }) => tool.name === 'search_project_files')).toBe(true);
   expect(first.messages[1].content[0].text).toContain('Unsaved board notes');
   expect(first.messages[1].content[0].text).toContain('"unsaved":true');
   expect(requests[2].messages.find((message) => message.tool_call_id === 'read').content)
     .toContain('Linked pin reference');
+  expect(requests[2].messages.find((message) => message.tool_call_id === 'search').content)
+    .toContain('"line":1');
+  expect(requests[2].messages.find((message) => message.tool_call_id === 'project-pdf').content)
+    .toContain('Datasheet.pdf, page 2');
+  const projectMedia = requests[2].messages.at(-1).content.slice(1);
+  expect(projectMedia).toHaveLength(2);
+  expect(projectMedia[0].image_url.url).toBe(`data:image/png;base64,${projectImage.toString('base64')}`);
+  expect(projectMedia[1].image_url.url).toMatch(/^data:image\/png;base64,/);
   expect(directoryRequests.map(({ operation, project, relative }) => [operation, project, relative]))
-    .toEqual([['chat-list', '/project', 'Docs'], ['chat-read', '/project', 'Docs/Pins.txt']]);
+    .toEqual([
+      ['chat-list', '/project', 'Docs'],
+      ['chat-search', '/project', 'Docs'],
+      ['chat-read', '/project', 'Docs/Pins.txt'],
+      ['chat-read', '/project', 'Docs/Pinout.png'],
+      ['chat-read', '/project', 'Docs/Datasheet.pdf'],
+    ]);
 
   await files.getByRole('button', { name: 'Datasheet.pdf' }).click();
   await expect.poll(() => page.evaluate(() => window.testMenuState)).toEqual({ project: true, editor: 'pdf' });

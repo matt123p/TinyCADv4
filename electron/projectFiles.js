@@ -7,6 +7,7 @@ import { createDesignExportHandler } from './designExports.js';
 import { createProjectSettings } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
+import { searchProjectFiles } from './projectSearch.js';
 import { installProjectExample } from './bundledExamples.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
 import {
@@ -523,39 +524,51 @@ export function createProjectFiles({
         version: hash(data),
       };
     }
-    if (operation === 'chat-list' || operation === 'chat-read') {
-      const { project, relative = '', offset = 0 } = request;
-      const parts = typeof relative === 'string' ? relative.split('/') : [];
+    if (['chat-list', 'chat-read', 'chat-search'].includes(operation)) {
+      const { project, relative = '', offset = 0, cursor } = request;
       const visible = (name) =>
+        validProjectName(name) && includeEntry(name) &&
         name.toLowerCase() !== '.git' && !temporaryProjectFile.test(name);
+      const validRelative = (value) => typeof value === 'string' &&
+        value.length <= 4096 && value.split('/').every(visible);
       if (
         !openedRoots.has(project) ||
-        (relative === ''
-          ? operation !== 'chat-list'
-          : !parts.length || parts.some((name) =>
-              name === '.' || name === '..' || !validProjectName(name) || !visible(name)))
+        (relative === '' ? operation === 'chat-read' : !validRelative(relative))
       ) throw new Error('Choose a path inside the current project.');
 
-      const directory = operation === 'chat-list';
-      const target = path.join(project, relative);
-      if (!within(project, target, directory))
-        throw new Error('Choose a path inside the current project.');
+      const projectEntry = (relative, directory) => {
+        const target = path.join(project, relative);
+        if (!within(project, target, directory))
+          throw new Error('Choose a path inside the current project.');
+        return resolve(target, directory);
+      };
+      const listEntries = async (relative) => {
+        const target = await projectEntry(relative, true);
+        const items = await fs.readdir(target, { withFileTypes: true });
+        return items.filter((entry) => visible(entry.name) && (entry.isDirectory() || entry.isFile()));
+      };
+      const readEntry = async (relative, limit) =>
+        readFile(await projectEntry(relative, false), limit);
+      if (operation === 'chat-search') {
+        if (cursor !== undefined && (!cursor || !validRelative(cursor.path) ||
+            (relative && !cursor.path.startsWith(`${relative}/`)) ||
+            !Number.isSafeInteger(cursor.line) || cursor.line < 1))
+          throw new Error('Invalid project search cursor.');
+        return searchProjectFiles(request, listEntries, readEntry);
+      }
       if (!Number.isSafeInteger(offset) || offset < 0)
         throw new Error('Invalid directory offset.');
-      let items;
+      let entries;
       try {
-        await resolve(target, directory);
-        if (!directory) return new Uint8Array(await readFile(target, 32 * 1024 * 1024));
-        items = await fs.readdir(target, { withFileTypes: true });
+        if (operation === 'chat-read')
+          return new Uint8Array(await readEntry(relative, 32 * 1024 * 1024));
+        entries = await listEntries(relative);
       } catch (error) {
         if (error.code) throw new Error('Could not open that project file or folder.');
         throw error;
       }
-      const entries = items
-        .filter((entry) => visible(entry.name) && validProjectName(entry.name) &&
-          (entry.isDirectory() || entry.isFile()))
-        .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) ||
-          a.name.localeCompare(b.name));
+      entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) ||
+        a.name.localeCompare(b.name));
       const limit = 100;
       return {
         entries: entries.slice(offset, offset + limit).map((entry) => ({

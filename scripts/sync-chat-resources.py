@@ -1,22 +1,34 @@
 #!/usr/bin/env python3
 """Refresh the bundled skill and schema from a TinyCAD.net checkout.
 
-Usage: python3 scripts/sync-chat-resources.py [../TinyCAD.net]
+Usage: python3 scripts/sync-chat-resources.py [../TinyCAD.net] [--resources-only]
 The browser receives text/resources through read_skill_reference, never MCP.
 """
+import argparse
 import copy
 import json
 from pathlib import Path
-import sys
 import xml.etree.ElementTree as ET
 
-source = Path(sys.argv[1] if len(sys.argv) > 1 else '../TinyCAD.net')
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('source', nargs='?', default='../TinyCAD.net', type=Path)
+parser.add_argument('--resources-only', action='store_true')
+args = parser.parse_args()
+source = args.source
 destination = Path(__file__).resolve().parents[1] / 'src/chat/skill'
-files = [Path('SKILL.md'), *sorted(Path('references') / p.name for p in (source / 'skills/tinycad/references').glob('*.md')),
-         *sorted(Path('assets') / p.name for p in (source / 'skills/tinycad/assets').iterdir() if p.is_file())]
-resources = {p.as_posix(): (source / 'skills/tinycad' / p).read_text(encoding='utf-8') for p in files}
-resources['references/spice-models.md'] = (destination / 'spice-models.md').read_text(encoding='utf-8')
+skill = source / 'AI/skills/tinycad'
+if not skill.is_dir():
+    skill = source / 'skills/tinycad'
+files = [Path('SKILL.md'), *sorted(Path('references') / p.name for p in (skill / 'references').glob('*.md')),
+         *sorted(Path('assets') / p.name for p in (skill / 'assets').iterdir() if p.is_file())]
+resources = {p.as_posix(): (skill / p).read_text(encoding='utf-8') for p in files}
+# Live-editor workflows depend on this client's tools and are maintained here.
+for reference in ('editor-common', 'editor-drawing', 'editor-library', 'spice-models'):
+    resources[f'references/{reference}.md'] = (destination / f'{reference}.md').read_text(encoding='utf-8')
 (destination / 'resources.json').write_text(json.dumps(resources, indent=2) + '\n')
+if args.resources_only:
+    print(f'Updated {len(resources)} skill resources.')
+    raise SystemExit
 root = ET.fromstring((source / 'tinycad-net-service/TinyCAD.File.Service/Schema/TinyCADSchema.xsd').read_text(encoding='utf-16'))
 ns = {'xs': 'http://www.w3.org/2001/XMLSchema'}
 xs = '{' + ns['xs'] + '}'

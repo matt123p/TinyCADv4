@@ -4,6 +4,7 @@
 
 ### Added
 
+- In project mode, ask the AI assistant to browse folders, find files by name, or search saved text for matching lines. The assistant can open project PDFs and images directly as model input.
 - Open **Chat history** in the AI assistant to read recent conversations. Press **Up Arrow** in the message box to recall and edit previous prompts, or **Down Arrow** to return to your draft. Text history is stored locally for each project and the standalone editor.
 - Run TinyCAD in a browser with a self-hosted workspace. Open, create, and delete top-level workspace folders from **Open Project**, and add local files by dropping them into the project explorer. Download saved drawings from the project file tree. The server keeps files and preferences in the workspace and rejects saves based on stale versions. [Self-hosting guide](docs/self-hosted-container.md)
 - Use **Open Project** to open Google Drive projects in the browser editor, with project tabs, linked schematics, custom libraries, and **Save All**. The welcome page and recent menus list projects separately from standalone drawings.
@@ -15,6 +16,7 @@
 
 ### Changed
 
+- The AI assistant now plans named schematic sheets for designs that benefit from separating functional blocks, verifies cross-sheet connections, and refines generated IC symbols before placing or saving them.
 - Choose Local File, Google Drive, OneDrive, or Dropbox from **File → Open**. **Open Project** offers all three cloud locations. Google Drive, OneDrive, and Dropbox connect on first use through the TinyCAD.net OAuth service. The self-hosted Workspace build remains separate. [Cloud storage setup](docs/cloud-storage.md)
 - Share the renderer build script across the web, Workspace, and Electron targets and keep Electron packaging settings in `electron-builder.json`. Use `start:web` and `build:web` for the merged browser editor. The npm script list groups each target’s start and build commands at the top. Use `start:workspace` and `workspace` for live development with files in `.workspace/`. Use `run:workspace` to serve the production build.
 - Save symbol attribute fonts through DSN font tables and preserve the reserved pin font on sheets that use it.

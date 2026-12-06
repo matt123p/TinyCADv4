@@ -1,0 +1,19 @@
+# Drawing mode
+
+Create and edit the current drawing in place, preserving existing sheets, symbols, values and wiring. Never replace a populated circuit merely to add a component.
+
+## Plan the schematic sheets
+
+Use one sheet for a compact circuit. Use named schematic sheets when the user requests them, when a design has distinct functional blocks that are easier to follow separately, or when one sheet would crowd the wiring and labels. Reuse an existing relevant sheet. Keep tightly coupled circuitry together, such as an IC and its local feedback or decoupling. Choose short names such as Power, Controller or I/O that reflect the actual circuit.
+
+To add a sheet, read the live XML with `read_drawing` and use an exact `edit_drawing` patch at the current revision. Insert a sibling `<TinyCAD><NAME>Power</NAME></TinyCAD>` in the sheet sequence inside `<TinyCADSheets>`, before document-level settings and netlist types. Preserve existing sheets, identities and settings. Reread metadata, then pass the intended sheet explicitly to placement, wiring, layout and rendering tools. If the document mixes ordinary, hierarchical or simulation sheets, confirm the target by name and preview before editing. Use an exact XML patch against the named sheet when the tool's index is ambiguous.
+
+For a signal shared by two sheets, connect native LABEL anchors to the intended wires on both sheets and use exactly the same name. Give unrelated signals distinct names. Keep established supply and ground naming across the drawing using native POWER objects. Verify cross-sheet endpoints in `read_netlist`, run `validate_drawing`, and render each affected schematic sheet.
+
+## Build and verify
+
+1. Read metadata and inspect relevant nets/preview. Establish topology, supplies, component values and package-specific pins. Search each distinct component kind; use real library artwork whenever suitable.
+2. Place suitable library symbols or the refined custom symbols with `place_component(componentId, baseRevision, ...)`. Set x/y, orientation and reference to suit the user's intended functional block; otherwise the tool allocates a unique reference and a staging position. Follow the returned world-space pin hotspots for wiring. Use the refined componentId for a generated IC. If the user only asks for a symbol, leave it ready to wire; if they request a circuit, wire it as part of that circuit. Reuse componentId for repeated components rather than repeating XML.
+3. Add orthogonal wires, intended junctions and annotations through small native XML fragments with add_to_drawing. Ground and rails must be native POWER objects, with the anchor on the intended net; never imitate them with custom symbols or labels. Use net 0 for common ground and keep intentional ground domains distinct. Use native NOTE_TEXT for explanatory paragraphs, not component fields. Verify connectivity with read_netlist and validate_drawing, both using the current document when definition is omitted.
+4. Finish layout with `auto_layout(baseRevision, sheet, ...)` directly on each relevant sheet. It reads and applies the live drawing atomically; do not export it or copy XML through auto_tidy_drawing/set_drawing. Use fresh item IDs from metadata/validation for locks and selections. Require physical/electrical and serialization connectivity checks to pass. Inspect layoutQuality, phaseProgress, stopped and remaining diagnostics: a successful call or zero electrical errors does not prove clean layout. Continue targeted bounded phases/groups if they improve the relevant metrics; do not repeat unproductive calls. Correct persistent body/text collisions or routing issues with focused edits and repeat validation/layout.
+5. Render the current document after the final edit/layout and inspect the image. Report remaining electrical/layout issues and assumptions honestly. The deliverable is already in the drawing; no download offer is necessary. Call export_file only on explicit request.

@@ -402,3 +402,36 @@ test('development API starts without a renderer build and installs project examp
     ),
   );
 });
+
+test('workspace lists, reads, and searches project references within the open project', async (t) => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-workspace-chat-files-'));
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const url = await start(t, workspace);
+  const project = '/Example';
+  await fs.mkdir(path.join(workspace, project, '.tinycad-private'), { recursive: true });
+  await fs.writeFile(path.join(workspace, project, 'Notes.txt'), 'Pin 1 is ground.');
+  assert.equal((await request(url, { operation: 'open-project-folder', id: project })).status, 200);
+  const listing = await request(url, { operation: 'chat-list', project });
+  assert.deepEqual(listing.value.entries, [{ path: 'Notes.txt', kind: 'file' }]);
+  const read = await request(url, { operation: 'chat-read', project, relative: 'Notes.txt' });
+  assert.equal(read.value.data, 'Pin 1 is ground.');
+  await fs.mkdir(path.join(workspace, project, 'Docs'));
+  await fs.writeFile(path.join(workspace, project, 'Docs', 'Pins.csv'), 'Pin,Net\n2,Ground');
+  await fs.writeFile(path.join(workspace, project, '.tinycad-private', 'Notes.txt'), 'Private ground');
+  const search = (options) => request(url, { operation: 'chat-search', project, ...options });
+  const matches = await search({ query: 'ground' });
+  assert.equal(matches.status, 200);
+  assert.deepEqual(matches.value.matches, [
+    { path: 'Docs/Pins.csv', kind: 'file', line: 2, text: '2,Ground' },
+    { path: 'Notes.txt', kind: 'file', line: 1, text: 'Pin 1 is ground.' },
+  ]);
+  assert.equal(matches.value.nextCursor, null);
+  assert.equal((await search({ query: 'ground', relative: '.tinycad-private' })).status, 400);
+  assert.equal((await search({ query: 'ground', project: '/' })).status, 400);
+  for (const relative of ['../Example/Notes.txt', '.tinycad-private'])
+    assert.equal((await request(url, { operation: 'chat-read', project, relative })).status, 400);
+  if (os.platform() !== 'win32') {
+    await fs.symlink('Notes.txt', path.join(workspace, project, 'Link.txt'));
+    assert.equal((await request(url, { operation: 'chat-read', project, relative: 'Link.txt' })).status, 400);
+  }
+});

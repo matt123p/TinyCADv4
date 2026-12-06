@@ -31,7 +31,8 @@ export async function serverStorage(request: {
         Uint8Array.from(atob(header), (c) => c.charCodeAt(0)),
       ),
     );
-    return { ...result, data: new Uint8Array(await response.arrayBuffer()) };
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return request.operation === 'chat-read' ? bytes : { ...result, data: bytes };
   }
   if (!response.ok) {
     const details = await response.json().catch((): undefined => undefined);

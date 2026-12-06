@@ -10,6 +10,8 @@ const {
   createTransport,
   byokAuth,
   listProviderModels,
+  toolPayload,
+  withToolAttachments,
 } = loadComponent('src/chat/providers.ts', {
   './thinking': thinkingModule,
   './stream': loadComponent('src/chat/stream.ts', {}),
@@ -1095,13 +1097,32 @@ const chatgptModule = loadComponent('src/chat/chatgpt.ts', {
   './response-output': loadComponent('src/chat/response-output.ts', {}),
   './citations': loadComponent('src/chat/citations.ts', {}),
   '../io/apiServer': { isElectron: false },
-  './providers': {
-    toolPayload: loadComponent('src/chat/providers.ts', {
-      './thinking': thinkingModule,
-    }).toolPayload,
-  },
+  './providers': { toolPayload, withToolAttachments },
   './thinking': thinkingModule,
   './errors': loadComponent('src/chat/errors.ts', {}),
+});
+test('native project PDFs follow all tool replies using the upload input format', () => {
+  const messages = [
+    { role: 'user', text: 'Read the datasheet' },
+    { role: 'assistant', calls },
+    { role: 'tool', call: calls[0], result: { data: { path: 'Docs/datasheet.pdf' }, attachments: [pdf] } },
+    { role: 'tool', call: calls[1], result: { data: {} } },
+  ];
+  const openai = providerRequest(settings('openai'), messages, 'skill', []);
+  assert.deepEqual(openai.body.messages.slice(-3).map(({ role }) => role), ['tool', 'tool', 'user']);
+  assert.equal(openai.body.messages.at(-1).content.at(-1).file.file_data, 'data:application/pdf;base64,aGVsbG8=');
+
+  const anthropic = providerRequest(settings('anthropic'), messages, 'skill', []);
+  assert.deepEqual(anthropic.body.messages.at(-1).content.map(({ type }) => type), ['tool_result', 'tool_result', 'text', 'document']);
+
+  const gemini = providerRequest(settings('gemini'), messages, 'skill', []);
+  const parts = gemini.body.contents.at(-1).parts;
+  assert.equal(parts[1].functionResponse.id, calls[1].id);
+  assert.deepEqual(parts.at(-1).inlineData, { mimeType: pdf.mime, data: pdf.data });
+
+  const chatgpt = chatgptModule.chatGPTRequest(settings('openai'), messages, 'skill', []);
+  assert.equal(chatgpt.input.at(-2).call_id, calls[1].id);
+  assert.equal(chatgpt.input.at(-1).content.at(-1).type, 'input_file');
 });
 test('ChatGPT plan request uses stateless Responses, namespaced local tools, files and exact signed history', () => {
   const native = {

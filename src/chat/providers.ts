@@ -41,6 +41,19 @@ function claudeFile(f: Attachment) {
     source: { type: 'base64', media_type: f.mime, data: f.data },
   };
 }
+export function* withToolAttachments(messages: ChatMessage[]) {
+  let attachments: Attachment[] = [];
+  for (const [index, message] of messages.entries()) {
+    yield message;
+    if (message.role !== 'tool') continue;
+    attachments.push(...(message.result.attachments ?? []));
+    if (attachments.length && messages[index + 1]?.role !== 'tool') {
+      // Use the same input format as uploaded files after all tool replies.
+      yield { role: 'user', text: 'Project files returned by the preceding tool calls.', attachments } satisfies ChatMessage;
+      attachments = [];
+    }
+  }
+}
 export function providerRequest(
   settings: ProviderSettings,
   messages: ChatMessage[],
@@ -51,7 +64,7 @@ export function providerRequest(
   const thinking = thinkingParameters(settings);
   if (provider === 'anthropic') {
     const native: any[] = [];
-    for (const m of messages) {
+    for (const m of withToolAttachments(messages)) {
       const content =
         m.role === 'assistant'
           ? m.native ?? [
@@ -99,7 +112,7 @@ export function providerRequest(
   }
   if (provider === 'gemini') {
     const contents: any[] = [];
-    for (const m of messages) {
+    for (const m of withToolAttachments(messages)) {
       const parts =
         m.role === 'assistant'
           ? m.native ?? [
@@ -171,7 +184,7 @@ export function providerRequest(
       });
     images = [];
   };
-  for (const m of messages) {
+  for (const m of withToolAttachments(messages)) {
     if (m.role !== 'tool') flushImages();
     if (m.role === 'tool') {
       native.push({

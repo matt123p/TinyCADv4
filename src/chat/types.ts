@@ -30,6 +30,7 @@ export interface ToolCall {
 export interface ToolResult {
   data: unknown;
   images?: Attachment[];
+  attachments?: Attachment[];
   error?: boolean;
 }
 export interface ChatProgress {
