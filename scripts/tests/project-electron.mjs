@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
 import {
   copyFile,
   mkdir,
@@ -11,7 +12,9 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import PDFDocument from 'pdfkit';
 import { _electron, expect } from 'playwright/test';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
@@ -60,7 +63,11 @@ const sourceFixtures = [
 try {
   await mkdir(project);
   const marker = path.join(project, 'Circuit.tcproject');
+  const pdf = new PDFDocument();
+  const pdfOutput = pdf.pipe(createWriteStream(path.join(project, 'Datasheet.pdf')));
+  pdf.text('Project PDF preview').addPage().text('Second page').end();
   await Promise.all([
+    finished(pdfOutput),
     copyFile(
       path.join(repository, 'examples/simulation/voltage-divider.dzn'),
       path.join(project, 'Divider.dzn'),
@@ -70,6 +77,11 @@ try {
       path.join(project, 'Charging.dzn'),
     ),
     writeFile(path.join(project, 'Notes.md'), '# Initial\n'),
+    writeFile(
+      path.join(project, 'Long table.csv'),
+      'Part,Description\r\n' + Array.from({ length: 125 }, (_, index) =>
+        `P${index + 1},Part ${index + 1}\r\n`).join(''),
+    ),
     writeFile(path.join(project, 'tCad2.dzn'), ''),
     writeFile(
       path.join(project, 'Preview.svg'),
@@ -87,6 +99,21 @@ try {
     ),
   ]);
   let page = await launch();
+  await page.evaluate(() => {
+    const endpoint = 'http://localhost:11434/v1';
+    localStorage.setItem('tinycad.chat.settings.v1', JSON.stringify({
+      provider: 'ollama', endpoint, model: 'test-local',
+    }));
+    localStorage.setItem('tinycad.chat.connection.v1', JSON.stringify({
+      kind: 'local', provider: 'ollama', endpoint, models: ['test-local'],
+    }));
+  });
+  await page.reload();
+  const toolbarFileMenu = () =>
+    page.getByRole('toolbar').getByRole('button', { name: 'File', exact: true });
+  await expect(toolbarFileMenu()).toHaveCount(0);
+  const welcome = page.getByRole('dialog', { name: /TinyCAD/ });
+  await expect(welcome).toBeVisible();
   await desktop.evaluate(({ BrowserWindow, dialog, Menu }, folder) => {
     dialog.showOpenDialog = async () => ({
       canceled: false,
@@ -100,6 +127,7 @@ try {
       .find(({ label }) => label === 'Open Project Folder…')
       .click(undefined, window);
   }, project);
+  await expect(welcome).toBeHidden();
 
   const files = () => page.getByRole('region', { name: 'Project Files' });
   const tabs = () => page.getByLabel('Open files');
@@ -134,6 +162,8 @@ try {
     (await tabs().boundingBox()).x - (left.x + left.width);
   await expect(page.locator('.side-panel-container')).toHaveCount(1);
   await expect(files()).toBeVisible();
+  await expect(toolbar()).toBeVisible();
+  await expect(toolbarFileMenu()).toHaveCount(0);
   await expect(activityBar().getByRole('button').first()).toHaveAccessibleName(
     'Hide side panel',
   );
@@ -224,15 +254,42 @@ try {
   const toolbarHeight = (
     await page.locator('.toolbar-container:visible').boundingBox()
   ).height;
+  const [pdfFrame] = await Promise.all([
+    page.waitForEvent('framenavigated', (frame) =>
+      frame.url().startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')),
+    open('Datasheet.pdf'),
+  ]);
+  await expect(page.locator('iframe[title="Datasheet.pdf"]')).toBeVisible();
+  await expect(pdfFrame.locator('pdf-viewer viewer-page-selector input')).toBeVisible();
+  await button('Close Datasheet.pdf').click();
   await open('Preview.svg');
   await expect(page.getByRole('img', { name: 'Preview.svg' })).toBeVisible();
   await expect(
     toolbar().getByRole('button', { name: 'Save', exact: true }),
   ).toBeDisabled();
   const chat = toolbar().getByRole('button', { name: 'Chat', exact: true });
+  await desktop.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    globalThis.editableContextMenus = [];
+    Menu.prototype.popup = function (...args) {
+      if (this.items.some(({ role }) => role === 'cut')) {
+        globalThis.editableContextMenus.push(this.items.map(({ label }) =>
+          label.replaceAll('&', '').split(' (')[0],
+        ));
+        return;
+      }
+      return popup.apply(this, args);
+    };
+  });
+  const editableContextMenus = () => desktop.evaluate(() => globalThis.editableContextMenus);
+  const textContextMenu = expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste']);
   await chat.click();
   await expect(page.locator('#tinycad-chat')).toBeVisible();
   await expect(chat).toHaveAttribute('aria-expanded', 'true');
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await expect(message).toBeEditable();
+  await message.click({ button: 'right' });
+  await expect.poll(editableContextMenus).toEqual([textContextMenu]);
   await chat.click();
   await expect(page.locator('#tinycad-chat')).toBeHidden();
   await toolbar().getByRole('button', { name: 'Language menu' }).click();
@@ -266,19 +323,6 @@ try {
     .locator('.sheetbar:visible .sheet-heading-on')
     .getAttribute('class');
 
-  await desktop.evaluate(({ Menu }) => {
-    const popup = Menu.prototype.popup;
-    Menu.prototype.popup = function (...args) {
-      if (this.items.some(({ role }) => role === 'cut')) {
-        globalThis.projectEditorContextItems = this.items.map(({ label }) =>
-          label.replaceAll('&', ''),
-        );
-        return;
-      }
-      return popup.apply(this, args);
-    };
-  });
-
   for (const [name, content, token, expected] of sourceFixtures) {
     await open(name);
     await expect(edit(name)).toHaveValue(
@@ -305,13 +349,7 @@ try {
     if (name === 'UTF16.txt') {
       await edit(name).fill('Revised UTF-16\n');
       await edit(name).click({ button: 'right' });
-      await expect
-        .poll(() =>
-          desktop.evaluate(() => globalThis.projectEditorContextItems),
-        )
-        .toEqual(
-          expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste']),
-        );
+      await expect.poll(editableContextMenus).toEqual([textContextMenu, textContextMenu]);
       await menu('Edit', 'Undo');
       await expect(edit(name)).toHaveValue('Plain text in UTF-16\n');
       await menu('Edit', 'Redo');
@@ -332,6 +370,11 @@ try {
   }
   for (const [name, separator] of tableFixtures) {
     await open(name);
+    await expect(view('Table')).toHaveAttribute('aria-selected', 'true');
+    const table = page.getByRole('table', { name, exact: true });
+    await expect(table.getByRole('columnheader')).toHaveText(['Part', 'Description']);
+    await view('Table').press('ArrowLeft');
+    await expect(view('Text')).toBeFocused();
     await expect(edit(name)).toBeEditable();
     await expect(tokens(name, '.hljs-punctuation')).toHaveCount(2);
     assert.equal(
@@ -344,9 +387,7 @@ try {
     await view('Text').press('ArrowRight');
     await expect(view('Table')).toBeFocused();
     await expect(view('Table')).toHaveAttribute('aria-selected', 'true');
-    const cells = page
-      .getByRole('table', { name, exact: true })
-      .getByRole('row')
+    const cells = table.getByRole('row')
       .nth(1)
       .getByRole('cell');
     await expect(cells.first()).toHaveText('001');
@@ -375,12 +416,47 @@ try {
     await button(`Close ${name}`).click();
   }
 
+  await open('Long table.csv');
+  const tableRegion = page.getByRole('region', { name: 'Delimited data' });
+  const header = tableRegion.getByRole('columnheader', { name: 'Part', exact: true });
+  const headerTop = (await header.boundingBox()).y;
+  await tableRegion.evaluate((element) => { element.scrollTop = 200; });
+  await expect.poll(() => tableRegion.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(async () => (await header.boundingBox()).y).toBeCloseTo(headerTop);
+  await expect.poll(() => tableRegion.evaluate((element) => {
+    const outer = [element.closest('.project-document-editor'), element.closest('.project-document-area')];
+    return outer.every((container) =>
+      !['auto', 'scroll'].includes(getComputedStyle(container).overflowY));
+  })).toBe(true);
+  await button('Next').click();
+  await expect(header).toBeVisible();
+  await expect(tableRegion.getByRole('cell', { name: 'P101', exact: true })).toBeVisible();
+  await button('Separator').click();
+  await page.getByRole('menuitemradio', { name: 'Semicolon (;)', exact: true }).click();
+  await expect(tableRegion.getByRole('columnheader', { name: 'Part,Description', exact: true })).toBeVisible();
+  await button('Separator').click();
+  await page.getByRole('menuitemradio', { name: 'Auto', exact: true }).click();
+  await expect(header).toBeVisible();
+  await button('Close Long table.csv').click();
+
   await files().getByRole('button', { name: 'Divider.dzn' }).dblclick();
   await files().getByRole('button', { name: 'Charging.dzn' }).dblclick();
   await expect(tab('Charging.dzn')).toHaveAttribute('aria-pressed', 'true');
   await expect(saveAll()).toBeVisible();
   await tab('Divider.dzn').click();
   await expect(tab('Divider.dzn')).toHaveAttribute('aria-pressed', 'true');
+  const bomFile = path.join(project, 'Divider.csv');
+  await menu('Tools', 'Bill of Materials');
+  await expect(tab('Divider.csv •')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('table', { name: 'Divider.csv', exact: true })
+    .getByRole('columnheader', { name: 'Reference', exact: true })).toBeVisible();
+  await expect(page.locator('table.bomTable')).toHaveCount(0);
+  await assert.rejects(stat(bomFile), { code: 'ENOENT' });
+  await menu('File', 'Save');
+  await expect(tab('Divider.csv')).toHaveAttribute('aria-pressed', 'true');
+  assert.match(await readFile(bomFile, 'utf8'), /^Reference,Quantity,Name,/);
+  await button('Close Divider.csv').click();
+  await tab('Divider.dzn').click();
   const originalDrawing = await readFile(path.join(project, 'Divider.dzn'));
   await desktop.evaluate(({ BrowserWindow, Menu }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -658,6 +734,9 @@ try {
   ).toBeVisible();
   await button('Close project').click();
   await expect(tabs()).toHaveCount(0);
+  await menu('Tools', 'Bill of Materials');
+  await expect(page.locator('.sheetbar').getByText('BOM', { exact: true })).toBeVisible();
+  await expect(page.locator('table.bomTable')).toBeVisible();
 
   await desktop.close();
   desktop = undefined;

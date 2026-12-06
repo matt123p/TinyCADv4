@@ -25,13 +25,25 @@ type Asset = { kind: 'image' | 'pdf'; bytes: Uint8Array };
 export type ProjectDocument = ProjectDocumentLocation & {
   version: string;
   mime: string;
+  draft?: boolean;
 } & (Text | Asset);
 export type SaveSummary = {
   saved: string[];
   failed: { name: string; message: string }[];
 };
 export const dirtyProjectDocument = (file: ProjectDocument) =>
-  file.kind === 'text' && file.value !== file.saved;
+  file.kind === 'text' && (file.draft || file.value !== file.saved);
+
+function availableFileName(name: string, occupied: string[]) {
+  const names = new Set(occupied.map((entry) => entry.toLowerCase()));
+  const extension = /\.[^.]+$/.exec(name)?.[0] ?? '';
+  const stem = name.slice(0, name.length - extension.length);
+  let candidate = name;
+  for (let number = 2; names.has(candidate.toLowerCase()); number++) {
+    candidate = `${stem} (${number})${extension}`;
+  }
+  return candidate;
+}
 
 function openDocument(
   location: ProjectDocumentLocation,
@@ -90,7 +102,7 @@ async function readDocument(
   return openDocument(location, type, data, version);
 }
 
-export function useProjectDocuments() {
+export function useProjectDocuments(onSavedLocation: (previousId: string, id: string) => void) {
   const [files, setFiles] = useState<ProjectDocument[]>([]);
   const [active, setActive] = useState<string>();
   const [writing, setWriting] = useState<ReadonlySet<string>>(new Set());
@@ -98,6 +110,7 @@ export function useProjectDocuments() {
   const pending = useRef(new Set<string>());
   const openEpoch = useRef(0);
   const projectEpoch = useRef(0);
+  const draftNumber = useRef(0);
 
   const update = useCallback(
     (change: (files: ProjectDocument[]) => ProjectDocument[]) => {
@@ -128,6 +141,21 @@ export function useProjectDocuments() {
     return true;
   }
 
+  function createDraft(folder: string, suggestedName: string, text: string) {
+    const id = 'draft:' + ++draftNumber.current;
+    const name = availableFileName(suggestedName, current.current
+      .filter((file) => file.folder === folder)
+      .map((file) => file.name));
+    const file = openDocument(
+      { id, name, folder, ancestors: [] },
+      projectDocumentKind(name),
+      new TextEncoder().encode(text),
+      '',
+    );
+    update((files) => [...files, { ...file, draft: true }]);
+    select(id);
+  }
+
   function edit(id: string, value: string) {
     update((files) =>
       files.map((file) =>
@@ -144,23 +172,37 @@ export function useProjectDocuments() {
     pending.current.add(id);
     setWriting(new Set(pending.current));
     try {
-      const { version } = await projectRequest({
+      let name = file.name;
+      if (file.draft) {
+        const entries = await projectRequest({ operation: 'list', folder: file.folder, tree: true });
+        name = availableFileName(name, [
+          ...entries.map((entry) => entry.name),
+          ...current.current.filter((item) =>
+            item.id !== id && item.folder === file.folder).map((item) => item.name),
+        ]);
+      }
+      const saved = await projectRequest({
         operation: 'write',
-        id,
+        id: file.draft ? undefined : id,
         folder: file.folder,
-        name: file.name,
-        version: file.version,
+        name,
+        version: file.draft ? undefined : file.version,
         data: encodeText(file),
         mediaType: file.mime,
       });
       update((files) =>
         files.map((item) =>
           item.id === id && item.kind === 'text'
-            ? { ...item, version, saved: file.value }
+            ? { ...item, ...saved, draft: false, saved: file.value }
             : item,
         ),
       );
+      if (saved.id !== id) {
+        setActive((selected) => selected === id ? saved.id : selected);
+        onSavedLocation(id, saved.id);
+      }
       window.dispatchEvent(new Event(projectFilesChanged));
+      return saved.id;
     } finally {
       pending.current.delete(id);
       setWriting(new Set(pending.current));
@@ -171,8 +213,8 @@ export function useProjectDocuments() {
     const summary: SaveSummary = { saved: [], failed: [] };
     for (const item of current.current.filter(dirtyProjectDocument)) {
       try {
-        await save(item.id);
-        const latest = current.current.find(({ id }) => id === item.id);
+        const savedId = await save(item.id);
+        const latest = current.current.find(({ id }) => id === (savedId ?? item.id));
         if (latest && dirtyProjectDocument(latest))
           throw new Error('New edits were made while saving.');
         summary.saved.push(item.name);
@@ -248,6 +290,7 @@ export function useProjectDocuments() {
     writing,
     select,
     open,
+    createDraft,
     edit,
     save,
     saveAll,

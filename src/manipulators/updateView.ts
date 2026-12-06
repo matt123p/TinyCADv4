@@ -288,62 +288,26 @@ export class updateView {
 
   // Get the selected symbol
   getSelectedSymbol(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && a.NodeName === DocItemTypes.Symbol) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item?.NodeName === DocItemTypes.Symbol ? item : null;
   }
 
   // Get the selected pin
   getSelectedPin(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && a.NodeName === DocItemTypes.Pin) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item?.NodeName === DocItemTypes.Pin ? item : null;
   }
 
   // Get the selected text handler
   getSelectedText(view: dsnView, sheet: dsnSheet): DocItem {
-    // Get a union of all of the styles of the selected objects
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && isText(a)) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item && isText(item) ? item : null;
   }
 
   // The selected item
   getSelected(view: dsnView, sheet: dsnSheet): DocItem {
-    // Get a union of all of the styles of the selected objects
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      return a;
-    }
-
-    return null;
+    if (!sheet || view._selected_array.length !== 1) return null;
+    return sheet.items.find((item) => item._id === view._selected_array[0]);
   }
 
   // Zoom
@@ -372,29 +336,14 @@ export class updateView {
   }
 
   can_rotate(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length > 1) {
-      return true;
-    } else if (view._selected_array.length === 1) {
-      let a = sheet.items.find((e) => {
-        return e._id === view._selected_array[0];
-      });
-
-      const updater_a = updateFactory(a);
-      return a && updater_a.can_rotate();
-    }
-
-    return false;
+    if (!sheet) return false;
+    if (view._selected_array.length > 1) return true;
+    const item = this.getSelected(view, sheet);
+    return !!item && updateFactory(item).can_rotate();
   }
 
   can_flip(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let a = sheet.items.find((e) => {
-        return e._id === view._selected_array[0];
-      });
-      return a && a.NodeName === DocItemTypes.Symbol;
-    }
-
-    return false;
+    return !!this.getSelectedSymbol(view, sheet);
   }
 
   // The user is adding an item to the document
@@ -3797,17 +3746,15 @@ export class updateView {
         case DocItemTypes.Symbol:
           {
             if (ObjPtr.hierarchicalFile !== undefined) break;
-            const myRefDes = prefix + ObjPtr.text.find(
-              (a) => a.description === 'Ref',
-            ).value;
-            const myName = ObjPtr.text.find(
-              (a) => a.description === 'Name',
-            ).value;
+            const ref = ObjPtr.text.find((field) => field.description === 'Ref')?.value;
+            const myRefDes = ref ? prefix + ref : '';
+            const myName = ObjPtr.text.find((field) => field.description === 'Name')?.value ||
+              ObjPtr._symbol?.name?.value || '';
 
             const attribute = (name: BomAttributeName) =>
               (ObjPtr.text.find((field) => field.description === name) ??
-                ObjPtr.text.find((field) => bomAttributeName(field.description) === name))
-                ?.value.trim() ?? '';
+                ObjPtr.text.find((field) => bomAttributeName(field.description ?? '') === name))
+                ?.value?.trim() ?? '';
             const Vendor = attribute('Vendor');
             const SKU = attribute('SKU');
             const Price = parseBomPrice(attribute('Price'));
@@ -3818,15 +3765,17 @@ export class updateView {
                 be.Vendor === Vendor && be.SKU === SKU && be.Price === Price && be.WebLink === WebLink,
             );
             if (bomEntry) {
-              bomEntry.References.push(myRefDes);
-              bomEntry.References.sort((a, b) => a.localeCompare(b));
+              if (myRefDes) {
+                bomEntry.References.push(myRefDes);
+                bomEntry.References.sort((a, b) => a.localeCompare(b));
+              }
               ++bomEntry.Quantity;
             } else {
               bom = [
                 ...bom,
                 {
                   Name: myName,
-                  References: [myRefDes],
+                  References: myRefDes ? [myRefDes] : [],
                   Quantity: 1,
                   Vendor,
                   SKU,

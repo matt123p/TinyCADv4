@@ -36,6 +36,7 @@ async function withPdf<T>(
   const task = pdfjs.getDocument({
     data: bytes,
     enableXfa: false,
+    wasmUrl: new URL(`pdfjs/${pdfjs.version}/wasm/`, document.baseURI).href,
   });
   const abort = () => {
     void task.destroy();

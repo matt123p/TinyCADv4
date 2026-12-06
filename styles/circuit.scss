@@ -543,10 +543,11 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .project-document-editor { padding: 8px; }
+.project-pdf-document { overflow: auto; }
 
 .project-document-editor.project-text-document,
 .project-document-editor.project-image-document { padding: 0; }
@@ -656,6 +657,13 @@
 
 .project-asset-preview { text-align: center; }
 .project-asset-preview canvas { max-width: 100%; height: auto; }
+
+.project-native-pdf {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
 .project-markdown-preview {
   flex: 1;
   min-height: 0;
@@ -672,7 +680,14 @@
 }
 
 .project-table-panel[hidden] { display: none; }
-.project-table-controls { flex-shrink: 0; }
+.project-table-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 4px;
+  padding-top: 4px;
+}
 
 .project-table-scroll {
   flex: 1;
@@ -681,19 +696,37 @@
 }
 
 .project-table-scroll table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: max-content;
   min-width: 100%;
 }
 
+.project-table-scroll th,
 .project-table-scroll td {
   padding: 4px 8px;
-  border: 1px solid var(--colorNeutralStroke2);
+  border-inline-end: 1px solid var(--colorNeutralStroke2);
+  border-block-end: 1px solid var(--colorNeutralStroke2);
   vertical-align: top;
   white-space: pre-wrap;
 }
 
-.project-table-scroll tr:nth-child(even) {
+.project-table-scroll th:first-child,
+.project-table-scroll td:first-child {
+  border-inline-start: 1px solid var(--colorNeutralStroke2);
+}
+
+.project-table-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-block-start: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground3);
+  font-weight: 600;
+  text-align: start;
+}
+
+.project-table-scroll tbody tr:nth-child(even) {
   background-color: var(--colorNeutralBackground2);
 }
 

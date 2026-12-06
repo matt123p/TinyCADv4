@@ -104,7 +104,7 @@ export async function readProjectReference(
       data: {
         path,
         kind: 'text',
-        unsaved: active.saved !== active.value,
+        unsaved: !!active.draft || active.saved !== active.value,
         ...sliceText(active.value, offset),
       },
     };

@@ -124,24 +124,10 @@ function createWindow({ openAbout = false } = {}) {
     webPreferences: {
       nodeIntegration: false, // Important for security
       contextIsolation: true, // Prevents direct access to Node APIs
+      plugins: true, // Chromium's inline PDF viewer
       additionalArguments,
       preload: path.join(__dirname, './preload.js')
     },
-  });
-
-  mainWindow.webContents.on('context-menu', (_event, { isEditable, editFlags }) => {
-    if (!isEditable) return;
-    Menu.buildFromTemplate([
-      { label: getMenuLabel('undo', 'Undo'), click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
-      { label: getMenuLabel('redo', 'Redo'), click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
-      { type: 'separator' },
-      { role: 'cut', enabled: editFlags.canCut },
-      { role: 'copy', enabled: editFlags.canCopy },
-      { role: 'paste', enabled: editFlags.canPaste },
-      { role: 'delete', enabled: editFlags.canDelete },
-      { type: 'separator' },
-      { role: 'selectAll', enabled: editFlags.canSelectAll },
-    ]).popup({ window: mainWindow });
   });
 
   function updateMenu() {
@@ -310,6 +296,7 @@ function createWindow({ openAbout = false } = {}) {
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            plugins: true,
             additionalArguments,
             preload: path.join(__dirname, './preload.js')
           }
@@ -333,9 +320,13 @@ function createWindow({ openAbout = false } = {}) {
 
     const items = isEditable
       ? [
+        { label: getMenuLabel('undo', 'Undo'), click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
+        { label: getMenuLabel('redo', 'Redo'), click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
+        { type: 'separator' },
         { role: 'cut', enabled: editFlags.canCut },
         { role: 'copy', enabled: editFlags.canCopy },
         { role: 'paste', enabled: editFlags.canPaste },
+        { role: 'delete', enabled: editFlags.canDelete },
         { type: 'separator' },
         { role: 'selectAll', enabled: editFlags.canSelectAll },
       ]

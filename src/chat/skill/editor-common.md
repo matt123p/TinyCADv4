@@ -16,7 +16,7 @@ Use `read_metadata`, `read_netlist` and `render_drawing` to inspect the current 
 
 Keep replies concise; do not paste XML, netlists, tool details or large previews into final messages unless asked. Summarize what changed and material remaining assumptions. Export only when the user explicitly requests a file. Do not claim simulation, hardware testing, PCB readiness or verified datasheet facts without evidence.
 
-For purchasing fields or PCB footprint assignment, read `references/symbol-information.md`.
+When asked to update or fill in purchasing information for placed parts, apply the verified details to the live schematic with `update_part_attributes` before replying. Use `read_metadata` to identify the placed parts and revision, then use `web_search` for supplier evidence when it is available and needed. Follow `references/symbol-information.md` for purchasing fields and PCB footprints. Summarize the applied changes and unresolved fields after the edit.
 
 ## Refine generated IC artwork
 

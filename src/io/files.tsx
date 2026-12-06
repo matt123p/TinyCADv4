@@ -5,7 +5,7 @@ import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBr
 import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
 import { browserProjectHost, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
-import { projectFilesChanged } from './projectStorage';
+import { newProjectDocument, projectFilesChanged } from './projectStorage';
 import { newProjectDesign, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
@@ -1340,18 +1340,28 @@ export function handleMenuCommand(command: string) {
       case 'tools-annotate':
         dispatch(actionSelectDialog('annotate', null));
         break;
-      case 'tools-bom':
+      case 'tools-bom': {
         trackFeature('advanced_feature_used', { feature_name: 'bill_of_materials' });
-        if (state.schematicTabs?.projectRoot) {
+        const project = state.schematicTabs?.projectRoot;
+        if (project) {
           void import('./projects').then(({ readCurrentHierarchy }) => readCurrentHierarchy(state))
             .then((linked) => {
-              if (getState().docStore.present.drawing === state.docStore.present.drawing)
-                dispatch(actionBomGenerate(linked));
+              const current = getState();
+              if (current.schematicTabs?.projectRoot !== project ||
+                  current.docStore.present.drawing !== state.docStore.present.drawing) return;
+              window.dispatchEvent(new CustomEvent(newProjectDocument, {
+                detail: {
+                  project,
+                  name: designExportName(state.altStore.file.name, 'bom'),
+                  text: bomCsv(new updateDrawing().makeBomForDrawing(linked)),
+                },
+              }));
             }).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
         } else {
           dispatch(actionBomGenerate());
         }
         break;
+      }
       case 'tools-netlist':
         dispatch(actionSelectDialog('netlist', null));
         break;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { runRegression } from './run-regression.mjs';
 
-test('BOM retains purchasing attributes, groups equivalent prices and exports quantity totals', async () => {
+test('BOM exports purchasing details and preserves the schematic selection when opened and closed', async () => {
   await runRegression(String.raw`
     import assert from 'node:assert/strict';
     import { readFileSync } from 'node:fs';
@@ -12,8 +12,11 @@ test('BOM retains purchasing attributes, groups equivalent prices and exports qu
     import { NetlistWorkerState } from './src/web-worker/netlistState';
     import { updateDrawing } from './src/manipulators/updateDrawing';
     import { updateSymbol } from './src/manipulators/updateSymbol';
+    import { updateView } from './src/manipulators/updateView';
     import { totalBomPrice } from './src/model/dsnBomEntry';
     import { DocItemTypes } from './src/model/dsnItem';
+    import { actionBomClose, actionBomGenerate } from './src/state/dispatcher/AppDispatcher';
+    import { activeSheet, DocStoreReducer } from './src/state/stores/docStoreReducer';
     import { XMLBuilder } from './src/util/xmlbuilder';
 
     globalThis.document = { createElement: () => ({ getContext: () => ({
@@ -83,7 +86,48 @@ test('BOM retains purchasing attributes, groups equivalent prices and exports qu
     const legacy = new updateDrawing().makeBomForDrawing(drawing);
     assert.equal(legacy.length, 1);
     assert.equal(legacy[0].Quantity, 1);
+    assert.deepEqual(
+      [legacy[0].Vendor, legacy[0].SKU, legacy[0].Price, legacy[0].WebLink],
+      ['', '', '', ''],
+    );
     assert.equal(bomCsv(legacy).split('\r\n').length, 2);
+
+    drawing.sheets[0].items = [{
+      ...original,
+      text: [
+        ...original.text,
+        { description: 'SKU', value: '  ' },
+        { description: 'Price', value: undefined },
+        { description: 'web link', value: ' https://example.test/resistor ' },
+      ],
+    }];
+    const incompletePurchasing = new updateDrawing().makeBomForDrawing(drawing);
+    assert.deepEqual(Papa.parse(bomCsv(incompletePurchasing)).data[1], [
+      legacy[0].References[0], '1', legacy[0].Name, '', '', '',
+      'https://example.test/resistor', '',
+    ]);
+
+    drawing.sheets[0].items = [
+      original,
+      {
+        ...original,
+        text: original.text
+          .filter(({ description }) => description !== 'Name')
+          .map((field) => field.description === 'Ref' ? { ...field, value: 'Z9' } : field),
+      },
+      {
+        ...original,
+        text: original.text.filter(({ description }) => description !== 'Ref'),
+      },
+    ];
+    const incomplete = new updateDrawing().makeBomForDrawing(
+      read(xml.to_dsn(drawing, true, true).tostring()),
+    );
+    assert.deepEqual(incomplete.map(({ Name, References, Quantity }) => [
+      Name, References, Quantity,
+    ]), [
+      [legacy[0].Name, [...legacy[0].References, 'Z9'], 3],
+    ]);
 
     drawing.sheets[0].items = [new updateSymbol(original).setInformation([
       { name: 'Package', value: 'RES_0603' },
@@ -93,5 +137,33 @@ test('BOM retains purchasing attributes, groups equivalent prices and exports qu
     for (const format of ['PADS-PCB', 'PADS-PCB-WITH-VALUE', 'Eagle SCR', 'Protel']) {
       assert.match(netlistContents('Example.dsn', format, netlist), /RES_0603/);
     }
+
+    const initial = DocStoreReducer(undefined, { type: '@@INIT' });
+    const selected = withFootprint.sheets[0].items[0];
+    const state = {
+      ...initial,
+      drawing: withFootprint,
+      view: { ...initial.view, selected_sheet: 0, _selected_array: [selected._id] },
+    };
+    const view = new updateView();
+    assert.equal(view.getSelectedSymbol(state.view, activeSheet(state)), selected);
+
+    const bomOpen = DocStoreReducer(state, actionBomGenerate());
+    assert.equal(bomOpen.view.selected_sheet, -1);
+    assert.equal(bomOpen.bom.length, 1);
+    const sheet = activeSheet(bomOpen);
+    assert.equal(sheet, null);
+    assert.equal(view.getSelectedSymbol(bomOpen.view, sheet), null);
+    assert.equal(view.getSelectedPin(bomOpen.view, sheet), null);
+    assert.equal(view.getSelectedText(bomOpen.view, sheet), null);
+    assert.equal(view.getSelected(bomOpen.view, sheet), null);
+    assert.equal(view.can_rotate(bomOpen.view, sheet), false);
+    assert.equal(view.can_flip(bomOpen.view, sheet), false);
+
+    const bomClosed = DocStoreReducer(bomOpen, actionBomClose());
+    const schematic = activeSheet(bomClosed);
+    assert.equal(view.getSelectedSymbol(bomClosed.view, schematic), selected);
+    assert.equal(view.can_rotate(bomClosed.view, schematic), true);
+    assert.equal(view.can_flip(bomClosed.view, schematic), true);
   `);
 });

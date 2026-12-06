@@ -144,6 +144,8 @@ const editorTools = new Set([
   'edit_drawing',
   'add_to_drawing',
   'place_component',
+  'update_part_attributes',
+  'set_symbol_information',
   'insert_symbol',
   'auto_layout',
 ]);

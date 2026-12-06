@@ -117,6 +117,24 @@ test('the built-in symbol information skill uses the same fields as the editor t
   assert.ok(resources['references/editor-common.md'].includes('references/symbol-information.md'));
 });
 
+test('the purchasing tool exposes explicit fields and the live skill directs placed-part edits to it', () => {
+  const spec = toolSpecs.find(({ name }) => name === 'update_part_attributes');
+  const part = {
+    reference: 'R1', sheet: 1, vendor: 'Example Supplier', sku: 'R-1000',
+    unitPrice: '0.12', productUrl: 'https://example.test/parts/r-1000', package: 'RES_0603',
+  };
+  assert.doesNotThrow(() => checkArguments({ baseRevision: '1', parts: [part] }, spec.parameters));
+  assert.throws(() => checkArguments({ baseRevision: '1', parts: [] }, spec.parameters), /invalid array size/);
+  assert.throws(() => checkArguments({
+    baseRevision: '1', parts: [{ ...part, sheet: undefined }],
+  }, spec.parameters), /sheet/);
+  for (const name of ['editor-common', 'symbol-information']) {
+    const reference = resources[`references/${name}.md`];
+    assert.equal(reference, fs.readFileSync(new URL(`../../src/chat/skill/${name}.md`, import.meta.url), 'utf8').replaceAll('\r\n', '\n'));
+    assert.match(reference, /`update_part_attributes`/);
+  }
+});
+
 test('OpenAI tool history preserves adjacent responses before preview vision messages', () => {
   const messages = [
     { role: 'user', text: 'Convert', attachments: [pdf, image] },

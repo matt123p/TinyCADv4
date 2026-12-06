@@ -51,9 +51,11 @@ import {
   projectRequest,
   readCurrentHierarchy,
   readProjectDrawing,
+  takePendingProjectFolder,
 } from '../../io/projects';
 import {
   checkProjectOpen,
+  newProjectDocument,
   projectFilesChanged,
   projectFolderOpened,
   openProjectDrawing,
@@ -71,7 +73,7 @@ import {
   dirtyProjectDocument,
   useProjectDocuments,
 } from '../../io/useProjectDocuments';
-import { actionCommand, actionFindSelection, actionSetDocument, actionSheetAdd, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
+import { actionCancelDialog, actionCommand, actionFindSelection, actionSetDocument, actionSheetAdd, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
 import SidePanelContainer from '../../state/containers/sidePanelContainer';
 import {
   activeSchematicTabKey,
@@ -196,7 +198,9 @@ export default function ProjectWorkspace({
   const [pinned, setPinned] = useState<string[]>([]);
   const [preview, setPreview] = useState<string>();
   const previewKey = useRef<string>();
-  const documents = useProjectDocuments();
+  const documents = useProjectDocuments((previousId, id) => {
+    replaceTabKey('file:' + previousId, 'file:' + id);
+  });
   const refreshDocuments = documents.refresh;
 
   useEffect(() => {
@@ -386,9 +390,13 @@ export default function ProjectWorkspace({
   }
 
   async function enter(next: ProjectOpenLocation) {
-    if (projectRoot.current?.id === next.id) return;
+    if (projectRoot.current?.id === next.id) {
+      dismissElectronWelcome();
+      return;
+    }
     assertProjectCanOpen(store.getState());
     transition.current = true;
+    dismissElectronWelcome();
     setRestoring(true);
     setError('');
     setOrder([]);
@@ -485,6 +493,12 @@ export default function ProjectWorkspace({
       transition.current = false;
       setRestoring(false);
     }
+  }
+
+  function dismissElectronWelcome() {
+    if (process.env.TARGET_SYSTEM === 'electron' &&
+        store.getState().altStore.show_dialogue === 'open_example')
+      dispatch(actionCancelDialog());
   }
 
   function leave() {
@@ -762,27 +776,9 @@ export default function ProjectWorkspace({
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
-      void openLaunchedProject(store.getState).catch(report);
-      return;
-    }
-    if (
-      process.env.TARGET_SYSTEM === 'web' ||
-      startupMode() !== 'project' ||
-      ['project', 'file', 'library', 'action', 'state'].some((name) => params.has(name))
-    )
-      return;
-    void projectRequest({ operation: 'recent-project-folder' })
-      .then((recent) => {
-        if (recent) activateProjectFolder(recent);
-      })
-      .catch(report);
-  }, []);
-
-  useEffect(() => {
-    const onOpen = (event: CustomEvent<ProjectOpenLocation>) => {
-      void enter(event.detail).catch(report);
+    const onOpen = () => {
+      const location = takePendingProjectFolder();
+      if (location) void enter(location).catch(report);
     };
     const onOpenDrawing = (event: WindowEventMap[typeof openProjectDrawing]) => {
       const location = projectRoot.current;
@@ -803,6 +799,13 @@ export default function ProjectWorkspace({
       if (!projectRoot.current) return;
       event.preventDefault();
       void createDesign(projectRoot.current).catch(report);
+    };
+    const onNewDocument = ({ detail }: WindowEventMap[typeof newProjectDocument]) => {
+      if (projectRoot.current?.id !== detail.project || transition.current ||
+          saveLock.current || documents.isSaving() || documents.active) return;
+      opening.current++;
+      setError('');
+      documents.createDraft(detail.project, detail.name, detail.text);
     };
     const onSaveAll = () => {
       if (root) void saveAll().catch(report);
@@ -835,22 +838,45 @@ export default function ProjectWorkspace({
     window.addEventListener(checkProjectOpen, onCheckOpen);
     window.addEventListener(closeProjectMode, onClose);
     window.addEventListener(newProjectDesign, onNewDesign);
+    window.addEventListener(newProjectDocument, onNewDocument);
     window.addEventListener(saveProjectTabs, onSaveAll);
     window.addEventListener(saveActiveProjectFile, onSave);
     window.addEventListener(editProjectHistory, onEditHistory);
     window.addEventListener(confirmProjectClose, onConfirmClose);
+    onOpen();
     return () => {
       window.removeEventListener(projectFolderOpened, onOpen);
       window.removeEventListener(openProjectDrawing, onOpenDrawing);
       window.removeEventListener(checkProjectOpen, onCheckOpen);
       window.removeEventListener(closeProjectMode, onClose);
       window.removeEventListener(newProjectDesign, onNewDesign);
+      window.removeEventListener(newProjectDocument, onNewDocument);
       window.removeEventListener(saveProjectTabs, onSaveAll);
       window.removeEventListener(saveActiveProjectFile, onSave);
       window.removeEventListener(editProjectHistory, onEditHistory);
       window.removeEventListener(confirmProjectClose, onConfirmClose);
     };
   });
+
+  useEffect(() => {
+    if (projectRoot.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
+      void openLaunchedProject(store.getState).catch(report);
+      return;
+    }
+    if (
+      process.env.TARGET_SYSTEM === 'web' ||
+      startupMode() !== 'project' ||
+      ['project', 'file', 'library', 'action', 'state'].some((name) => params.has(name))
+    )
+      return;
+    void projectRequest({ operation: 'recent-project-folder' })
+      .then((recent) => {
+        if (recent && !projectRoot.current) activateProjectFolder(recent);
+      })
+      .catch(report);
+  }, []);
 
   useEffect(() => {
     let previousState = store.getState();
@@ -896,7 +922,7 @@ export default function ProjectWorkspace({
           opening.current++;
           documents.select(file.id);
         },
-        location: {
+        location: file.draft ? undefined : {
           kind: 'file',
           id: file.id,
           folder: file.folder,

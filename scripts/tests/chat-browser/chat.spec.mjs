@@ -1896,6 +1896,47 @@ test('symbol editor footer adds missing BOM and PCB fields and AI updates both e
   expect(fields).toMatchObject({ Ref: 'U1', Package: 'TEST-1', Price: '£0.25' });
   await page.evaluate(() => window.chatTest.undo());
   expect((await snapshot(page)).xml).toBe(before.xml);
+
+  const restored = (await run(page, 'read_metadata')).data;
+  const second = (await run(page, 'place_component', {
+    componentId: created.componentId, baseRevision: restored.revision, reference: 'U2', sheet: 2,
+  })).data;
+  const beforeBatch = await snapshot(page);
+  const firstPart = {
+    reference: 'U1', sheet: 1, vendor: 'Test Supplier', sku: 'PART-100',
+    unitPrice: '0.25', productUrl: 'https://example.test/part-100', package: 'TEST-1',
+  };
+  await expect(run(page, 'update_part_attributes', {
+    baseRevision: second.revision,
+    parts: [firstPart, { reference: 'U2', sheet: 1, vendor: 'Wrong sheet' }],
+  })).rejects.toThrow(/No matching placed symbol/);
+  expect((await snapshot(page)).xml).toBe(beforeBatch.xml);
+
+  const batch = (await run(page, 'update_part_attributes', {
+    baseRevision: second.revision,
+    parts: [firstPart, { reference: 'U2', sheet: 2, package: 'TEST-2' }],
+  })).data;
+  expect(batch).toMatchObject({
+    applied: true,
+    parts: [{ reference: 'U1', sheet: 1 }, { reference: 'U2', sheet: 2 }],
+  });
+  const updated = (await run(page, 'read_metadata')).data;
+  expect(updated.revision).toBe(batch.revision);
+  const placedFields = updated.metadata.map(({ items }) => Object.fromEntries(
+    items.find(({ text }) => Array.isArray(text) && text.some(({ description }) => description === 'Ref'))
+      .text.map(({ description, value }) => [description, value]),
+  ));
+  expect(placedFields[0]).toMatchObject({
+    Ref: 'U1', Name: 'Info part', Vendor: 'Test Supplier', SKU: 'PART-100', Price: '0.25',
+    'Web Link': 'https://example.test/part-100', Package: 'TEST-1',
+  });
+  expect(placedFields[1]).toMatchObject({ Ref: 'U2', Package: 'TEST-2' });
+  expect(placedFields[1]).not.toHaveProperty('Vendor');
+  await expect(run(page, 'update_part_attributes', {
+    baseRevision: second.revision, parts: [firstPart],
+  })).rejects.toThrow(/changed/);
+  await page.evaluate(() => window.chatTest.undo());
+  expect((await snapshot(page)).xml).toBe(beforeBatch.xml);
 });
 
 test('library batch additions preserve unsaved artwork, reject stale edits and undo atomically', async ({

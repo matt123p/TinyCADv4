@@ -29,7 +29,7 @@ const definition = str(
 const preview = { format: choice('png', 'svg', 'both'), pixels: int(64, 1024) };
 const sheet = int(1, 16);
 const baseRevision = str(
-  'Exact revision returned by read_drawing. Read again after any user or tool edit.',
+  'Exact revision from read_metadata, read_drawing, or the last successful edit. Read again after a user edit.',
   64,
 );
 const symbolInformation = array(obj({
@@ -101,8 +101,25 @@ export const toolSpecs: ToolSpec[] = [
     replaceExisting: { type: 'boolean', description: 'User approved replacement of their existing custom SPICE template.' },
   }, ['reference', 'sheet', 'modelId', 'packId', 'revision', 'baseRevision']),
   spec(
+    'update_part_attributes',
+    'Write verified purchasing details or PCB netlist footprints directly to one or more placed parts in the open schematic. Use this when asked to update parts with web-researched supplier or BOM information. Identify each part by exact reference and one-based sheet from read_metadata. Supply only fields to change and use an empty string to clear a field. Applies the batch as one undoable edit and returns the new revision.',
+    {
+      baseRevision,
+      parts: array(obj({
+        reference: str('Exact placed component reference, such as R12 or U3.', 64),
+        sheet,
+        vendor: str('Supplier name for the BOM Vendor field.', 1024),
+        sku: str('Supplier catalogue SKU for this exact part.', 1024),
+        unitPrice: str('Verified unit price as a decimal with a point, in the currency used by this BOM.', 1024),
+        productUrl: str('Direct supplier product page URL for the BOM Web Link field.', 1024),
+        package: str('Exact PCB library footprint identifier for the Package field used in netlist exports.', 1024),
+      }, ['reference', 'sheet']), 64, 1),
+    },
+    ['baseRevision', 'parts'],
+  ),
+  spec(
     'set_symbol_information',
-    'Add or update BOM and PCB attributes on one placed symbol or the currently open library symbol. Supply the attributes to change. Use Package for the PCB footprint identifier. In a drawing, identify the part by reference and sheet or use the one selected symbol. In a library, omit reference and sheet. Undoable.',
+    'Add or update attributes on the currently open library symbol. Omit reference and sheet for library changes. Prefer update_part_attributes for purchasing or PCB netlist fields on placed parts. This tool also accepts a placed reference and sheet or one selected symbol. Undoable.',
     { baseRevision, ...placedSymbol, information: symbolInformation },
     ['baseRevision', 'information'],
   ),

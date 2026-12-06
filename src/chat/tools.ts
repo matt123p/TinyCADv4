@@ -33,6 +33,20 @@ export interface ChatArtifact {
   blob: Blob;
 }
 type ComponentAttributes = StoredComponent['attributes'];
+type PlacedSymbolInformation = {
+  reference?: string;
+  sheet?: number;
+  information: SymbolInformation[];
+};
+const partAttributeNames = [
+  ['vendor', 'Vendor'],
+  ['sku', 'SKU'],
+  ['unitPrice', 'Price'],
+  ['productUrl', 'Web Link'],
+  ['package', 'Package'],
+] as const;
+type PartAttributeUpdate = { reference: string; sheet: number } &
+  Partial<Record<(typeof partAttributeNames)[number][0], string>>;
 
 function withCustomSpice(attributes: ComponentAttributes = [], custom: {
   template: string;
@@ -109,6 +123,32 @@ export function createEditorTools(
     }
     return entry.value;
   };
+  function applyPlacedSymbolInformation(updates: PlacedSymbolInformation[]) {
+    const before = present();
+    const replacements = new Map<dsnSymbol, dsnSymbol>();
+    const changedSheets = new Set<number>();
+    const parts = updates.map(({ reference, sheet, information }) => {
+      const target = placedSymbolTarget(reference, sheet);
+      const { symbol, sheetNumber } = target;
+      if (symbol.hierarchicalFile !== undefined)
+        throw new Error('Open the linked schematic to edit its components.');
+      if (replacements.has(symbol))
+        throw new Error('Supply each placed part once.');
+      replacements.set(symbol, new updateSymbol(symbol).setInformation(information));
+      changedSheets.add(sheetNumber);
+      return { reference: target.reference, sheet: sheetNumber, information };
+    });
+    const source = before.drawing;
+    const sheets = source.sheets.map((sheet, index) => changedSheets.has(index + 1)
+      ? { ...sheet, items: sheet.items.map((item) =>
+        item.NodeName === DocItemTypes.Symbol ? replacements.get(item) ?? item : item) }
+      : sheet);
+    const drawing = { ...source, sheets };
+    store.dispatch({ type: DocActionTypes.ApplyChatEdit, source, sourceSymbol: before.editSymbol, drawing });
+    if (present().drawing !== drawing)
+      throw new Error('The editor did not apply the placed symbol edit.');
+    return { applied: true, revision: revision(), parts };
+  }
   const currentXml = () => {
     const state = present(),
       xml = new ioXML().to_dsn(state.drawing, !state.editSymbol, true);
@@ -333,6 +373,22 @@ export function createEditorTools(
       const binding = modelBinding(placedSymbolTarget(reference, sheetNumber).symbol);
       return { data: { reference, sheet: sheetNumber, revision: revision(), modelId: binding.modelId, source: binding.source, pins: binding.pins, parameters: binding.parameters } };
     }
+    if (name === 'update_part_attributes') {
+      if (args.baseRevision !== revision())
+        throw new Error('The editor changed. Read metadata again before editing.');
+      const updates = (args.parts as PartAttributeUpdate[]).map((part) => {
+        if (!part.reference.trim())
+          throw new Error('Supply the exact reference of each placed part.');
+        const information = partAttributeNames.flatMap(([key, name]) => {
+          const value = part[key];
+          return value === undefined ? [] : [{ name, value }];
+        });
+        if (!information.length)
+          throw new Error(`Supply at least one attribute for ${part.reference} on sheet ${part.sheet}.`);
+        return { reference: part.reference, sheet: part.sheet, information };
+      });
+      return { data: applyPlacedSymbolInformation(updates) };
+    }
     if (name === 'set_symbol_information') {
       const before = present();
       if (args.baseRevision !== revision())
@@ -356,20 +412,10 @@ export function createEditorTools(
         return { data: { applied: true, revision: revision(), name: before.editSymbol.Name, information } };
       }
 
-      const { symbol, sheet, sheetNumber, reference } = placedSymbolTarget(args.reference, args.sheet);
-      if (symbol.hierarchicalFile !== undefined)
-        throw new Error('Open the linked schematic to edit its components.');
-      const edited = new updateSymbol(symbol).setInformation(information);
-      const source = before.drawing;
-      const sheets = [...source.sheets];
-      sheets[sheetNumber - 1] = {
-        ...sheet, items: sheet.items.map((item) => item === symbol ? edited : item),
-      };
-      const drawing = { ...source, sheets };
-      store.dispatch({ type: DocActionTypes.ApplyChatEdit, source, sourceSymbol: before.editSymbol, drawing });
-      if (present().drawing !== drawing)
-        throw new Error('The editor did not apply the placed symbol edit.');
-      return { data: { applied: true, revision: revision(), sheet: sheetNumber, reference, information } };
+      const { parts: [part], ...result } = applyPlacedSymbolInformation([
+        { reference: args.reference, sheet: args.sheet, information },
+      ]);
+      return { data: { ...result, ...part } };
     }
     if (name === 'read_skill_reference') {
       if (args.path === 'SKILL.md') await bundledLibraries.initialize();

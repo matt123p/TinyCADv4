@@ -29,6 +29,20 @@ hljs.registerLanguage('vhdl', vhdl);
 
 const ProjectPdfViewer = React.lazy(() => import('./ProjectPdfViewer'));
 
+function NativeProjectPdf({ bytes, name }: { bytes: Uint8Array; name: string }) {
+  const [url, setUrl] = useState<string>();
+
+  useEffect(() => {
+    const target = URL.createObjectURL(
+      new Blob([new Uint8Array(bytes).buffer], { type: 'application/pdf' }),
+    );
+    setUrl(target);
+    return () => URL.revokeObjectURL(target);
+  }, [bytes]);
+
+  return url && <iframe className="project-native-pdf" src={url} title={name} />;
+}
+
 function ProjectImage({
   bytes,
   mime,
@@ -210,7 +224,7 @@ function ProjectTextDocument({
   useUiTextLanguage();
   const markdown = file.preview === 'markdown';
   const [view, setView] = useState<DocumentView>(
-    markdown ? 'preview' : 'source',
+    file.preview ? 'preview' : 'source',
   );
   const id = useId();
   const mirror = useRef<HTMLElement>(null);
@@ -469,8 +483,10 @@ export default function ProjectDocumentEditor({
         />
       ) : file.kind === 'image' ? (
         <ProjectImage bytes={file.bytes} name={file.name} mime={file.mime} />
-      ) : (
-        active && (
+      ) : active && (
+        process.env.TARGET_SYSTEM === 'electron' ? (
+          <NativeProjectPdf bytes={file.bytes} name={file.name} />
+        ) : (
           <div className="project-asset-preview">
             <React.Suspense fallback={<p role="status">{"Opening PDF…"}</p>}>
               <ProjectPdfViewer bytes={file.bytes} name={file.name} onPageChange={onPdfPageChange} />

@@ -38,6 +38,7 @@ export default function ProjectPdfViewer({
         task = pdfjs.getDocument({
           data: bytes.slice(),
           enableXfa: false,
+          wasmUrl: new URL(`pdfjs/${pdfjs.version}/wasm/`, document.baseURI).href,
         });
         const proxy = await task.promise;
         if (active) setPdf(proxy);

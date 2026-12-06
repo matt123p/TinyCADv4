@@ -4,6 +4,15 @@ Use the exact attribute names `Vendor`, `SKU`, `Price`, and `Web Link` for BOM i
 
 Use `Package` for the PCB footprint identifier exported by TinyCAD's PADS, Eagle and Protel netlists. Preserve the exact identifier used by the target PCB library. Confirm the package variant, dimensions and physical pin-to-pad numbering from the supplied footprint or other applicable evidence before selecting one. A generic schematic symbol can fit several footprint variants. Ask for the intended footprint or leave the requested field blank when the evidence is insufficient.
 
-Call `read_metadata` for the current revision and target. For a placed symbol, call `set_symbol_information` with `baseRevision`, the placed `reference`, its one-based `sheet`, and `information` as a list of `{name, value}` entries. You can rely on the selection only when exactly one placed symbol is selected. For the active reusable library symbol, omit `reference` and `sheet`. For new reusable symbols, pass the same `information` list on each relevant item in `add_library_components`. A library attribute supplies a default for future placements. Update placed instances directly when the user wants their existing schematic changed.
+## Update placed parts
 
-Use `read_drawing` or `read_library` to verify the requested values after an edit. Leave drawing exports, PCB layout and artwork edits to separate requests.
+1. Call `read_metadata` to identify the exact reference, one-based sheet, existing fields, and revision. Check the placed part's value and package variant before looking for a matching supplier listing.
+2. When the user asks for web research and `web_search` is available, look up the exact part or verified equivalent in supplier and manufacturer sources. Record the supplier, catalogue SKU, unit price and direct product URL from the listing. Apply verified fields even if other requested details are unavailable.
+3. Call `update_part_attributes` with `baseRevision` and a `parts` array. Each entry specifies `reference`, `sheet`, and the fields to update from `vendor`, `sku`, `unitPrice`, `productUrl`, and `package`. Omit fields that should retain their current values. Include an empty string only when the user explicitly requests a blank. Group verified edits in one call when practical and use the returned revision for any following batch.
+4. After the tool reports `applied=true`, verify the updated fields with `read_metadata` and report what changed, the sources consulted, and details that could not be verified.
+
+## Update reusable library symbols
+
+For the active reusable library symbol, use `set_symbol_information` with `baseRevision` and an `information` list of `{name, value}` entries. For new library symbols, use that list on each relevant item in `add_library_components`. Verify the requested fields with `read_library`. Library attributes supply defaults for future placements.
+
+Keep drawing exports, PCB layout and artwork edits for requests that ask for them.

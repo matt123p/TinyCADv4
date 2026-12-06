@@ -1,7 +1,15 @@
 import { uiText } from "../../i18n/uiText";
 import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
-import React, { useMemo, useState } from 'react';
-import { Button, Select } from '@fluentui/react-components';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Button,
+  Menu,
+  MenuItemRadio,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+} from '@fluentui/react-components';
+import { OptionsRegular } from '@fluentui/react-icons';
 import Papa from 'papaparse';
 
 const separators = [
@@ -84,6 +92,7 @@ export default function ProjectDelimitedTable({
   useUiTextLanguage();
   const [separator, setSeparator] = useState('');
   const [page, setPage] = useState(0);
+  const scroll = useRef<HTMLDivElement>(null);
   const result = useMemo(
     () =>
       active && text.length <= maxPreviewLength
@@ -103,49 +112,18 @@ export default function ProjectDelimitedTable({
     !separator && result.detected
       ? separators.find(({ value }) => value === result.delimiter)?.label
       : undefined;
-  const lastPage = Math.ceil(result.rows.length / pageSize) - 1;
+  const rowCount = result.rows.length - 1;
+  const lastPage = Math.max(0, Math.ceil(rowCount / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
   const start = currentPage * pageSize;
-  const end = Math.min(start + pageSize, result.rows.length);
+  const end = Math.min(start + pageSize, rowCount);
+  const goToPage = (page: number) => {
+    setPage(page);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  };
 
   return (
     <div className="project-table-preview">
-      <div className="project-preview-actions project-table-controls">
-        <label>
-           {uiText("Separator")}{' '}
-          <Select
-            value={separator}
-            onChange={(_, { value }) => {
-              setSeparator(value);
-              setPage(0);
-            }}
-          >
-            <option value="">{automatic ? uiText("Auto ({{value0}})", { value0: (automatic) }) : uiText("Auto")}</option>
-            {separators.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {result.rows.length > pageSize && (
-          <>
-            <Button
-              size="small"
-              disabled={!currentPage}
-              onClick={() => setPage(currentPage - 1)}
-            >{uiText("Previous")}</Button>
-            <span aria-live="polite">
-               {uiText("Rows")} {start + 1}–{end}  {uiText("of")} {result.rows.length}
-            </span>
-            <Button
-              size="small"
-              disabled={currentPage === lastPage}
-              onClick={() => setPage(currentPage + 1)}
-            >{uiText("Next")}</Button>
-          </>
-        )}
-      </div>
       {!result.detected && (
         <p>{uiText("No separator detected. Choose one to split the text into columns.")}</p>
       )}
@@ -157,13 +135,21 @@ export default function ProjectDelimitedTable({
       )}
       <div
         className="project-table-scroll"
+        ref={scroll}
         tabIndex={0}
         role="region"
         aria-label={uiText("Delimited data")}
       >
         <table aria-label={name}>
+          <thead>
+            <tr>
+              {result.rows[0].map((cell, column) => (
+                <th key={column} scope="col">{cell}</th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
-            {result.rows.slice(start, end).map((row, index) => (
+            {result.rows.slice(start + 1, end + 1).map((row, index) => (
               <tr key={start + index}>
                 {row.map((cell, column) => (
                   <td key={column}>{cell}</td>
@@ -172,6 +158,55 @@ export default function ProjectDelimitedTable({
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="project-table-controls">
+        {lastPage > 0 && (
+          <>
+            <Button
+              appearance="subtle"
+              size="small"
+              disabled={!currentPage}
+              onClick={() => goToPage(currentPage - 1)}
+            >{uiText("Previous")}</Button>
+            <span aria-live="polite">
+              {uiText("Rows")} {start + 1}–{end} {uiText("of")} {rowCount}
+            </span>
+            <Button
+              appearance="subtle"
+              size="small"
+              disabled={currentPage === lastPage}
+              onClick={() => goToPage(currentPage + 1)}
+            >{uiText("Next")}</Button>
+          </>
+        )}
+        <Menu
+          positioning="above-end"
+          checkedValues={{ separator: [separator] }}
+          onCheckedValueChange={(_, { checkedItems }) => {
+            setSeparator(checkedItems[0] ?? '');
+            goToPage(0);
+          }}
+        >
+          <MenuTrigger disableButtonEnhancement>
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<OptionsRegular />}
+              aria-label={uiText("Separator")}
+              title={uiText("Separator")}
+            />
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItemRadio name="separator" value="">
+                {automatic ? uiText("Auto ({{value0}})", { value0: (automatic) }) : uiText("Auto")}
+              </MenuItemRadio>
+              {separators.map(({ value, label }) => (
+                <MenuItemRadio key={value} name="separator" value={value}>{label}</MenuItemRadio>
+              ))}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
       </div>
     </div>
   );
