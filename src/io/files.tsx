@@ -1223,6 +1223,11 @@ export function logWebUser(user: WebUserModel) {
 
 let lastWindowLaunchTime = 0;
 
+export function selectAllInDrawing(state: docDrawing): boolean {
+  return !state.altStore.show_dialogue &&
+    state.altStore.activeSheets.some((sheet) => sheet.selectAll());
+}
+
 export function handleMenuCommand(command: string) {
   return (dispatch: Dispatch<any>, getState: { (): docDrawing }) => {
     const state = getState();
@@ -1287,6 +1292,11 @@ export function handleMenuCommand(command: string) {
         break;
       case 'edit-redo':
         dispatch(ActionCreators.redo());
+        break;
+      case 'edit-select-all':
+        if (!selectAllInDrawing(state)) {
+          document.execCommand('selectAll');
+        }
         break;
       case 'edit-rotate-left':
         dispatch(actionCommand('rotate_left'));

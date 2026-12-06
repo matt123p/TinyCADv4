@@ -448,9 +448,9 @@ export class updateTextData {
 
     // Insert this text in to the current location
     text =
-      text.substring(0, textAreaData.edit_position) +
+      text.substring(0, r.edit_position) +
       pasteText +
-      text.substring(textAreaData.edit_position);
+      text.substring(r.edit_position);
     r = this.change_edit_position(r, pasteText.length, true, true, text);
     r = this.makeTextArea(r, text);
     r = this.set_preferred_x(r, null);

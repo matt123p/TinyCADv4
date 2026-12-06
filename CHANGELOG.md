@@ -30,6 +30,10 @@
 - Use the next available name for a new schematic, accounting for project files and unsaved tabs.
 - Refresh child symbols when opening or revisiting a parent schematic. Missing files and symbol sheets show a placeholder and details in the Hierarchy panel and DRC. The hierarchy tree stops at cycles, and netlist export reports broken links.
 - Keep examples and tutorials available in local Electron runs while build output is regenerated.
+- Use Ctrl+A, Cmd+A or **Edit → Select All** to select objects on the active drawing sheet. Text fields keep their usual Select All behaviour.
+- Copy and cut drawing objects when the canvas has focus. You can copy text from dialogs and other interface elements while drawing objects remain selected.
+- Right-click the AI assistant's message field to cut, copy or paste, or right-click selected text in a reply to copy it.
+- Cut, copy and paste selected drawing text from the keyboard or right-click menu. Pasting replaces the selection once, even when the clipboard also contains formatted text.
 
 ## v4.1.3 — 2026-12-01
 

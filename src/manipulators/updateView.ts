@@ -964,6 +964,14 @@ export class updateView {
 
     let hover_obj = is_inside.item;
     if (
+      event_name === 'rbuttondown' &&
+      UtilityService.isSingleItemSelected(view._selected_array, hover_obj) &&
+      updateTextFactory(hover_obj)?.wantKeyPress(view._selected_handle)
+    ) {
+      return { view, sheet };
+    }
+
+    if (
       event_name === 'lbuttondown' ||
       event_name === 'ldoubleclick' ||
       event_name === 'ltripleclick' ||
@@ -1472,16 +1480,6 @@ export class updateView {
     });
   }
 
-  ////////////////// CLIPBOARD COMMAND HANDLERS FROM CHROME ASYNC CLIPBOARD API //////////////////
-
-  command_cut(view: dsnView, sheet: dsnSheet): viewResult {
-    return this.handleCopy(view, sheet, true);
-  }
-
-  command_copy(view: dsnView, sheet: dsnSheet): viewResult {
-    return this.handleCopy(view, sheet, false);
-  }
-
   ////////////////// MENU HANDLERS //////////////////
 
   command_escape(view: dsnView, sheet: dsnSheet): viewResult {
@@ -1489,6 +1487,14 @@ export class updateView {
       return this.cancel_add(view, sheet);
     }
     return this.unselect(view, sheet);
+  }
+
+  command_select_all(view: dsnView, sheet: dsnSheet): viewResult {
+    const selection = this._updateSelection(view, sheet, 0, sheet.items.map((item) => item._id));
+    return {
+      view: update(selection, { _selected_handle: { $set: 0 } }),
+      sheet,
+    };
   }
 
   command_hide_selected(view: dsnView, sheet: dsnSheet): viewResult {

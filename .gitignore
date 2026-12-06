@@ -44,7 +44,7 @@ server.bundle.js
 /build/
 /public/engines/
 /.tmp/
-/.workspace/
+.workspace/
 # Generated plugin packages and browser test results
 /plugin-release/
 /test-results/

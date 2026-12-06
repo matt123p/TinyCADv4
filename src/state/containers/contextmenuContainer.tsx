@@ -9,6 +9,9 @@ import {
 } from '@fluentui/react-components';
 import {
   actionCommand,
+  actionCopyEvent,
+  actionCutEvent,
+  actionUnfocus,
   actionSelectBottomPanel,
   BottomPanels,
   actionPasteEvent,
@@ -24,7 +27,7 @@ interface ContextMenuProps {
   hidden: boolean;
   target: { x: number; y: number } | null;
   items: ContextMenuItem[];
-  onDismiss: () => void;
+  onDismiss: (restoreDrawingFocus: boolean) => void;
   onItemClick: (key: string) => void;
 }
 
@@ -77,7 +80,10 @@ const ContextMenuComponent: React.FC<ContextMenuProps> = ({
       open={!hidden}
       onOpenChange={(e, data) => {
         if (!data.open) {
-          onDismiss();
+          onDismiss(
+            data.type === 'menuItemClick' ||
+              (data.type === 'menuPopoverKeyDown' && data.event.key === 'Escape'),
+          );
         }
       }}
       positioning={{
@@ -96,7 +102,7 @@ const ContextMenuComponent: React.FC<ContextMenuProps> = ({
         },
       }}
     >
-      <MenuPopover>
+      <MenuPopover data-drawing-context-menu>
         <MenuList>{renderItems(items)}</MenuList>
       </MenuPopover>
     </Menu>
@@ -135,7 +141,14 @@ const mapStateToProps = (state: docDrawing) => {
 
 const mapDispatchToProps = (dispatch: Dispatch<any>) => {
   return {
-    onDismiss: () => dispatch(actionCommand(null)),
+    onDismiss: (restoreDrawingFocus: boolean) => {
+      if (restoreDrawingFocus) {
+        document.querySelector<HTMLElement>('.circuit-drawing')?.focus({ preventScroll: true });
+      } else {
+        dispatch(actionUnfocus());
+      }
+      dispatch(actionCommand(null));
+    },
     onItemClick: (key: string) => {
       if (key.startsWith('hierarchy:')) {
         dispatch(actionCommand(null));
@@ -149,6 +162,8 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
         dispatch(ActionCreators.redo());
       } else if (key === 'style') {
         dispatch(actionSelectBottomPanel(BottomPanels.StylePanel));
+      } else if (key === 'cut' || key === 'copy') {
+        dispatch(key === 'cut' ? actionCutEvent() : actionCopyEvent());
       } else if (key === 'paste') {
         navigator.permissions
           .query({ name: 'clipboard-read' } as any)
@@ -156,7 +171,7 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
             // If permission to read the clipboard is granted or if the user will
             // be prompted to allow it, we proceed.
             if (result.state == 'granted' || result.state == 'prompt') {
-              navigator.clipboard.readText().then((text) => {
+              return navigator.clipboard.readText().then((text) => {
                 dispatch(actionPasteEvent(text, null));
               });
             } else {
