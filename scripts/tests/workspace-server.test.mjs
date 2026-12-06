@@ -403,6 +403,60 @@ test('development API starts without a renderer build and installs project examp
   );
 });
 
+test('workspace restores protected chat credentials', async (t) => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-workspace-chat-'));
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const envKey = 'TINYCAD_CHAT_STORAGE_KEY';
+  const previousKey = process.env[envKey];
+  process.env[envKey] = 'ab'.repeat(32);
+  t.after(() => {
+    if (previousKey === undefined) delete process.env[envKey];
+    else process.env[envKey] = previousKey;
+  });
+  const url = await start(t, workspace);
+  const secret = async (base, operation, value, headers = {}) => {
+    const response = await fetch(base + '/workspace-api/chat/secret', {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        'X-TinyCAD-Workspace': '1',
+        ...headers,
+      },
+      body: JSON.stringify({ operation, value }),
+    });
+    return { status: response.status, value: await response.json() };
+  };
+  const credential = {
+    provider: 'openai',
+    endpoint: 'https://api.openai.com/v1',
+    key: 'test-provider-credential',
+  };
+  assert.deepEqual((await secret(url, 'status')).value.result, { secure: true });
+  assert.equal((await secret(url, 'save', credential)).status, 200);
+  const saved = await fs.readFile(path.join(workspace, '.tinycad-workspace/chat/api-key.json'), 'utf8');
+  assert.ok(!saved.includes(credential.key));
+  assert.equal((await secret(url, 'load', undefined, { Origin: 'https://other.example' })).status, 403);
+  assert.equal((await secret(url, 'load', undefined, { 'Sec-Fetch-Site': 'same-site' })).status, 403);
+
+  const reopened = await start(t, workspace);
+  assert.deepEqual((await secret(reopened, 'load')).value.result, credential);
+  assert.equal((await secret(reopened, 'clear')).status, 200);
+  assert.deepEqual((await secret(url, 'load')).value.result, {});
+  await assert.rejects(fs.stat(path.join(workspace, '.tinycad-workspace/settings.json')), { code: 'ENOENT' });
+
+  const accountURL = url + '/workspace-api/chat/chatgpt/account';
+  const account = await (await fetch(accountURL)).json();
+  assert.equal(account.result.secureStorage, true);
+  assert.ok(account.result.csrf);
+  assert.equal((await fetch(accountURL, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  assert.equal((await fetch(accountURL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ operation: 'logout' }),
+  })).status, 403);
+});
+
 test('workspace lists, reads, and searches project references within the open project', async (t) => {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-workspace-chat-files-'));
   t.after(() => fs.rm(workspace, { recursive: true, force: true }));

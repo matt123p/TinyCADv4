@@ -1,10 +1,10 @@
 import { uiText } from "../../i18n/uiText";
 import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import {
-  desktopSecret,
-  isElectron,
+  chatSecret,
+  hasChatSecretStorage,
   chatConnectionKey as connectionKey,
-} from '../../chat/desktop-storage';
+} from '../../chat/secret-storage';
 import { bundledLibraries } from '../../io/bundledLibraries';
 import { ConnectionSettings } from './ConnectionSettings';
 import { sliderThinkingLevel } from '../../chat/thinking';
@@ -176,7 +176,7 @@ export const ChatPanel: React.FC<{
   const [models, setModels] = useState<string[]>([]);
   const [savingConnection, setSavingConnection] = useState(false);
   const [configure, setConfigure] = useState(false);
-  const [restoring, setRestoring] = useState(isElectron);
+  const [restoring, setRestoring] = useState(hasChatSecretStorage);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const historyKey = `tinycad.chat.history.v1:${project?.root.id ?? ''}`;
   const [history, setHistory] = useState(() => loadChatHistory(historyKey) ?? []);
@@ -248,7 +248,7 @@ export const ChatPanel: React.FC<{
   // Restore the credential only for the exact provider and endpoint saved at
   // Finish. A custom endpoint must never receive another connection's API key.
   useEffect(() => {
-    if (!isElectron) return;
+    if (!hasChatSecretStorage) return;
     let active = true;
     const restore = async () => {
       try {
@@ -262,7 +262,7 @@ export const ChatPanel: React.FC<{
           return;
         let next: ChatConnection;
         if (saved.kind === 'api-key') {
-          const credential = await desktopSecret('load');
+          const credential = await chatSecret('load');
           if (
             !credential.key ||
             credential.provider !== settings.provider ||
@@ -313,7 +313,7 @@ export const ChatPanel: React.FC<{
       const result = await chatGPTAccount('logout');
       remoteRevoked = result.remoteRevoked !== false;
     }
-    if (isElectron) await desktopSecret('clear');
+    if (hasChatSecretStorage) await chatSecret('clear');
     try {
       const saved = JSON.parse(localStorage.getItem(connectionKey) || 'null');
       if (saved)
@@ -347,14 +347,14 @@ export const ChatPanel: React.FC<{
       if (next !== connection) reset();
       else if (defaults.model !== settings.model)
         session.current?.changeModel();
-      if (isElectron) {
+      if (hasChatSecretStorage) {
         if (next.kind === 'api-key')
-          await desktopSecret('save', {
+          await chatSecret('save', {
             provider: defaults.provider,
             endpoint: defaults.endpoint,
             key: next.key,
           });
-        else await desktopSecret('clear');
+        else await chatSecret('clear');
       }
       setConnection(next);
       setSettings(defaults);

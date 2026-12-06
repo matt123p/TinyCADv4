@@ -103,11 +103,13 @@ export class ChatGPTRuntime {
     verifyIdentity,
     encryption,
     memoryCredentials = false,
+    includeIdentityHint = true,
   }) {
     this.directory = storageDir;
     this.send = send;
     this.encryption = encryption;
     this.memoryCredentials = memoryCredentials;
+    this.includeIdentityHint = includeIdentityHint;
     this.credentials = new Map();
     this.verify = verifyIdentity || verifyChatGPTIdentity;
     this.pending = null;
@@ -321,7 +323,7 @@ export class ChatGPTRuntime {
         code_challenge: createHash('sha256')
           .update(pending.verifier)
           .digest('base64url'),
-        ...(details.profile?.credentials?.idToken
+        ...(this.includeIdentityHint && details.profile?.credentials?.idToken
           ? { id_token_hint: details.profile.credentials.idToken }
           : {}),
         ...(enableSharing ? { prompt: 'consent' } : {}),

@@ -4,6 +4,8 @@ export const isElectron = process.env.TARGET_SYSTEM === 'electron';
 export const apiServer = isElectron ? websiteOrigin : '';
 
 export function onlineLibraryUrl(path: string): string {
+  if (process.env.TARGET_SYSTEM === 'workspace')
+    return new URL(path.slice(1), document.baseURI).href;
   // The public editor is hosted separately from the symbol API.
   const origin =
     typeof window !== 'undefined' &&

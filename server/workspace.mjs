@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { repositoryExampleSources } from '../shared/exampleSources.js';
 import { createProjectFiles } from '../electron/projectFiles.js';
+import { createWorkspaceChat, isWorkspaceChatRequest } from './workspace-chat.mjs';
 import {
   MAX_PROJECT_FILE_BYTES,
   validWorkspaceName,
@@ -139,6 +140,7 @@ export async function createWorkspaceServer({
   });
   if (!(await fs.lstat(preferences)).isDirectory())
     throw new Error('Invalid workspace preferences directory.');
+  const getChat = createWorkspaceChat(root, preferences);
   const settingsFile = path.join(preferences, 'settings.json');
   let settings = Object.create(null);
   try {
@@ -589,7 +591,26 @@ export async function createWorkspaceServer({
     } else json(response, result);
   }
 
-  return createServer(async (request, response) => {
+  async function chatSecret(request, response) {
+    if (
+      request.method !== 'POST' ||
+      request.headers['x-tinycad-workspace'] !== '1' ||
+      request.headers['content-type'] !== 'application/json' ||
+      !isWorkspaceChatRequest(request)
+    ) throw new RequestError(403, 'Use the workspace editor to access chat credentials.');
+    const bytes = await body(request, 128 * 1024);
+    try {
+      const { operation, value } = JSON.parse(bytes.toString('utf8'));
+      const { secrets } = await getChat();
+      json(response, { result: await secrets.command(operation, value) });
+    } catch {
+      response.statusCode = 400;
+      json(response, { error: 'Could not access protected API-key storage. Check your system keyring and try again.' });
+    }
+  }
+
+  let activeChat;
+  const server = createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
     try {
@@ -597,6 +618,12 @@ export async function createWorkspaceServer({
         new URL(request.url, 'http://localhost').pathname,
       );
       if (pathname === '/' + apiName) return await api(request, response);
+      if (pathname === '/workspace-api/chat/secret')
+        return await chatSecret(request, response);
+      if (['/workspace-api/chat/chatgpt/account', '/workspace-api/chat/chatgpt/responses'].includes(pathname)) {
+        activeChat = await getChat();
+        return await activeChat.chatGPT(request, response);
+      }
       if (pathname === '/healthz') return json(response, { status: 'ok' });
       if (!publicRoot)
         throw new RequestError(
@@ -605,6 +632,25 @@ export async function createWorkspaceServer({
         );
       if (!['GET', 'HEAD'].includes(request.method))
         throw new RequestError(405, 'Method not allowed.');
+      const symbolPath = pathname.toLowerCase();
+      if (['/api/search/search', '/api/search/copy', '/api/search/thumbnail'].includes(symbolPath)) {
+        const upstream = new URL('https://www.tinycad.net' + pathname);
+        upstream.search = new URL(request.url, 'http://localhost').search;
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
+        response.once('close', abort);
+        try {
+          const result = await fetch(upstream, { method: request.method, redirect: 'error', signal });
+          response.statusCode = result.status;
+          response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+          response.setHeader('Content-Type', result.headers.get('content-type') || 'application/octet-stream');
+          if (!result.body) return response.end();
+          return await pipeline(result.body, response, { signal });
+        } finally {
+          response.removeListener('close', abort);
+        }
+      }
       const target = path.resolve(
         publicRoot,
         '.' + (pathname === '/' ? '/index.html' : pathname),
@@ -648,6 +694,8 @@ export async function createWorkspaceServer({
       });
     }
   });
+  server.on('close', () => activeChat?.close());
+  return server;
 }
 
 if (

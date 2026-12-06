@@ -481,7 +481,7 @@ export function EditorToolbarFrame({
       <FluentToolbar className={styles.toolbarContent} aria-label={label}>
         {children}
         <div className={styles.spacer} />
-        {process.env.TARGET_SYSTEM === 'electron' && onToggleChat && (
+        {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') && onToggleChat && (
           <ToolbarButton
             aria-label={uiText("Chat")}
             title={uiText("Chat")}

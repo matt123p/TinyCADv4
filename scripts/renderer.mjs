@@ -55,6 +55,8 @@ async function packageAssets() {
   await packageExamples(undefined, path.resolve(directory, 'bundled-examples'));
 }
 
+if (target === 'workspace') await run('scripts/build-chat-bundle.mjs', []);
+
 if (building) {
   const options = { recursive: true, force: true, maxRetries: 3 };
   await rm(directory, options);

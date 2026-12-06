@@ -13,10 +13,15 @@ import { toolPayload, withToolAttachments } from './providers';
 import { thinkingParameters } from './thinking';
 import { ModelOutputLimitError } from './errors';
 
-// Hosted browser builds have no approved OAuth backend. Local development
-// uses the loopback broker; Electron always uses its main-process runtime.
+// The local OAuth callback must be reachable from the browser.
 export const chatGPTSignInAvailable =
-  isElectron || process.env.NODE_ENV === 'development';
+  isElectron ||
+  (process.env.TARGET_SYSTEM === 'workspace' &&
+    typeof location !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
+
+const workspaceChatGPTUrl = (route: string) =>
+  new URL('workspace-api/chat/chatgpt/' + route, document.baseURI);
 
 export interface ChatGPTAccount {
   available: boolean;
@@ -59,7 +64,7 @@ export async function chatGPTAccount(
 ): Promise<any> {
   if (!chatGPTSignInAvailable)
     throw new Error(
-      'ChatGPT sign-in is available in TinyCAD Desktop and browser development builds.',
+      'ChatGPT sign-in is available in TinyCAD Desktop and local workspaces.',
     );
   if (isElectron) {
     if (!window.electronAPI?.chatgptAccount)
@@ -69,7 +74,7 @@ export async function chatGPTAccount(
     return reply.result;
   }
   const session = operation === 'session';
-  const response = await fetch('/api/chat/chatgpt/account', {
+  const response = await fetch(workspaceChatGPTUrl('account'), {
     method: session ? 'GET' : 'POST',
     credentials: 'omit',
     redirect: 'error',
@@ -81,7 +86,7 @@ export async function chatGPTAccount(
   });
   if (!response.ok && response.status === 404)
     throw new Error(
-      'ChatGPT sign-in is available in TinyCAD Desktop and locally hosted TinyCAD. Start the local ChatGPT runtime to use it in this browser.',
+      'ChatGPT sign-in is available in TinyCAD Desktop and locally hosted TinyCAD. Open the workspace on the machine running TinyCAD.',
     );
   let reply;
   try {
@@ -480,7 +485,7 @@ export function createChatGPTTransport(
       };
       const response = isElectron
         ? await desktopResponse(body, signal)
-        : await fetch('/api/chat/chatgpt/responses', {
+        : await fetch(workspaceChatGPTUrl('responses'), {
             method: 'POST',
             redirect: 'error',
             credentials: 'omit',

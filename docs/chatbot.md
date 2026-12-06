@@ -1,7 +1,8 @@
 # TinyCAD assistant
 
-The assistant is available only in the Electron desktop version. Browser builds
-have no Chat button, chatbot dialog, AI providers, LLM tools, or chat workers.
+The assistant is available in TinyCAD Desktop and the self-hosted workspace
+editor. Both include the same circuit tools, attachments, and provider setup.
+The standalone hosted web editor has no Chat button.
 
 Open **Chat** in the toolbar. When disconnected, the conversation area shows
 **Click here to Sign in to use AI**. Click it or the header's **settings gear**
@@ -30,9 +31,9 @@ to open the centered **AI settings** popup. Setup has three steps:
 Only one AI provider is active at a time, and the local ChatGPT runtime retains
 one account. A successful different-account sign-in replaces the previous account;
 older multi-account stores keep only the selected account on the next load.
-Desktop API keys are saved with OS-backed
-encryption when secure storage is available; otherwise setup explains that they
-remain in memory until TinyCAD quits. Credentials never enter saved preferences.
+TinyCAD saves API keys with OS-backed encryption when secure storage is available.
+If the keyring is unavailable, credentials stay in memory until the application
+or workspace server stops. Credentials never enter saved preferences.
 
 For an existing connection, the settings gear opens a separate **AI settings**
 view showing the provider, connection method and account email (when applicable).
@@ -69,10 +70,9 @@ Other providers use their model lists, with custom IDs available when needed.
 Model availability, vision and reasoning support depend on the
 provider/account. The output-token limit is an internal default and has no user
 control. All non-secret provider, endpoint, model, thinking and connection-method
-settings are persisted. Desktop restores the last completed connection on launch
+settings are persisted. The editor restores the last completed connection on launch
 when its credentials are available. Clearing a key removes its saved credential
-while retaining preferences. Desktop API keys
-and ChatGPT OAuth credentials use the protected storage described below.
+while retaining preferences. API keys and ChatGPT OAuth credentials use the protected storage described below.
 
 ## Local Ollama
 
@@ -109,6 +109,9 @@ use their serving origin for the library API, including the Parcel development
 proxy. Browser account requests, website links and help pages use the serving
 origin.
 
+Workspace builds forward public symbol search, downloads, and thumbnails through
+the workspace server to `https://www.tinycad.net`.
+
 Electron uses `https://www.tinycad.net` for TinyCAD website and API requests.
 Symbol searches and downloads go through a restricted main-process bridge
 because the editor loads from `file://`.
@@ -118,8 +121,8 @@ because the editor loads from `file://`.
 Choose **OpenAI compatible**, enter the provider's API base URL and API key,
 and choose a model. If the endpoint cannot list models, enter its exact model
 ID when prompted; Next checks it with a short greeting. Model and reasoning
-support depend on the service. Requests go directly to the configured endpoint
-in the desktop renderer. The endpoint must allow renderer CORS and
+support depend on the service. Requests go directly from the editor to the
+configured endpoint. The endpoint must allow the editor's origin through CORS and
 use HTTPS except for localhost; TinyCAD does not provide a provider relay.
 
 ## Circuit tools, Markdown and files
@@ -217,10 +220,9 @@ and [ChatGPT plan preview limitations](https://developers.openai.com/siwc/token-
 
 ## Architecture and verification
 
-`providers.ts` adapts wire formats, `network.ts` selects direct/relayed transport,
-`session.ts` manages conversation/tool rounds, and `tools.ts` bridges the editor.
-`ChatAuth` and `ChatTransport` separate credentials and transport so future
-ChatGPT sign-in uses the separate Responses transport and reuses all existing circuit tools.
+`providers.ts` adapts wire formats, `session.ts` manages conversation and tool
+rounds, and `tools.ts` bridges the editor. `chatgpt.ts` uses the separate Responses
+transport and shares the same circuit tools.
 `renderer/chat.ts` bundles shared native engines; `ChatPanel.tsx` provides the UI.
 
 The portable TinyCAD skill, references/examples and validation schema snapshots
@@ -242,8 +244,8 @@ npm run test:chat:browser
 ```
 
 Relay controller tests are in the TinyCAD.net service's `ChatControllerTests`.
-Playwright tests verify that browser builds have no assistant and exercise the
-Electron renderer with a test IPC bridge, real native/PDF workers and mocked
+Build tests verify that the standalone hosted web editor excludes chat and that
+workspace and Electron include it. Playwright tests exercise the Electron renderer with a test IPC bridge, real native/PDF workers and mocked
 paid-provider responses. They cover connection order, model filtering,
 composer settings, CORS routing, Markdown, native edits, stale revisions,
 Undo/Redo, previews, library exports and PDF import. Live paid-provider behavior
@@ -294,7 +296,7 @@ The compact grouping follows the expandable reasoning/tool activity pattern
 Recovery follows [Anthropic's guidance for incomplete tool-use outputs](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons);
 [OpenAI's completion limits include non-visible reasoning tokens](https://developers.openai.com/api/docs/guides/token-counting).
 
-## Sign in with ChatGPT (Electron desktop)
+## Sign in with ChatGPT
 
 Select **ChatGPT**, then **Sign in with ChatGPT**. Complete OpenAI sign-in and
 approve ChatGPT plan usage in the external browser. TinyCAD shows the connected
@@ -311,15 +313,16 @@ confirmed. Account changes start a new chat; requests are pinned to their select
 registration so a different account cannot be charged mid-conversation.
 
 This release supports the [public open-source/local flow](https://developers.openai.com/siwc/token-sharing-open-source).
-Browser builds exclude the assistant entirely, including during development.
-Hosted account-plan usage is outside this release and requires OpenAI approval. No hosted OAuth client ID or
-secret is needed for the desktop/local flow.
+ChatGPT plan sign-in is available in Desktop and when the workspace editor is
+opened via localhost on the machine running the workspace server. Remote workspace
+URLs support OpenAI API keys because the sign-in callback must reach the server
+over loopback. The local flow needs no hosted OAuth client ID or secret.
 
 ### Run locally
 
-`npm run dev` provides Electron sign-in through its main process. Browser commands
-`npm run start:web` runs only the editor without a chat runtime.
-Use Node 22 or newer for development.
+`npm run dev` provides Electron sign-in through its main process. The [workspace
+commands](self-hosted-container.md#workspace-development) start the workspace
+editor and local chat runtime. Use Node 22 or newer for development.
 
 The temporary OAuth callback uses a separately selected loopback port and stops
 after completion, cancellation, or ten minutes.
@@ -368,6 +371,21 @@ validation, account pinning, tool history/files/vision, interrupted streams and
 usage-limit failures. Browser tests exercise sign-in UI, native drawing reads
 and edits, sign-out and permission/usage errors with mocked OpenAI responses.
 A real eligible account is still needed to verify live sign-in and inference.
+
+## Workspace credentials
+
+On Linux, the workspace server uses `secret-tool` with the server user's unlocked
+Secret Service keyring. On any platform, a deployment can supply a 32-byte
+hex-encoded encryption key through `TINYCAD_CHAT_STORAGE_KEY` from an OS keyring
+or deployment secret manager. Keep that value stable across restarts and store it
+outside the workspace and Git. Credentials are encrypted under
+`.tinycad-workspace`. Restoring a backup requires access to its original
+encryption key. Without either encryption source, credentials stay in server memory.
+
+The workspace server stores one active credential per workspace. Keep each
+instance private to its owner. For remote access, use an authenticated HTTPS
+proxy that preserves the public Host header. The API key is loaded into editor
+memory when the connection is restored and sent directly to the selected provider.
 
 ## Gemini access
 

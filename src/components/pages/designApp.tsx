@@ -26,8 +26,8 @@ import { tclibLibraryEntry } from '../../model/tclib';
 import { BrowserSheetData } from '../../model/dsnView';
 import type { StandardLibraryNavigation } from '../../state/actions/libraryActions';
 
-// Keep the entire chatbot dependency graph out of browser builds.
-const ChatPanel = process.env.TARGET_SYSTEM === 'electron'
+// Keep the chatbot dependency graph out of the hosted web build.
+const ChatPanel = (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace')
   ? lazy(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })))
   : null;
 
@@ -140,7 +140,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   const closeChat = useCallback(() => setChatOpen(false), []);
   const chatControls = {
     chatOpen,
-    onToggleChat: process.env.TARGET_SYSTEM === 'electron' ? toggleChat : undefined,
+    onToggleChat: (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') ? toggleChat : undefined,
   };
   const [sidePanelVisible, setSidePanelVisible] = useState(true);
   const [sidePanelWidth, setSidePanelWidth] = useState(loadSidePanelWidth);
@@ -251,7 +251,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           {...chatControls}
         />
       )}
-      {process.env.TARGET_SYSTEM === 'electron' && ChatPanel && (
+      {ChatPanel && (
         <Suspense fallback={null}>
           <ChatPanel key={chatProject?.root.id ?? 'single'} open={chatOpen} onClose={closeChat} project={chatProject} />
         </Suspense>

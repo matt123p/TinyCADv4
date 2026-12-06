@@ -56,7 +56,7 @@ npm run start:workspace
 npm run workspace
 ```
 
-Open the URL printed by Parcel, usually `http://localhost:1234`. Parcel rebuilds the editor as you edit and forwards storage requests to the development API at `127.0.0.1:8080`. Node restarts that API when its source changes.
+Open the URL printed by Parcel, usually `http://localhost:1234`. Parcel rebuilds the editor as you edit and forwards storage and assistant requests to the development API at `127.0.0.1:8080`. Node restarts that API when its source changes.
 
 Development files and preferences go into the Git-ignored `.workspace/` directory. Set `TINYCAD_WORKSPACE` in the API terminal to use a different folder. To change the API port, set `TINYCAD_WORKSPACE_PORT` in both terminals. To change only the browser port, pass `-- --port 1235` to `npm run start:workspace`.
 
@@ -72,5 +72,9 @@ TINYCAD_WORKSPACE="$PWD/.workspace" npm run run:workspace
 Open `http://127.0.0.1:8080`. Use **File → Open Project** to open, create, or delete a project. Each project is a folder directly inside the workspace. Deleting a project moves the folder and all its files to Trash after you type its name. Drop local files onto the project explorer to copy them into the project. Drop onto a folder row to copy into that folder. Download saved files from the project file tree. The Settings menu controls whether the editor starts with a blank drawing or reopens the most recent project. The server stores files, preferences, and discarded items under the workspace root. Back up that directory, including its hidden files, with the service stopped.
 
 The production server defaults to `/workspace`, binds to `127.0.0.1`, and serves `build/workspace-web`. Set `TINYCAD_WORKSPACE`, `TINYCAD_HOST`, `PORT`, or `TINYCAD_ASSETS` to override those values. A Coder workspace can point `TINYCAD_WORKSPACE` at its persistent volume and expose the port through its authenticated application proxy. Each instance serves one workspace. Keep direct access private because the HTTP server relies on the deployment for authentication.
+
+Open **Chat** in the toolbar to configure a provider. See [workspace
+credentials](chatbot.md#workspace-credentials) for OS keyring setup, credential
+restore, and remote access requirements.
 
 The Google Drive build uses the same project editor and menus with Drive storage. The file picker lists the folders and files visible to the configured Drive integration. Drive launches through the existing Open with TinyCAD integration continue to work. Native Git commands, native simulation, server catalog search, and container packaging remain later work.

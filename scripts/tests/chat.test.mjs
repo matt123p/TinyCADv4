@@ -1581,7 +1581,9 @@ test('connection defaults preserve an available model and otherwise select the l
   assert.equal(defaultModel([]), '');
 });
 
-test('ChatGPT HTTP failure does not claim the model is responding and the activity records failure', async () => {
+test('ChatGPT HTTP failure does not claim the model is responding and the activity records failure', async (t) => {
+  globalThis.document = { baseURI: 'http://localhost:8080/' };
+  t.after(() => { delete globalThis.document; });
   const savedFetch = globalThis.fetch;
   const events = [];
   globalThis.fetch = async () =>
