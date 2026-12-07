@@ -139,3 +139,58 @@ test('SPICE controls place, configure, validate and round-trip with their embedd
     } finally {globalThis.document=before;}
   `);
 });
+
+test('saved net hints cannot short an inline current probe after the wire is cut', async () => {
+  await runRegression(String.raw`
+    import assert from 'node:assert/strict';
+    import { createTeachingDrawing } from './src/simulation/examples';
+    import { readControl } from './src/simulation/controls';
+    import { checkSpiceComponents } from './src/simulation/diagnostics';
+    import { buildDeck } from './src/simulation/deck';
+    import { NetlistGenerator } from './src/io/netlists/netlistGenerator';
+    import { makeNetForDrawing } from './src/web-worker/netlist';
+    import { NetlistWorkerState } from './src/web-worker/netlistState';
+    import { updateSymbol } from './src/manipulators/updateSymbol';
+    import { ioXML } from './src/io/ioXml';
+    import { XMLBuilder } from './src/util/xmlbuilder';
+
+    const before = globalThis.document;
+    globalThis.document = { createElement: () => ({ getContext: () => ({
+      font: '', measureText: text => ({ width: String(text).length * 8, actualBoundingBoxDescent: 3 }),
+    }) }) };
+    try {
+      const drawing = createTeachingDrawing('voltage-divider');
+      const sheet = drawing.sheets[0];
+      const probe = sheet.items.find(item => item.NodeName === 'symbol' && readControl(item)?.mode === 'current');
+      const ref = probe.text.find(field => field.description === 'Ref').value;
+      probe.hints = [{ pin: '1', net: '74' }, { pin: '2', net: '74' }];
+      const codec = new ioXML();
+      const xml = new XMLBuilder();
+      xml.fromText(codec.to_dsn(drawing, true, true).tostring());
+      const reopened = codec.from_dsn(xml);
+      const setup = reopened.sheets.find(item => item.kind === 'simulation').simulation;
+
+      const flat = new NetlistGenerator();
+      makeNetForDrawing(reopened, flat);
+      for (const netlist of [flat, new NetlistWorkerState().init(reopened)]) {
+        const nets = ['1', '2'].map(pin => Object.keys(netlist.nets).find(net =>
+          netlist.nets[net].some(node => node.reference === ref && node.pin === pin)));
+        assert.ok(nets.every(Boolean));
+        assert.ok(nets.includes('74'), 'one side should retain the saved net number');
+        assert.notEqual(nets[0], nets[1]);
+        assert.deepEqual(checkSpiceComponents(netlist, setup), []);
+        const line = buildDeck(netlist, setup).split('\n').find(line => line.startsWith(ref + ' '));
+        const [, positive, negative] = line.split(/\s+/);
+        assert.notEqual(positive, negative);
+      }
+
+      const pins = new updateSymbol(probe).active_points();
+      sheet.items.push({
+        NodeName: 'wire', _id: 900001, _magnetic: null,
+        d_points: pins.map(pin => pin.slice(0, 2)),
+      });
+      const errors = checkSpiceComponents(new NetlistWorkerState().init(drawing), setup);
+      assert.ok(errors.some(error => error.symbol === ref && error.text.includes('Wire the probe in series')));
+    } finally { globalThis.document = before; }
+  `);
+});
