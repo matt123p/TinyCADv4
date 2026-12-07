@@ -7,8 +7,10 @@ import {
 } from '../shared/designExports.js';
 import { isDrawingFile } from '../shared/drawingFiles.js';
 import { validProjectName } from '../shared/projectFiles.js';
+import { readProjectLocal, writeProjectLocal } from './projectLocal.js';
 
 const settingsKey = 'designExportLocations';
+const absolute = (file) => typeof file === 'string' && (path.isAbsolute(file) || path.win32.isAbsolute(file));
 const keyFor = (...fields) =>
   createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 
@@ -41,11 +43,32 @@ export function createDesignExportHandler({
   dialog, store, openedRoots, readProjectSettings, updateProjectSettings, writeAtomic,
 }) {
   const drafts = new Map();
-  const readExports = async (root) => exportSettings(await readProjectSettings(root, 'exports'));
   const updateExports = (root, update) => updateProjectSettings(root, 'exports', (value) => {
     const settings = exportSettings(value);
     if (update(settings)) return settings;
   });
+  const localOutputs = (root, key) => readProjectLocal(root, key) ?? {};
+  const readExports = async (root) => {
+    const saved = exportSettings(await readProjectSettings(root, 'exports'));
+    if (!saved.drafts && !Object.values(saved.drawings).some((outputs) =>
+      Object.values(outputs ?? {}).some(absolute))) return saved;
+    await updateExports(root, (settings) => {
+      for (const [draftId, draft] of Object.entries(settings.drafts ?? {})) {
+        const key = 'export-draft:' + draftId;
+        writeProjectLocal(root, key, { ...draft?.outputs, ...localOutputs(root, key) });
+      }
+      delete settings.drafts;
+      for (const [drawing, outputs] of Object.entries(settings.drawings)) {
+        const local = Object.entries(outputs ?? {}).filter(([, file]) => absolute(file));
+        if (!local.length) continue;
+        const key = 'export-path:' + drawing;
+        writeProjectLocal(root, key, { ...Object.fromEntries(local), ...localOutputs(root, key) });
+        for (const [format] of local) delete outputs[format];
+      }
+      return true;
+    });
+    return exportSettings(await readProjectSettings(root, 'exports'));
+  };
 
   return async function handleDesignExport(window, request) {
     const { operation, drawingId, project, draftId, name, format } = request;
@@ -67,27 +90,32 @@ export function createDesignExportHandler({
       drawingId && project ? relativeTo(project, drawingId) : undefined;
     const projectDraft = project && !drawingId;
     const draftKey = keyFor(project ?? '', draftId);
+    const draftStateKey = 'export-draft:' + draftKey;
     const draft = drafts.get(draftKey);
     const preference = (kind) =>
       settingsKey + '.' + keyFor(path.normalize(drawingId), kind);
 
     if (operation === 'bind-design-exports') {
       if (!drawingId) return;
-      if (
-        drawing &&
-        (await readExports(project)).drafts?.[draftKey]
-      )
-        await updateExports(project, (settings) => {
-          const outputs = settings.drafts?.[draftKey]?.outputs;
-          if (!outputs) return false;
-          settings.drawings[drawing] = {
-            ...settings.drawings[drawing],
-            ...outputs,
-          };
-          delete settings.drafts[draftKey];
-          if (!Object.keys(settings.drafts).length) delete settings.drafts;
-          return true;
-        });
+      if (drawing) {
+        await readExports(project);
+        const outputs = Object.entries(localOutputs(project, draftStateKey));
+        const shared = outputs.filter(([, file]) => !absolute(file));
+        const local = outputs.filter(([, file]) => absolute(file));
+        if (outputs.length) {
+          const key = 'export-path:' + drawing;
+          const previous = localOutputs(project, key);
+          for (const [format] of shared) delete previous[format];
+          if (local.length) Object.assign(previous, Object.fromEntries(local));
+          writeProjectLocal(project, key, previous);
+        }
+        if (shared.length)
+          await updateExports(project, (settings) => {
+            settings.drawings[drawing] = { ...settings.drawings[drawing], ...Object.fromEntries(shared) };
+            return true;
+          });
+        if (outputs.length) writeProjectLocal(project, draftStateKey, null);
+      }
       for (const [kind, file] of Object.entries(draft ?? {}))
         store.set(preference(kind), file);
       drafts.delete(draftKey);
@@ -106,24 +134,21 @@ export function createDesignExportHandler({
       allowedExtension(local)
         ? local
         : null;
-    const settings =
-      drawing || projectDraft
-        ? await readExports(project)
-        : undefined;
+    const settings = drawing || projectDraft ? await readExports(project) : undefined;
     const configured = drawing
-      ? settings.drawings[drawing]?.[format]
-      : settings?.drafts?.[draftKey]?.outputs?.[format];
+      ? localOutputs(project, 'export-path:' + drawing)[format] ?? settings.drawings[drawing]?.[format]
+      : projectDraft ? localOutputs(project, draftStateKey)[format] : undefined;
     let configuredPath;
     if (typeof configured === 'string') {
-      const absolute = path.isAbsolute(configured)
+      const target = path.isAbsolute(configured)
         ? configured
-        : path.resolve(project, configured);
+        : absolute(configured) ? undefined : path.resolve(project, configured);
       if (
-        absolute &&
-        (path.isAbsolute(configured) || relativeTo(project, absolute)) &&
-        allowedExtension(absolute)
+        target &&
+        (path.isAbsolute(configured) || relativeTo(project, target)) &&
+        allowedExtension(target)
       )
-        configuredPath = absolute;
+        configuredPath = target;
     }
     const remembered = configuredPath ?? approved ?? draft?.[format];
     if (operation === 'export-destination') return remembered ?? null;
@@ -174,26 +199,28 @@ export function createDesignExportHandler({
       return !!entry;
     });
     try {
-      if ((drawing || projectDraft) && file !== configuredPath)
-        await updateExports(project, (settings) => {
-          const destination = relativeTo(project, file) ?? file;
-          if (drawing) {
+      if ((drawing || projectDraft) && file !== configuredPath) {
+        const relative = relativeTo(project, file);
+        const key = drawing ? 'export-path:' + drawing : draftStateKey;
+        if (drawing && relative) {
+          await updateExports(project, (settings) => {
             settings.drawings[drawing] = {
               ...settings.drawings[drawing],
-              [format]: destination,
+              [format]: relative,
             };
-          } else {
-            settings.drafts ??= {};
-            settings.drafts[draftKey] = {
-              name,
-              outputs: {
-                ...settings.drafts[draftKey]?.outputs,
-                [format]: destination,
-              },
-            };
+            return true;
+          });
+          if (local != null || absolute(configured)) {
+            const outputs = localOutputs(project, key);
+            if (Object.hasOwn(outputs, format)) {
+              delete outputs[format];
+              writeProjectLocal(project, key, outputs);
+            }
           }
-          return true;
-        });
+        } else {
+          writeProjectLocal(project, key, { ...localOutputs(project, key), [format]: relative ?? file });
+        }
+      }
       if (drawingId) store.set(preference(format), file);
       else drafts.set(draftKey, { ...drafts.get(draftKey), [format]: file });
     } catch (error) {

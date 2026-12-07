@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { devNull } from 'node:os';
-import { validProjectName } from '../shared/projectFiles.js';
+import { isProjectLocalDirectory, validProjectName } from '../shared/projectFiles.js';
 
 const maxOutput = 8 * 1024 * 1024;
 const maxMergeText = 512 * 1024;
@@ -92,6 +92,7 @@ export function parseGitStatus(text, scope = '') {
     const fields = record.split(' ');
     const offset = kind === '1' ? 8 : kind === '2' ? 9 : kind === 'u' ? 10 : 1;
     const filename = fields.slice(offset).join(' ');
+    if (kind === '?' && filename.split('/').some(isProjectLocalDirectory)) continue;
     const original = kind === '2' ? entries[++i] : undefined;
     const [index, working] = kind === '?' ? ['.', '?'] : fields[1];
     changes.push({

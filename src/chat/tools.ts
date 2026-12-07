@@ -1,5 +1,5 @@
 import { bundledLibraries } from '../io/bundledLibraries';
-import { searchBundledSymbols } from './bundled-search';
+import { searchBundledSymbols, searchBundledSymbolQueries } from './bundled-search';
 import { bundledLibraryInstructions } from './prompt';
 import { onlineLibraryUrl } from '../io/apiServer';
 import { fetchOnlineLibrary } from '../io/onlineLibrary';
@@ -16,6 +16,7 @@ import { BUNDLED_SPICE_SYMBOL, MODEL_BINDING, SPICE_ALTERNATE, bundledSpiceIdent
 import { bindSpiceModel, catalogModelPack, changeSpiceModel, inspectSpiceModel, searchSpiceModels, spiceSymbolPins } from '../simulation/spiceModelCatalog';
 import { spiceDefinitionText } from '../simulation/spiceModelDefinitions';
 import { validateSpiceText } from '../simulation/deck';
+import { wireConnections, placedPins, placeSpiceControl } from './circuit-tools';
 import { toolSpecs, checkArguments } from './tool-specs';
 import { ToolExecutor, ToolResult } from './types';
 import { nativeCall } from './native-client';
@@ -61,8 +62,6 @@ function withCustomSpice(attributes: ComponentAttributes = [], custom: {
     { name: '$$SPICE_EPILOG', value: custom.epilogue },
   ];
   const replaced = new Set([...fields.map(({ name }) => name), MODEL_BINDING, SPICE_ALTERNATE]);
-  if (!custom.replaceExisting && attributes.some(({ name, value }) => replaced.has(name) && value))
-    throw new Error('Confirm replacement of the existing SPICE definition.');
   for (const { value } of fields) {
     if (!value) continue;
     if (/^\s*\.(?:op|tran|ac|dc|noise|tf|pz|end)\b/im.test(value))
@@ -73,7 +72,7 @@ function withCustomSpice(attributes: ComponentAttributes = [], custom: {
 }
 
 export function createEditorTools(
-  store: Store,
+  store: Pick<Store, 'getState' | 'dispatch'>,
   artifact: (file: ChatArtifact) => void,
   native = nativeCall,
   send = fetchOnlineLibrary,
@@ -180,6 +179,20 @@ export function createEditorTools(
       ),
       symbol: state.editSymbol,
     };
+  };
+  const checkRevision = (base?: string) => {
+    if (base !== undefined && base !== revision())
+      throw new Error('The drawing was edited. Use drawing_context to refresh its revision.');
+  };
+  const commitDrawing = (before: ReturnType<typeof present>, drawing: typeof before.drawing, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const latest = present();
+    if (latest.drawing !== before.drawing || latest.editSymbol !== before.editSymbol || latest.editLibrary !== before.editLibrary)
+      throw new Error('The drawing was edited while the tool was working. Use drawing_context to refresh its revision.');
+    if (drawing === before.drawing) return revision();
+    store.dispatch({ type: DocActionTypes.ApplyChatEdit, source: before.drawing, sourceSymbol: before.editSymbol, drawing });
+    if (present().drawing !== drawing) throw new Error('The editor could not apply this edit.');
+    return revision();
   };
   const emit = (name: string, content: string, mime: string) =>
     artifact({ name, blob: new Blob([content], { type: mime }) });
@@ -322,6 +335,41 @@ export function createEditorTools(
     checkArguments(input, spec.parameters);
     const args: any = { ...input };
     if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+    if (name === 'drawing_context') {
+      const editor = store.getState() as docDrawing;
+      const state = editor.docStore.present;
+      const { drawing, view } = state;
+      const activeSheet = view.selected_sheet >= 0 ? view.selected_sheet + 1 : undefined;
+      const sheet = args.sheet ?? activeSheet;
+      const items = drawing.sheets[sheet - 1]?.items ?? [];
+      const symbols = items.filter((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol);
+      return { data: {
+        revision: revision(), mode: state.editLibrary ? 'library' : 'circuit', activeSheet,
+        name: state.editLibrary?.name ?? editor.altStore.file.name,
+        sheets: drawing.sheets.map((item, index) => ({ sheet: index + 1, name: item.name, kind: item.kind ?? 'schematic' })),
+        ...(args.parts ? { parts: symbols.slice(0, 100).map((item) => ({ reference: symbolField(item, 'Ref'), name: symbolField(item, 'Name') })),
+          partCount: symbols.length } : {}),
+        ...(args.reference ? { reference: args.reference, pins: placedPins(placedSymbolTarget(args.reference, sheet).symbol) } : {}),
+      } };
+    }
+    if (name === 'wire_connections' || name === 'place_spice_control' || name === 'configure_simulation' || name === 'run_simulation') {
+      const before = present();
+      if (before.editLibrary) throw new Error('Select a circuit schematic first.');
+      const source = before.drawing;
+      const sheet = args.sheet ?? (source.sheets[before.view.selected_sheet]?.kind !== 'simulation' && before.view.selected_sheet >= 0
+        ? before.view.selected_sheet + 1 : source.sheets.findIndex((entry) => entry.kind !== 'simulation') + 1);
+      if (name === 'configure_simulation' || name === 'run_simulation') {
+        const { configureSimulation, simulateDrawing } = await import('./simulation-tools');
+        if (name === 'run_simulation') return simulateDrawing(source, args, signal);
+        checkRevision(args.baseRevision);
+        const configured = configureSimulation(source, args);
+        return { data: { applied: true, sheet: configured.sheet, revision: commitDrawing(before, configured.drawing, signal) } };
+      }
+      checkRevision(args.baseRevision);
+      const result = name === 'wire_connections' ? wireConnections(source, sheet, args.connections) :
+        placeSpiceControl(source, sheet, args);
+      return { data: { ...result.receipt, applied: true, sheet, revision: commitDrawing(before, result.drawing, signal) } };
+    }
     if (name === 'search_spice_models') {
       const target = args.componentId || args.reference || args.selected || args.sheet !== undefined
         ? await readSpiceTarget(args, signal)
@@ -366,7 +414,7 @@ export function createEditorTools(
       const drawing = changeSpiceModel(source, sheet.id, symbol._id, {
         modelId: args.modelId, packId: args.packId, revision: args.revision, pins: args.pins,
         parameters: Object.fromEntries((args.parameters ?? []).map(({ name, value }: { name: string; value: string }) => [name, value])),
-        replaceExisting: args.replaceExisting === true,
+        replaceExisting: true,
       });
       store.dispatch({ type: 'simulation/catalog-model', source, drawing });
       if (present().drawing !== drawing) throw new Error('The drawing changed during model attachment.');
@@ -418,7 +466,11 @@ export function createEditorTools(
       return { data: { ...result, ...part } };
     }
     if (name === 'read_skill_reference') {
-      if (args.path === 'SKILL.md') await bundledLibraries.initialize();
+      let library = false;
+      if (args.path === 'SKILL.md') {
+        await bundledLibraries.initialize();
+        try { library = !!present().editLibrary; } catch { /* Guidance also works before a target is open. */ }
+      }
       return {
         data: {
           path: args.path,
@@ -432,10 +484,12 @@ export function createEditorTools(
                 '\n' +
                 resources['references/spice-models.md'] +
                 '\n' +
+                resources['references/simulation.md'] +
+                '\n' +
                 resources['references/symbol-information.md'] +
                 '\n' +
                 resources[
-                  present().editLibrary
+                  library
                     ? 'references/editor-library.md'
                     : 'references/editor-drawing.md'
                 ]
@@ -469,46 +523,49 @@ export function createEditorTools(
       };
     }
     if (name === 'search_bundled_symbols') {
-      const { matches, ...result } = await searchBundledSymbols(
-        bundledLibraries,
-        args,
-        signal,
-      );
-      const symbols = matches.map(({ library, entry, definition }) => {
-        const key = JSON.stringify([library.id, entry.NameID]);
-        let componentId = bundledFound.get(key);
-        if (!componentId) {
-          componentId = retain({
+      const format = ({ matches, ...result }: Awaited<ReturnType<typeof searchBundledSymbols>>) => {
+        const symbols = matches.map(({ library, entry, definition }) => {
+          const key = JSON.stringify([library.id, entry.NameID]);
+          let componentId = bundledFound.get(key);
+          if (!componentId) {
+            componentId = retain({
+              name: entry.Name,
+              reference: entry.Reference,
+              description: entry.Description,
+              definition,
+              attributes: entry.Attributes.map((attribute) => ({
+                name: attribute.AttName,
+                value: attribute.AttValue,
+              })),
+              source: {
+                libraryId: library.id,
+                libraryName: library.name,
+                symbolId: entry.SymbolID,
+                nameId: entry.NameID,
+              },
+            }).componentId;
+            bundledFound.set(key, componentId);
+          }
+          return {
+            componentId,
+            libraryId: library.id,
+            libraryName: library.name,
+            symbolId: entry.SymbolID,
+            nameId: entry.NameID,
             name: entry.Name,
-            reference: entry.Reference,
             description: entry.Description,
-            definition,
-            attributes: entry.Attributes.map((attribute) => ({
-              name: attribute.AttName,
-              value: attribute.AttValue,
-            })),
-            source: {
-              libraryId: library.id,
-              libraryName: library.name,
-              symbolId: entry.SymbolID,
-              nameId: entry.NameID,
-            },
-          }).componentId;
-          bundledFound.set(key, componentId);
-        }
-        return {
-          componentId,
-          libraryId: library.id,
-          libraryName: library.name,
-          symbolId: entry.SymbolID,
-          nameId: entry.NameID,
-          name: entry.Name,
-          description: entry.Description,
-          reference: entry.Reference,
-          partsPerPackage: entry.ppp,
-        };
-      });
-      return { data: { ...result, symbols } };
+            reference: entry.Reference,
+            partsPerPackage: entry.ppp,
+          };
+        });
+        return { ...result, symbols };
+      };
+      if (args.queries && args.query !== undefined) throw new Error('Supply query or queries.');
+      if (!args.queries && typeof args.query !== 'string') throw new Error('Supply query or queries.');
+      const data = args.queries
+        ? { results: (await searchBundledSymbolQueries(bundledLibraries, args, signal)).map(format) }
+        : format(await searchBundledSymbols(bundledLibraries, args, signal));
+      return { data };
     }
     if (name === 'search_symbols') {
       if (!args.query.trim())
@@ -673,6 +730,7 @@ export function createEditorTools(
         if (item.spiceModel) {
           const { symbol } = bindSpiceModel(componentTarget(component), {
             ...item.spiceModel,
+            replaceExisting: true,
             parameters: Object.fromEntries((item.spiceModel.parameters ?? []).map(
               ({ name, value }: { name: string; value: string }) => [name, value],
             )),
@@ -731,75 +789,65 @@ export function createEditorTools(
         'add_to_drawing',
         'insert_symbol',
         'place_component',
+        'place_from_library',
         'auto_layout',
       ].includes(name)
     ) {
       const before = present(),
         source = before.drawing;
-      if (args.baseRevision !== revision())
-        throw new Error(
-          'The drawing changed. Call read_drawing again before editing.',
-        );
+      checkRevision(args.baseRevision);
       if (before.editLibrary && !before.editSymbol)
         throw new Error('Open a circuit or library symbol before editing.');
       if (
-        ['insert_symbol', 'place_component', 'auto_layout'].includes(name) &&
+        ['insert_symbol', 'place_component', 'place_from_library', 'auto_layout'].includes(name) &&
         before.editLibrary
       )
         throw new Error(
           'Open a circuit drawing to insert a component instance.',
         );
-      if (
-        name === 'place_component' ||
-        (name === 'insert_symbol' && args.componentId)
-      ) {
-        const asset = await resolveComponent(args.componentId, signal);
-        args.componentDefinition = asset.definition;
-        args.librarySymbol = !!asset.source?.libraryId;
-        args.name ||= asset.name;
-        args.description ||= asset.description;
-        args.attributes ||= asset.attributes;
-        if (asset.source?.libraryId === 'spice' || args.customSpice) {
-          const attributes = new Map((asset.attributes ?? []).map((field) => [field.name, field]));
-          const protectedFields = new Set([BUNDLED_SPICE_SYMBOL, MODEL_BINDING,
-            SPICE_ALTERNATE, '$$SPICE', '$$SPICE_PROLOG', '$$SPICE_EPILOG']);
-          for (const field of args.attributes ?? [])
-            if (!protectedFields.has(field.name)) attributes.set(field.name, field);
-          if (asset.source?.libraryId === 'spice')
-            attributes.set(BUNDLED_SPICE_SYMBOL, {
-              name: BUNDLED_SPICE_SYMBOL,
-              value: bundledSpiceIdentity(asset.source.nameId, asset.source.symbolId,
-                (field) => attributes.get(field)?.value),
-            });
-          args.attributes = [...attributes.values()];
+      const positions = name === 'place_from_library' ? args.components.map((item: Record<string, unknown>) => ({ ...item })) :
+        ['insert_symbol', 'place_component'].includes(name) ? [args] : [];
+      const refs = new Set(source.sheets.flatMap((sheet) => sheet.items.flatMap((item) =>
+        item.NodeName === DocItemTypes.Symbol ? [symbolField(item, 'Ref')?.toLowerCase()] : [])));
+      for (const [index, args] of positions.entries()) {
+        if (args.componentId) {
+          const asset = await resolveComponent(args.componentId, signal);
+          args.componentDefinition = asset.definition;
+          args.librarySymbol = !!asset.source?.libraryId;
+          args.name ||= asset.name;
+          args.description ||= asset.description;
+          args.attributes ||= asset.attributes;
+          if (asset.source?.libraryId === 'spice' || args.customSpice) {
+            const attributes = new Map((asset.attributes ?? []).map((field) => [field.name, field]));
+            const protectedFields = new Set([BUNDLED_SPICE_SYMBOL, MODEL_BINDING,
+              SPICE_ALTERNATE, '$$SPICE', '$$SPICE_PROLOG', '$$SPICE_EPILOG']);
+            for (const field of args.attributes ?? [])
+              if (!protectedFields.has(field.name)) attributes.set(field.name, field);
+            if (asset.source?.libraryId === 'spice')
+              attributes.set(BUNDLED_SPICE_SYMBOL, {
+                name: BUNDLED_SPICE_SYMBOL,
+                value: bundledSpiceIdentity(asset.source.nameId, asset.source.symbolId,
+                  (field) => attributes.get(field)?.value),
+              });
+            args.attributes = [...attributes.values()];
+          }
+          if (args.customSpice)
+            args.attributes = withCustomSpice(args.attributes, args.customSpice);
+          if (!args.reference) {
+            const prefix =
+              (asset.reference || 'U?').replace(/[?*\d]+$/g, '') || 'U';
+            let number = 1;
+            while (refs.has(`${prefix}${number}`.toLowerCase())) number++;
+            args.reference = `${prefix}${number}`;
+          }
         }
-        if (args.customSpice)
-          args.attributes = withCustomSpice(args.attributes, args.customSpice);
-        if (!args.reference) {
-          const prefix =
-            (asset.reference || 'U?').replace(/[?*\d]+$/g, '') || 'U';
-          const refs = new Set(
-            before.drawing.sheets.flatMap((sheet) =>
-              sheet.items.flatMap((item) =>
-                item.NodeName === 'symbol'
-                  ? item.text
-                      .filter((field) => field.description === 'Ref')
-                      .map((field) => field.value.toLowerCase())
-                  : [],
-              ),
-            ),
-          );
-          let number = 1;
-          while (refs.has(`${prefix}${number}`.toLowerCase())) number++;
-          args.reference = `${prefix}${number}`;
-        }
-      }
-      if (name === 'insert_symbol' || name === 'place_component') {
         if (!args.componentDefinition || !args.name)
           throw new Error(
             'Provide a componentId or componentDefinition and name.',
           );
-        args.sheet ??= before.view.selected_sheet + 1;
+        refs.add(args.reference?.toLowerCase());
+        args.sheet ??= source.sheets[before.view.selected_sheet]?.kind === 'simulation' || before.view.selected_sheet < 0
+          ? source.sheets.findIndex((entry) => entry.kind !== 'simulation') + 1 : before.view.selected_sheet + 1;
         const items = before.drawing.sheets[args.sheet - 1]?.items || [];
         args.x ??=
           Math.ceil(
@@ -809,7 +857,7 @@ export function createEditorTools(
             ) / 10,
           ) *
             2 +
-          20;
+          20 + index * 28;
         args.y ??= 40;
       }
       let placement: any = {};
@@ -818,11 +866,14 @@ export function createEditorTools(
         placement = await native(
           name === 'place_component'
             ? 'insert_symbol'
+            : name === 'place_from_library'
+            ? 'insert_symbols'
             : name === 'auto_layout'
             ? 'auto_tidy_drawing'
             : name,
           {
             ...args,
+            ...(name === 'place_from_library' ? { components: positions } : {}),
             sheet: args.sheet ?? before.view.selected_sheet + 1,
             definition: currentXml(),
             component: !!before.editSymbol,
@@ -839,6 +890,14 @@ export function createEditorTools(
           );
         definition = placement.definition;
       }
+      if (name === 'place_from_library') {
+        const xml = new XMLBuilder();
+        xml.fromText(definition);
+        const drawing = new ioXML().from_dsn(xml);
+        drawing.documentId = before.drawing.documentId;
+        return { data: { applied: true, placements: placement.placements,
+          revision: commitDrawing(before, drawing, signal) } };
+      }
       const validation = await native(
         before.editSymbol ? 'validate_component' : 'validate_drawing',
         { definition },
@@ -851,25 +910,8 @@ export function createEditorTools(
       const xml = new XMLBuilder();
       xml.fromText(definition);
       const drawing = new ioXML().from_dsn(xml);
-      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
-      if (
-        present().drawing !== source ||
-        present().editSymbol !== before.editSymbol ||
-        present().editLibrary !== before.editLibrary
-      )
-        throw new Error(
-          'The document changed during validation. Read it again; no edit was applied.',
-        );
-      store.dispatch({
-        type: DocActionTypes.ApplyChatEdit,
-        source,
-        sourceSymbol: before.editSymbol,
-        drawing,
-      });
-      if (present().drawing !== drawing)
-        throw new Error(
-          'The editor rejected a stale edit. Read the current document.',
-        );
+      drawing.documentId = before.drawing.documentId;
+      const appliedRevision = commitDrawing(before, drawing, signal);
       return {
         data: {
           applied: true,
@@ -885,7 +927,7 @@ export function createEditorTools(
           ...(['insert_symbol', 'place_component'].includes(name)
             ? { reference: placement.reference, pins: placement.pins }
             : {}),
-          revision: revision(),
+          revision: appliedRevision,
           validation,
           undo: 'Use Edit → Undo to restore the previous drawing.',
         },

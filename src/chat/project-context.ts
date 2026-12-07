@@ -1,5 +1,6 @@
 import { isDrawingFile } from '../../shared/drawingFiles';
 import { decodeProjectText } from '../../shared/projectText';
+import { projectRelativePath } from '../../shared/projectFiles';
 import type { ProjectLocation } from '../io/projectStorage';
 import type { ProjectDocument } from '../io/useProjectDocuments';
 import type { docDrawing } from '../state/undo/undo';
@@ -93,7 +94,8 @@ export async function readProjectReference(
   provider: ProviderKind,
   signal: AbortSignal,
 ): Promise<ToolResult> {
-  const { path, offset = 0, page = 1, image = false } = args;
+  const path = projectRelativePath(args.path);
+  const { offset = 0, page = 1, image = false } = args;
   const active =
     project.active && projectPath(project.root.id, project.active.id) === path
       ? project.active
@@ -205,6 +207,7 @@ export function chatEditingTarget(state: docDrawing) {
     name: state.altStore.file.name,
     key,
     id: drawing.documentId,
+    sheetId: drawing.sheets[state.docStore.present.view.selected_sheet]?.id,
   };
 }
 
@@ -322,7 +325,7 @@ export async function activeChatReference(
           ? projectPath(project.root.id, id)
           : undefined,
       sheet: view.selected_sheet + 1,
-      ...sliceText(new ioXML().to_dsn(drawing, true, true).tostring(), 0),
+      sheets: drawing.sheets.map((sheet, index) => ({ sheet: index + 1, name: sheet.name, kind: sheet.kind ?? 'schematic' })),
     };
   }
   return {

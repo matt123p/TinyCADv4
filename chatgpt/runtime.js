@@ -67,6 +67,8 @@ export function inferenceError(code, status = 502, requestId) {
       'This model or request capability is not supported by ChatGPT plan usage.',
     subscription_sharing_route_not_supported:
       'ChatGPT plan usage does not support this API route.',
+    context_length_exceeded:
+      'The model context is full. Try a smaller message or reference file.',
   };
   return new ChatGPTError(
     /^[a-z0-9_]{1,100}$/.test(code || '') ? code : 'chatgpt_request_failed',
@@ -682,7 +684,7 @@ export class ChatGPTRuntime {
         'The active ChatGPT account changed. Send the message again.',
       );
     signal?.throwIfAborted();
-    const response = await this.send(`${resource}/responses`, {
+    const sendResponse = (contextManagement) => this.send(`${resource}/responses`, {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -696,6 +698,9 @@ export class ChatGPTRuntime {
         input: body.input,
         tools: body.tools,
         reasoning: body.reasoning,
+        ...(contextManagement ? {
+          context_management: [{ type: 'compaction', compact_threshold: 24000 }],
+        } : {}),
         include: [
           'reasoning.encrypted_content',
           'web_search_call.action.sources',
@@ -705,19 +710,17 @@ export class ChatGPTRuntime {
       }),
       signal,
     });
-    if (!response.ok) {
-      let code;
-      try {
-        code = (await response.json()).error?.code;
-      } catch {
-        /* No sensitive admission bodies are echoed. */
+    let enabled = Array.isArray(body.context_management);
+    for (;;) {
+      const response = await sendResponse(enabled);
+      if (response.ok) return response;
+      const error = await response.json().then((value) => value?.error, () => undefined);
+      if (enabled && (error?.param?.startsWith?.('context_management') ||
+          error?.code === 'subscription_sharing_unsupported_capability')) {
+        enabled = false;
+        continue;
       }
-      throw inferenceError(
-        code,
-        response.status,
-        response.headers.get('x-request-id'),
-      );
+      throw inferenceError(error?.code, response.status, response.headers.get('x-request-id'));
     }
-    return response;
   }
 }

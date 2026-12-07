@@ -39,6 +39,7 @@ const types = {
 // Each operation declares the fields that can carry workspace locations.
 const changedOperations = new Set([
   'write',
+  'chat-create-design',
   'copy',
   'mkdir',
   'create-entry',
@@ -71,6 +72,15 @@ const operations = {
   'chat-list': ['project'],
   'chat-read': ['project'],
   'chat-search': ['project'],
+  'chat-open-design': ['project'],
+  'chat-create-design': ['project'],
+  'chat-history': ['project'],
+  'chat-transcript': ['project'],
+  'save-chat-history': ['project'],
+  'chat-remember': ['project'],
+  'chat-recall': ['project'],
+  'chat-forget': ['project'],
+  'project-local-preference': ['project'],
   'read-hierarchical-drawing': ['project', 'owner'],
   'choose-hierarchical-drawing': ['project'],
   'choose-hierarchical-save': ['project', 'owner'],
@@ -406,7 +416,7 @@ export async function createWorkspaceServer({
       request.filename = linkedName(request.filename);
     if (operation === 'save-project-library-config')
       request.config = libraryConfig(request.config, true);
-    if (operation === 'write') request.data = bytes;
+    if (['write', 'save-chat-history', 'chat-create-design'].includes(operation)) request.data = bytes;
     if (operation === 'delete-project-folder') {
       if (request.name !== path.basename(request.id))
         throw new RequestError(
@@ -497,15 +507,9 @@ export async function createWorkspaceServer({
         409,
         'The file changed. Reopen it before renaming.',
       );
-    if (['chat-read', 'chat-list', 'chat-search'].includes(operation)) {
-      const relative = request.relative ?? '';
-      if (typeof relative !== 'string' ||
-          (relative && !relative.split('/').every(validWorkspaceName)))
-        throw new RequestError(400, 'Choose a path inside the current project.');
-      await location(clientId(request.project) + (relative ? '/' + relative : ''));
-    }
     const result = await handle({ selection }, request);
     if (operation === 'chat-read') return { data: result };
+    if (operation === 'chat-remember' || operation === 'chat-transcript') return result;
     if (operation === 'project-library-config')
       return { ...result, config: libraryConfig(result.config, false) };
     if (
@@ -562,7 +566,7 @@ export async function createWorkspaceServer({
       !input ||
       typeof input !== 'object' ||
       typeof input.operation !== 'string' ||
-      (input.operation === 'write') !== binary
+      ['write', 'save-chat-history', 'chat-create-design'].includes(input.operation) !== binary
     )
       throw new RequestError(400, 'Invalid workspace operation.');
 

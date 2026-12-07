@@ -62,7 +62,7 @@ Development files and preferences go into the Git-ignored `.workspace/` director
 
 ## Running the workspace in production
 
-Use Node.js 22 or newer and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:web`. If they are missing, run `npm run engine:wasm` first.
+Use Node.js 22.13 or newer for the built-in SQLite module, and build the browser assets with `npm run build:workspace`. The build uses the same pinned WebAssembly simulation assets as `build:web`. If they are missing, run `npm run engine:wasm` first.
 
 ```sh
 npm run build:workspace

@@ -9,6 +9,8 @@ import { XMLBuilder } from '../../../src/util/xmlbuilder';
 import { ActionCreators } from 'redux-undo';
 import { nativeCall } from '../../../src/chat/native-client';
 import { readAttachments } from '../../../src/chat/attachments';
+import { activateProjectFolder } from '../../../src/io/projects';
+import { openSchematicTabs } from '../../../src/state/schematicTabs';
 const downloads: unknown[] = [];
 const execute = createEditorTools(store, (file) => {
   downloads.push({
@@ -18,6 +20,14 @@ const execute = createEditorTools(store, (file) => {
   });
 });
 (window as any).chatTest = {
+  openProject: activateProjectFolder,
+  projectTabs() {
+    const state = store.getState();
+    return { visible: state.altStore.file.name, tabs: openSchematicTabs(state).map(({ tab }) => ({
+      name: tab.file.name,
+      xml: new ioXML().to_dsn(tab.history.present.drawing, true, true).tostring(),
+    })) };
+  },
   execute(name: string, args: Record<string, unknown>) {
     return execute(name, args, new AbortController().signal);
   },

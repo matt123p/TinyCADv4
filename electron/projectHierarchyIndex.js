@@ -2,6 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DOMParser, getParserError } from 'common-xml-features';
 import ignore from 'ignore';
+import { isProjectLocalDirectory } from '../shared/projectFiles.js';
+import { readProjectLocal, writeProjectLocal } from './projectLocal.js';
+import { removeProjectSetting } from './projectSettings.js';
 import { Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import {
   COMPRESSED_DRAWING_MIME,
@@ -149,18 +152,22 @@ function cachedDrawings(cache) {
 
 export function createHierarchyIndex({
   readFile,
-  readProjectSettings,
+  projectSettings,
+  ensureProjectSettings,
   updateProjectSettings,
 }) {
   const running = new Map();
 
   async function scan(project) {
-    const previous = await readProjectSettings(
-      project,
-      section,
-      maxEntries,
-    ).catch(() => undefined);
-    const cached = cachedDrawings(previous);
+    let previous, cacheUnavailable = false;
+    try {
+      previous = readProjectLocal(project, section);
+    } catch {
+      cacheUnavailable = true;
+    }
+    const marker = await projectSettings(project, maxEntries).catch(() => undefined);
+    const legacy = marker?.settings[section];
+    const cached = cachedDrawings(previous ?? legacy);
     const drawings = [];
     let limited = false;
     let unreadable = 0;
@@ -202,7 +209,7 @@ export function createHierarchyIndex({
         }
         const relative = prefix + entry.name;
         const target = path.join(folder, entry.name);
-        if (entry.name.toLowerCase() === '.git' || entry.isSymbolicLink())
+        if (entry.name.toLowerCase() === '.git' || isProjectLocalDirectory(entry.name) || entry.isSymbolicLink())
           continue;
         const matchPath = entry.isDirectory() ? relative + '/' : relative;
         let ignored = false;
@@ -255,25 +262,18 @@ export function createHierarchyIndex({
 
     await walk(project, '', [], 0);
     drawings.sort((a, b) => a.path.localeCompare(b.path));
-    let cacheUnavailable = false;
     const result = { version: 2, drawings };
-    const serialized = JSON.stringify(result);
-    if (
-      (drawings.length || cached.size) &&
-      JSON.stringify(previous) !== serialized
-    ) {
-      try {
-        await updateProjectSettings(
-          project,
-          section,
-          (current) => {
-            if (JSON.stringify(current) !== serialized) return result;
-          },
-          maxEntries,
-        );
-      } catch {
-        cacheUnavailable = true;
-      }
+    try {
+      if ((drawings.length || cached.size || legacy !== undefined) &&
+          JSON.stringify(previous) !== JSON.stringify(result))
+        writeProjectLocal(project, section, result);
+      if (legacy !== undefined)
+        await updateProjectSettings(project, section,
+          (current) => current !== undefined ? removeProjectSetting : undefined, maxEntries);
+      else if (drawings.length && marker && !marker.bytes)
+        await ensureProjectSettings(project, maxEntries);
+    } catch {
+      cacheUnavailable = true;
     }
     return { drawings, limited, unreadable, cacheUnavailable };
   }

@@ -10,6 +10,8 @@ import {
   validProjectName,
 } from '../shared/projectFiles.js';
 
+export const removeProjectSetting = Symbol('remove project setting');
+
 export function createProjectSettings({
   readFile,
   pendingWrites,
@@ -71,7 +73,7 @@ export function createProjectSettings({
     }
   }
 
-  async function updateProjectSettings(root, section, update, maxEntries) {
+  async function updateProjectSettings(root, section, update, maxEntries, create = false) {
     const release = await lockfile.lock(root, {
       lockfilePath: path.join(root, '.tinycad-e070ca7e.tmp'),
       retries: { retries: 5, minTimeout: 30, maxTimeout: 250 },
@@ -82,8 +84,14 @@ export function createProjectSettings({
         maxEntries,
       );
       const next = await update(settings[section]);
-      if (next === undefined) return;
-      const data = encodeProjectSettings({ ...settings, [section]: next });
+      if (next === undefined) {
+        if (!create || bytes) return;
+      } else if (next === removeProjectSetting) {
+        delete settings[section];
+      } else {
+        settings[section] = next;
+      }
+      const data = encodeProjectSettings(settings);
       if (data.length > MAX_PROJECT_SETTINGS_BYTES)
         throw new Error('The project settings file is too large.');
       await writeAtomic(target, data, async () => {
@@ -103,5 +111,7 @@ export function createProjectSettings({
     return (await projectSettings(root, maxEntries)).settings[section];
   }
 
-  return { readProjectSettings, updateProjectSettings, writeAtomic };
+  const ensureProjectSettings = (root, maxEntries) =>
+    updateProjectSettings(root, undefined, () => undefined, maxEntries, true);
+  return { readProjectSettings, updateProjectSettings, ensureProjectSettings, projectSettings, writeAtomic };
 }

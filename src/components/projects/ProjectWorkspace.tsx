@@ -67,8 +67,8 @@ import {
 import type { ProjectItem, ProjectLocation, ProjectOpenLocation } from '../../io/projectStorage';
 import type { HierarchyDesign } from '../../io/projectHierarchyBrowser';
 import {
-  readProjectTabSession,
-  writeProjectTabSession,
+  restoreProjectTabSession,
+  saveProjectTabSession,
 } from '../../io/projectTabSession';
 import type { ProjectTabLocation } from '../../io/projectTabSession';
 import {
@@ -423,7 +423,8 @@ export default function ProjectWorkspace({
         await open({ ...next.initialDrawing, folder: next.id, ancestors: [] });
         return;
       }
-      const session = readProjectTabSession(next.id, account);
+      const session = await restoreProjectTabSession(next.id, account);
+      if (projectRoot.current?.id !== next.id) return;
       const restored: {
         key: string;
         kind: 'drawing' | 'file';
@@ -988,12 +989,12 @@ export default function ProjectWorkspace({
   }, [tabOrder]);
   useEffect(() => {
     if (root && !restoring)
-      writeProjectTabSession(root.id, account, {
+      void saveProjectTabSession(root.id, account, {
         tabs: JSON.parse(cached),
         active: activeIndex >= 0 ? activeIndex : undefined,
         preview: previewIndex >= 0 ? previewIndex : undefined,
         pinned: pinnedIndices === '[]' ? undefined : JSON.parse(pinnedIndices),
-      });
+      }).catch(() => { /* Tab restoration is optional. */ });
   }, [root, restoring, cached, activeIndex, previewIndex, pinnedIndices]);
 
   const selectedId =

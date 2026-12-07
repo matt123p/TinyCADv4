@@ -1,6 +1,9 @@
 export const PROJECT_FILE_EXTENSION = '.tcproject';
 export const MAX_PROJECT_SETTINGS_BYTES = 4 * 1024 * 1024;
 export const MAX_PROJECT_FILE_BYTES = 256 * 1024 * 1024;
+export const MAX_PROJECT_CHAT_BYTES = 16 * 1024 * 1024;
+export const PROJECT_LOCAL_DIRECTORY = '.tc';
+export const isProjectLocalDirectory = (name) => name.toLowerCase() === PROJECT_LOCAL_DIRECTORY;
 
 export function parseProjectSettings(data) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
@@ -38,11 +41,22 @@ export function validProjectName(name) {
 }
 
 export function reservedWorkspaceName(name) {
-  return /^\.(?:git$|tinycad-)/i.test(name);
+  return isProjectLocalDirectory(name) || /^\.(?:git$|tinycad-)/i.test(name);
 }
 
 export function validWorkspaceName(name) {
   return validProjectName(name) && !reservedWorkspaceName(name);
+}
+
+export function projectRelativePath(value, rootAllowed = false) {
+  if (typeof value !== 'string' || value.length > 4096)
+    throw new Error('Choose a path inside the current project, relative to its root.');
+  const normalized = value.replaceAll('\\', '/');
+  if (rootAllowed && (normalized === '' || normalized === '.' || normalized === './')) return '';
+  const parts = normalized.replace(/^(?:\.\/)+/, '').split('/');
+  if (!parts.every(validWorkspaceName))
+    throw new Error('Choose a path inside the current project, relative to its root.');
+  return parts.join('/');
 }
 
 export function isWorkspaceProjectId(id) {

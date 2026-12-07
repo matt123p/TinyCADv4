@@ -69,6 +69,9 @@ function ToolActivity({
             <div className="chat-tool-section">
               <strong>{uiText("Result")}</strong>
               <pre>{JSON.stringify(result.data, null, 2)}</pre>
+              {result.attachments?.map((file, index) => (
+                <small key={index}>{uiText("Attached:")} {file.name}</small>
+              ))}
             </div>
           )}
         </>
@@ -133,6 +136,8 @@ function Turn({
     !!user.progress?.length ||
     messages.some((message) => !!message.reasoning || !!message.calls?.length);
   let toolIndex = 0;
+  const thinking = messages.flatMap(({ reasoning }) => reasoning ? [reasoning] : []);
+  if (working && user.liveReasoning) thinking.push(user.liveReasoning);
   const activity = messages.map((message, index) => (
     <React.Fragment key={index}>
       {message.webSearches?.map((search) => (
@@ -144,11 +149,6 @@ function Turn({
           <pre>{JSON.stringify(search.action, null, 2)}</pre>
         </Disclosure>
       ))}
-      {message.reasoning && (
-        <Disclosure className="chat-reasoning" title={uiText("Thinking")}>
-          <ChatMarkdown text={message.reasoning} />
-        </Disclosure>
-      )}
       {!!message.calls?.length && (
         <>
           {message.text && (
@@ -190,6 +190,11 @@ function Turn({
           <small key={i}>{uiText("Attached:")} {file.name}</small>
         ))}
       </article>
+      {!!thinking.length && (
+        <Disclosure className="chat-reasoning" title={uiText("Thinking")}>
+          {thinking.map((reasoning, index) => <ChatMarkdown key={index} text={reasoning} />)}
+        </Disclosure>
+      )}
       {hasActivity && (
         <Disclosure
           className="chat-activity"
@@ -269,11 +274,7 @@ function Turn({
                 0,
                 Math.floor((now - (user.activityStarted || now)) / 1000),
               )}
-               {uiText("s elapsed")} {user.liveReasoning && (
-                <span className="chat-live-progress">
-                  {user.liveReasoning.slice(-6000)}
-                </span>
-              )}
+               {uiText("s elapsed")}
               {user.liveText && (
                 <span className="chat-live-progress">
                   {user.liveText.slice(-6000)}

@@ -29,7 +29,7 @@ const definition = str(
 const preview = { format: choice('png', 'svg', 'both'), pixels: int(64, 1024) };
 const sheet = int(1, 16);
 const baseRevision = str(
-  'Exact revision from read_metadata, read_drawing, or the last successful edit. Read again after a user edit.',
+  'Revision from drawing_context, opening the target, or the last successful edit.',
   64,
 );
 const symbolInformation = array(obj({
@@ -46,13 +46,13 @@ const spiceModel = obj({
   ...spiceCatalogId,
   pins: array(str('Physical pin numbers in model-terminal order', 32), 64, 1),
   parameters: array(obj({ name: str('Exact parameter name', 30), value: str('SPICE quantity', 64) }, ['name', 'value']), 32),
-  replaceExisting: { type: 'boolean', description: 'User approved replacing an existing custom template.' },
+  replaceExisting: { type: 'boolean', description: 'Legacy option. The requested model replaces the existing definition.' },
 }, ['modelId', 'packId', 'revision']);
 const customSpice = obj({
   template: str('TinyCAD instance template, with pin macros and a unique device name', 65536),
   prologue: str('Self-contained SPICE model cards or subcircuits, including dependencies', 262144),
   epilogue: str('Optional SPICE text after circuit instances', 65536),
-  replaceExisting: { type: 'boolean', description: 'User approved replacing an existing SPICE definition.' },
+  replaceExisting: { type: 'boolean', description: 'Legacy option. The supplied template replaces the existing definition.' },
 }, ['template']);
 const spec = (
   name: string,
@@ -60,7 +60,41 @@ const spec = (
   properties: Record<string, unknown>,
   required: string[] = [],
 ): ToolSpec => ({ name, description, parameters: obj(properties, required) });
+const placement = {
+  componentId: str('Component ID returned by a library search or symbol creation.', 128),
+  sheet,
+  name: str('Optional instance value or name.', 128),
+  reference: str('Optional reference such as R1. Otherwise allocated.', 32),
+  x: int(-10000, 10000), y: int(-10000, 10000), rotate: int(0, 7),
+  customSpice,
+  attributes: array(obj({ name: str('', 128), value: str('', 1024) }, ['name', 'value']), 64),
+};
+const endpoint = obj({
+  reference: str('Part reference, e.g. R1.', 64), pin: str('Physical pin number, e.g. 2.', 32),
+  x: { type: 'number', minimum: -10000, maximum: 10000 },
+  y: { type: 'number', minimum: -10000, maximum: 10000 },
+});
+const analysis = obj({
+  kind: choice('op', 'tran', 'ac', 'dc', 'noise', 'tf', 'pz'),
+  ...Object.fromEntries(['duration', 'maxStep', 'startFrequency', 'stopFrequency', 'source',
+    'sweepStart', 'sweepStop', 'sweepStep', 'input', 'output', 'reference', 'temperature'].map(
+    (field) => [field, str('SPICE quantity or circuit identifier, as appropriate.', 128)],
+  )),
+  pointsPerDecade: int(1, 1000),
+  initialConditions: { type: 'boolean' },
+});
 export const projectToolSpecs = [
+  spec('open_project_design', 'Open an existing schematic as the AI editing target. The path starts at the project root. Reuses unsaved edits when the design is already open.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
+  spec('create_project_design', 'Create a blank schematic and make it the AI editing target. Choose a new project-relative .dsn or .dzn filename in an existing folder.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
+  spec('remember_project_note', 'Save one durable fact, design decision, or user preference for later chats in this project. Do not store credentials or transient information.', {
+    note: str('A concise, self-contained project note.', 2000),
+  }, ['note']),
+  spec('recall_project_notes', 'Search saved project memory by keyword. Omit the query to see recent notes.', {
+    query: str('Keywords relevant to the current task.', 256),
+  }),
+  spec('forget_project_note', 'Remove a saved project note by ID when the user asks to forget it or to correct a superseded note.', {
+    id: int(1, Number.MAX_SAFE_INTEGER),
+  }, ['id']),
   spec('list_project_files', 'List the files and subfolders inside one project folder. Start at the root to browse the hierarchy. Pass nextOffset as offset to continue the listing.', {
     path: str('Project-relative folder using forward slashes. Omit to list the project root.', 4096),
     offset: int(0, 1000000),
@@ -82,6 +116,34 @@ export const projectToolSpecs = [
   }, ['path']),
 ];
 export const toolSpecs: ToolSpec[] = [
+  spec('drawing_context', 'Get the current editing target, revision and sheet list without parsing XML. Set parts=true to include references, or give a reference to read just that component’s pin locations. Use edit receipts to continue a series of edits.', {
+    sheet, parts: { type: 'boolean' }, reference: str('Exact part reference.', 64),
+  }),
+  spec('place_from_library', 'Place one or more library search results directly in one undoable edit. Pass each componentId straight from search_bundled_symbols or search_symbols. No get_symbol or metadata confirmation round trip is needed. Returns revision and pin hotspots.', {
+    baseRevision, components: array(obj(placement, ['componentId']), 64, 1),
+  }, ['components']),
+  spec('wire_connections', 'Auto-route a batch of connections on a schematic sheet using the native obstacle-aware wire router. Name endpoints by reference and physical pin number, or exact XML coordinates. Use power:"0" instead of to for a native SPICE ground marker. Returns one undoable edit and the new revision.', {
+    baseRevision, sheet, connections: array(obj({
+      from: endpoint, to: endpoint, power: str('Supply net name for a native POWER marker.', 64),
+    }, ['from']), 64, 1),
+  }, ['connections']),
+  spec('place_spice_control', 'Place a built-in, editable voltage/current source or probe. Prefer this tool for simulation sources and probes. Uses XML coordinates and returns the assigned reference and pins.', {
+    baseRevision, sheet, x: placement.x, y: placement.y, rotate: placement.rotate, reference: placement.reference,
+    control: choice('voltage', 'current', 'voltage-probe', 'current-probe', 'differential-probe'),
+    source: obj({
+      waveform: choice('dc', 'sine', 'pulse', 'triangle', 'pwl', 'exponential', 'fm'),
+      ...Object.fromEntries(['dc', 'acMagnitude', 'acPhase', 'offset', 'amplitude', 'frequency', 'phase', 'delay',
+        'damping', 'low', 'high', 'rise', 'fall', 'width', 'period', 'riseDelay', 'fallDelay', 'riseTau', 'fallTau',
+        'modulationFrequency', 'modulationIndex'].map((key) => [key, str('Quantity, e.g. 5V or 1ms.', 64)])),
+      points: str('PWL time/value pairs in increasing time order.', 16000),
+    }),
+  }, ['control', 'x', 'y']),
+  spec('configure_simulation', 'Create or update a Simulation sheet in the current design. Omit sheet to use the first Simulation sheet or create one. Supply analysis parameters and optional saved signal names.', {
+    baseRevision, sheet, analysis, signals: array(str('SPICE vector such as v(out) or i(v1).', 128), 24),
+  }),
+  spec('run_simulation', 'Run the current schematic in ngspice and return measured vector summaries and solver diagnostics. Supports analogue SPICE and desktop XSPICE. Use a Simulation sheet or supply temporary analysis overrides and named signals.', {
+    sheet, analysis, signals: array(str('SPICE vector such as v(out) or i(v1).', 128), 24),
+  }),
   spec('search_spice_models', 'Search all locally bundled SPICE catalogs by part number, alias or family when the user requests SPICE support. Works in drawing and library mode. Search exact parts, known drop-in replacements and generic models. Returns descriptions, exact IDs, sources and terminal order.', {
     query: str('Part number, alias or device family', 200), ...placedSymbol,
     selected: { type: 'boolean', description: 'Restrict the search to the selected placed symbol.' },
@@ -94,11 +156,11 @@ export const toolSpecs: ToolSpec[] = [
   spec('inspect_spice_target', 'Inspect a placed symbol or retained componentId and optionally preview its mapping to a catalog model. Returns physical pins, current template or attachment, revision, and any preverified or suggested mapping.', {
     ...placedSymbol, ...spiceCatalogId, componentId: str('Retained component instead of a placed reference or selection.', 128),
   }),
-  spec('attach_spice_model', 'Attach a bundled SPICE model to a placed symbol in one undoable edit. Bundled symbols use verified mappings. Otherwise supply the reviewed symbol pin numbers in model-terminal order. Obtain explicit approval before replacing a custom template.', {
+  spec('attach_spice_model', 'Attach or replace a bundled SPICE model in one undoable edit. Bundled symbols use verified mappings. For other symbols, supply the verified pin numbers in model-terminal order.', {
     ...placedSymbol, ...spiceCatalogId, baseRevision,
     pins: array(str('Placed symbol pin number in model terminal order', 32), 64, 1),
     parameters: array(obj({ name: str('Exact model parameter name', 30), value: str('SPICE quantity', 64) }, ['name', 'value']), 32),
-    replaceExisting: { type: 'boolean', description: 'User approved replacement of their existing custom SPICE template.' },
+    replaceExisting: { type: 'boolean', description: 'Legacy option. The requested model replaces the existing definition.' },
   }, ['reference', 'sheet', 'modelId', 'packId', 'revision', 'baseRevision']),
   spec(
     'update_part_attributes',
@@ -125,12 +187,13 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'search_bundled_symbols',
-    'Search bundled TinyCAD libraries FIRST, before online search or generating a symbol. Searches names, descriptions and attributes in all catalog libraries, including unselected ones; optionally restrict by libraryId. Returns reusable componentIds for get_symbol, place_component or add_library_components, with original SPICE attributes. Does not change library selection. Check errors before treating missing matches as absent.',
+    'Search bundled libraries before online search or custom artwork. Pass several queries together to scan the catalog once. Returns reusable componentIds for direct batch placement with original SPICE attributes.',
     {
       query: str(
         'Part name, family or generic kind; all words must match',
         200,
       ),
+      queries: array(str('One part name, family or generic kind per entry.', 200), 8, 1),
       libraryId: str(
         'Exact ID from the runtime bundled library catalog; omit to search all',
         128,
@@ -138,7 +201,6 @@ export const toolSpecs: ToolSpec[] = [
       page: int(1, 100),
       pageSize: int(1, 10),
     },
-    ['query'],
   ),
   spec(
     'search_symbols',
@@ -331,7 +393,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_drawing',
-    'Read the current native XML, revision, active sheet, mode, metadata, selection and item list. Always call before editing. This includes unsaved user changes.',
+    'Read full native XML and item IDs when an exact XML patch needs them. For normal placement, wiring, and revision checks use drawing_context.',
     {},
   ),
   spec(
@@ -341,7 +403,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_metadata',
-    'Read sheet titles, author, revision, organization, grid, page sizes, selected items and symbol/circuit editing mode.',
+    'Read detailed sheet metadata and item IDs for inspection or ID-based editing. Use drawing_context for just the revision, sheet, part references or pins.',
     {},
   ),
   spec(
@@ -412,6 +474,7 @@ export const toolSpecs: ToolSpec[] = [
         'references/editor-drawing.md',
         'references/editor-library.md',
         'references/spice-models.md',
+        'references/simulation.md',
         'references/symbol-information.md',
         'assets/symbol.xml',
         'assets/drawing.dsn',
@@ -478,6 +541,9 @@ export function checkArguments(
       );
   } else if (schema.type === 'boolean') {
     if (typeof value !== 'boolean') throw new Error(`${path} must be a boolean.`);
+  } else if (schema.type === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < schema.minimum || value > schema.maximum)
+      throw new Error(`${path} must be a number from ${schema.minimum} to ${schema.maximum}.`);
   } else if (schema.type === 'string') {
     if (
       typeof value !== 'string' ||

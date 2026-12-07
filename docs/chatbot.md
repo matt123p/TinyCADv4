@@ -49,12 +49,34 @@ and the composer's combined model popup. Default preferences save on Finish/Save
 without storing credentials. Popups support Escape and contain keyboard focus.
 
 The header's **pencil in a box** starts a new chat and clears the draft/attachments.
-The **Chat history** button opens the last 20 text conversations for the current
-project, or for the standalone editor. History is stored in the local app or
-browser profile and survives reloads. The input has an accessible Message label.
-With the cursor on the first line, press **Up Arrow** to recall recently sent
-prompts. **Down Arrow** moves forward through them and restores the original
-draft. You can edit a recalled prompt before sending it.
+The **Chat history** button opens past conversations with replies, tool arguments
+and results, activity, and any reasoning the provider exposed.
+Project conversations and available token counts are saved in `.tc/project.sqlite`. Older transcripts
+migrate from the app or browser profile on first use. Standalone history keeps the
+latest 20 conversations in the profile, subject to browser storage limits.
+Archived attachment names identify the files used in a conversation.
+Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow**
+from the last line to move toward the original draft. The arrows move the caret
+normally within multiline and wrapped prompts.
+
+Project memory shares the local SQLite database. Ask the assistant to remember,
+recall, or forget design decisions and project preferences. TinyCAD adds `/.tc/`
+to the project's `.gitignore` when it creates local data. Commit the shared
+`.tcproject` settings and the ignore rule with the project.
+
+Long conversations compact automatically. TinyCAD uses OpenAI's Responses API
+compaction where available and uses a model-generated summary with providers that
+lack native compaction. The full text conversation remains visible during the chat.
+
+Project file paths start at the project root. The assistant can open an existing
+schematic or create a new one in the project. It can keep editing its target while
+you view another tab. Drawing edits appear in the target tab and use standard
+TinyCAD saving and Undo.
+
+The assistant can batch library searches and placements, and route connections by
+reference and physical pin number. For simulation, it can place native SPICE sources
+and probes, configure a Simulation sheet, and run ngspice. TinyCAD Desktop also
+runs XSPICE code models.
 
 The small model icon opens one popup containing both **Model** and **Thinking**.
 Its tooltip shows the current selection. Latest models are grouped by the highest

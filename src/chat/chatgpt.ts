@@ -11,7 +11,10 @@ import {
 } from './types';
 import { toolPayload, withToolAttachments } from './providers';
 import { thinkingParameters } from './thinking';
-import { ModelOutputLimitError } from './errors';
+import { isContextLimit, ModelContextLimitError, ModelOutputLimitError } from './errors';
+import { tokenUsage } from './usage';
+
+const contextManagement = [{ type: 'compaction', compact_threshold: 24_000 }];
 
 // The local OAuth callback must be reachable from the browser.
 export const chatGPTSignInAvailable =
@@ -43,6 +46,7 @@ function failure(error: {
   code?: string;
   requestId?: string;
 }) {
+  if (isContextLimit(error)) return new ModelContextLimitError();
   const message =
     error.code === 'subscription_sharing_usage_limit_exceeded'
       ? 'ChatGPT plan usage limit reached. Open Manage usage to review your app and account limits.'
@@ -136,6 +140,7 @@ export function chatGPTRequest(
   messages: ChatMessage[],
   instructions: string,
   tools: ToolSpec[],
+  plan = true,
 ) {
   const input: any[] = [];
   for (const message of withToolAttachments(messages)) {
@@ -151,7 +156,7 @@ export function chatGPTRequest(
       input.push({
         type: 'function_call_output',
         call_id: message.call.id,
-        namespace: 'tinycad',
+        ...(plan ? { namespace: 'tinycad' } : {}),
         name: message.call.name,
         output: [
           {
@@ -172,35 +177,35 @@ export function chatGPTRequest(
             type: 'function_call',
             call_id: call.id,
             name: call.name,
-            namespace: 'tinycad',
+            ...(plan ? { namespace: 'tinycad' } : {}),
             arguments: JSON.stringify(call.arguments),
           });
       }
     }
   }
   const effort = thinkingParameters(settings).reasoning_effort;
+  let start = input.length - 1;
+  while (start >= 0 && input[start].type !== 'compaction') start--;
+  const functions = tools.map((tool) => ({ type: 'function', ...tool, strict: false }));
   return {
     model: settings.model,
     instructions,
-    input,
+    input: start < 0 ? input : input.slice(start),
     store: false,
     stream: true,
-    include: ['reasoning.encrypted_content', 'web_search_call.action.sources'],
+    context_management: contextManagement,
+    include: plan ? ['reasoning.encrypted_content', 'web_search_call.action.sources'] : ['reasoning.encrypted_content'],
     reasoning: { ...(effort ? { effort } : {}), summary: 'auto' },
-    tools: [
+    tools: !plan ? functions : tools.length ? [
       {
         type: 'namespace',
         name: 'tinycad',
         description:
           'Read, create, render and edit the current TinyCAD circuit and symbols.',
-        tools: tools.map((tool) => ({
-          type: 'function',
-          ...tool,
-          strict: false,
-        })),
+        tools: functions,
       },
       { type: 'web_search' },
-    ],
+    ] : [],
   };
 }
 async function desktopResponse(
@@ -431,6 +436,7 @@ export async function readChatGPTResponse(
       );
     return {
       role: 'assistant',
+      usage: tokenUsage(completed.usage),
       native: { responses: output },
       text: output
         .filter((item: any) => item.type === 'message')
@@ -448,7 +454,7 @@ export async function readChatGPTResponse(
         .filter((item: any) => item.type === 'reasoning')
         .flatMap((item: any) => item.summary || [])
         .map((part: any) => part.text || '')
-        .join('\n'),
+        .join('\n') || reasoning,
       calls: output
         .filter((item: any) => item.type === 'function_call')
         .map((item: any) => {
@@ -474,6 +480,7 @@ export function createChatGPTTransport(
   profileId?: string,
 ): ChatTransport {
   return {
+    contextBudget: 240_000,
     async complete(messages, system, tools, signal, progress) {
       progress?.({
         kind: 'request',

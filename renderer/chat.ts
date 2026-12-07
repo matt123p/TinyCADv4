@@ -1,4 +1,4 @@
-import { insertSymbol } from '../src/chat/insert-symbol';
+import { insertSymbol, insertSymbols } from '../src/chat/insert-symbol';
 // Shared native engine, bundled with the same DOM/font/editor shims as MCP rendering.
 import {
   validateTinyCadDrawing,
@@ -25,6 +25,7 @@ function validated(
 export function nativeTool(name: string, args: any): any {
   const { definition } = args;
   if (name === 'insert_symbol') return insertSymbol(args);
+  if (name === 'insert_symbols') return insertSymbols(args);
   if (name === 'validate_component')
     return validateXml(definition, false, !!args.librarySymbol);
   if (name === 'validate_drawing') {

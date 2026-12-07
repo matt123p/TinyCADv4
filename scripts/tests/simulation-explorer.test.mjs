@@ -87,6 +87,7 @@ test('native RC sweeps capture reproducible cutoff measurements, cache runs, ret
  import { operatingAnnotations } from './src/simulation/operatingPoint';
  import { measure } from './src/simulation/metrics';
  import { resolvedSignals, deviceSignal } from './src/simulation/signals';
+ import { simulateDrawing } from './src/chat/simulation-tools';
  async function verify(){
   const previousDocument=globalThis.document,previousWindow=globalThis.window,previousTarget=process.env.TARGET_SYSTEM;
   process.env.TARGET_SYSTEM='electron';globalThis.document={createElement:()=>({getContext:()=>({font:'',measureText:text=>({width:String(text).length*8,actualBoundingBoxDescent:3})})})};
@@ -125,6 +126,19 @@ test('native RC sweeps capture reproducible cutoff measurements, cache runs, ret
    const current=operatingAnnotations(divider,net,dc,dcRun,divider.sheets[0].name,'currents');assert.ok(current.some(a=>a.text==='0.0025 A'));
    const power=operatingAnnotations(divider,net,dc,dcRun,divider.sheets[0].name,'power');assert.ok(power.some(a=>a.text==='0.00625 W'));assert.ok(power.some(a=>a.text==='-0.0125 W'));
    assert.equal(operatingAnnotations(divider,net,dc,{...dcRun,analysis:{...dcRun.analysis,kind:'tran'}},divider.sheets[0].name,'voltages').length,0);
+   const chatRun = await simulateDrawing(divider, { analysis: { kind: 'op' }, signals: ['v(out)'] }, new AbortController().signal);
+   assert.equal(chatRun.data.state,'complete',JSON.stringify(chatRun.data));
+   const output = chatRun.data.plots.flatMap(plot=>plot.vectors).find(vector=>/^(?:v\(out\)|out)$/i.test(vector.name));
+   assert.ok(Math.abs(output.last - 2.5) < 1e-9);
+   const xspice = createTeachingDrawing('voltage-divider');
+   const r1 = xspice.sheets[0].items.find(item=>item.text?.some?.(field=>field.description==='Ref' && field.value==='R1'));
+   r1.text = r1.text.filter(field=>!field.description.startsWith('$$SPICE'));
+   r1.text.push({description:'$$SPICE',value:'A_CHAT_GAIN %(1) %(2) CHAT_GAIN'});
+   r1.text.push({description:'$$SPICE_PROLOG',value:'.model CHAT_GAIN gain(gain=2)'});
+   const codeModel = await simulateDrawing(xspice, { analysis: { kind: 'op' } }, new AbortController().signal);
+   assert.equal(codeModel.data.state,'complete',JSON.stringify(codeModel.data));
+   assert.equal(codeModel.data.xspice,true);
+   assert.ok(codeModel.data.plots.some(plot=>plot.samples > 0));
   }finally{globalThis.document=previousDocument;globalThis.window=previousWindow;process.env.TARGET_SYSTEM=previousTarget;}
  }
  module.exports=verify();

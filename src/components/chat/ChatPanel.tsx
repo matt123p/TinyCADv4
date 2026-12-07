@@ -31,14 +31,18 @@ import {
   modelLabel,
   modelOutputTokens,
 } from '../../chat/models';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'react-redux';
 import { ChatSession } from '../../chat/session';
 import {
   loadChatHistory,
+  loadProjectChatHistory,
+  chatTranscript,
   previousPrompts,
   saveChatHistory,
+  saveProjectChatHistory,
 } from '../../chat/history';
+import { isOnPromptEdge } from './promptCaret';
 import { byokAuth, createTransport } from '../../chat/providers';
 import {
   ChatMessage,
@@ -68,6 +72,7 @@ import type { ChatProject } from '../../chat/project-context';
 import type { docDrawing } from '../../state/undo/undo';
 import { projectRequest } from '../../io/projects';
 import type { ProjectSearchCursor } from '../../io/projectStorage';
+import { chatTargetStore, selectProjectDesign } from '../../chat/edit-target';
 import './chat.css';
 
 const storageKey = 'tinycad.chat.settings.v1';
@@ -133,29 +138,6 @@ interface Download {
   url: string;
   image: boolean;
 }
-const editorTools = new Set([
-  'read_drawing',
-  'read_metadata',
-  'read_library',
-  'inspect_spice_target',
-  'attach_spice_model',
-  'add_library_components',
-  'set_drawing',
-  'edit_drawing',
-  'add_to_drawing',
-  'place_component',
-  'update_part_attributes',
-  'set_symbol_information',
-  'insert_symbol',
-  'auto_layout',
-]);
-const implicitDrawingTools = new Set([
-  'validate_drawing',
-  'read_netlist',
-  'render_drawing',
-  'auto_tidy_drawing',
-  'export_file',
-]);
 
 export const ChatPanel: React.FC<{
   open: boolean;
@@ -180,8 +162,11 @@ export const ChatPanel: React.FC<{
   const [configure, setConfigure] = useState(false);
   const [restoring, setRestoring] = useState(hasChatSecretStorage);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const projectId = project?.root.id;
   const historyKey = `tinycad.chat.history.v1:${project?.root.id ?? ''}`;
-  const [history, setHistory] = useState(() => loadChatHistory(historyKey) ?? []);
+  const [history, setHistory] = useState(() => projectId ? [] : loadChatHistory(historyKey) ?? []);
+  const [historyError, setHistoryError] = useState('');
+  const projectHistoryWork = useRef(Promise.resolve());
   const [showHistory, setShowHistory] = useState(false);
   const [viewedChatId, setViewedChatId] = useState<string>();
   const viewedChat = history.find((chat) => chat.id === viewedChatId);
@@ -204,7 +189,33 @@ export const ChatPanel: React.FC<{
   const urls = useRef<string[]>([]);
   const transcript = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const promptSelection = useRef<number>();
+  useLayoutEffect(() => {
+    if (promptSelection.current === undefined) return;
+    inputRef.current?.setSelectionRange(promptSelection.current, promptSelection.current);
+    promptSelection.current = undefined;
+  }, [input]);
   useEffect(() => {
+    if (projectId) {
+      if (!open) return;
+      let mounted = true;
+      projectHistoryWork.current = projectHistoryWork.current.then(async () => {
+        const stored = await loadProjectChatHistory(projectId, historyKey);
+        if (!Array.isArray(stored)) throw new Error('Invalid project chat history.');
+        if (mounted) {
+          const active = chatId.current && session.current
+            ? chatTranscript(chatId.current, session.current.messages)
+            : undefined;
+          setHistory(active?.messages.length
+            ? [active, ...stored.filter(({ id }) => id !== active.id)]
+            : stored);
+          setHistoryError('');
+        }
+      }).catch(() => {
+        if (mounted) setHistoryError(uiText("Could not load project chat history."));
+      });
+      return () => { mounted = false; };
+    }
     const syncHistory = (event: StorageEvent) => {
       if (event.key !== historyKey) return;
       const stored = loadChatHistory(historyKey);
@@ -212,7 +223,7 @@ export const ChatPanel: React.FC<{
     };
     window.addEventListener('storage', syncHistory);
     return () => window.removeEventListener('storage', syncHistory);
-  }, [historyKey]);
+  }, [historyKey, open, projectId, showHistory]);
   useEffect(
     () => () => {
       controller.current?.abort();
@@ -409,10 +420,9 @@ export const ChatPanel: React.FC<{
       event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
     ) return;
     const { selectionStart, selectionEnd } = event.currentTarget;
-    if (selectionStart !== selectionEnd) return;
+    if (selectionStart !== selectionEnd || !isOnPromptEdge(event.currentTarget, up)) return;
     if (!recall.current) {
-      // Let the arrows move the caret normally until it reaches the first line.
-      if (!up || input.slice(0, selectionStart).includes('\n')) return;
+      if (!up) return;
       const prompts = previousPrompts(history);
       if (!prompts.length) return;
       recall.current = { prompts, index: -1, draft: input };
@@ -423,12 +433,12 @@ export const ChatPanel: React.FC<{
       current.prompts.length - 1,
       current.index + (up ? 1 : -1),
     );
-    if (current.index < 0) {
-      setInput(current.draft);
-      recall.current = undefined;
-    } else {
-      setInput(current.prompts[current.index]);
-    }
+    const next = current.index < 0 ? current.draft : current.prompts[current.index];
+    if (current.index < 0) recall.current = undefined;
+    const caret = up ? 0 : next.length;
+    if (next === input) event.currentTarget.setSelectionRange(caret, caret);
+    else promptSelection.current = caret;
+    setInput(next);
   };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -489,7 +499,7 @@ export const ChatPanel: React.FC<{
       setPreparingAttachments(false);
       if (abort.signal.aborted) return;
       if (!session.current) {
-        const execute = createEditorTools(store, (file) => {
+        const execute = createEditorTools(chatTargetStore(store, () => turnContext.current), (file) => {
           const url = URL.createObjectURL(file.blob);
           urls.current.push(url);
           setDownloads((previous) => [
@@ -500,7 +510,7 @@ export const ChatPanel: React.FC<{
         session.current = new ChatSession(
           () =>
             editorChatSystem({
-              library: !!store.getState().docStore.present.editLibrary,
+              library: turnContext.current.target?.kind === 'library',
               webSearch: !!chatGPT?.sharing,
               project: !!project,
               referenceView: turnContext.current.referenceView,
@@ -510,7 +520,7 @@ export const ChatPanel: React.FC<{
           project ? [...toolSpecs, ...projectToolSpecs] : toolSpecs,
           async (name, args, signal) => {
             const current = store.getState();
-            const { project: scope, target } = turnContext.current;
+            const { project: scope } = turnContext.current;
             const projectTool = projectToolSpecs.find((tool) => tool.name === name);
             if (projectTool) {
               if (
@@ -521,6 +531,25 @@ export const ChatPanel: React.FC<{
                   'Open the project and send a new message to browse its files.',
                 );
               checkArguments(args, projectTool.parameters);
+              if (name === 'open_project_design' || name === 'create_project_design') {
+                const target = await selectProjectDesign(store, scope.root.id, args.path as string,
+                  name === 'create_project_design', signal);
+                turnContext.current.target = target;
+                turnContext.current.referenceView = false;
+                return { data: { target: args.path, ...(await execute('drawing_context', {}, signal)).data as object } };
+              }
+              if (name === 'remember_project_note')
+                return { data: await projectRequest({
+                  operation: 'chat-remember', project: scope.root.id, note: args.note as string,
+                }) };
+              if (name === 'recall_project_notes')
+                return { data: await projectRequest({
+                  operation: 'chat-recall', project: scope.root.id, query: args.query as string,
+                }) };
+              if (name === 'forget_project_note')
+                return { data: await projectRequest({
+                  operation: 'chat-forget', project: scope.root.id, id: args.id as number,
+                }) };
               if (name === 'read_project_file')
                 return readProjectReference(
                   scope,
@@ -549,24 +578,6 @@ export const ChatPanel: React.FC<{
                 }),
               };
             }
-            if (
-              editorTools.has(name) ||
-              (implicitDrawingTools.has(name) &&
-                !args.definition &&
-                !args.componentId)
-            ) {
-              if (!target)
-                throw new Error(
-                  'No schematic or library was open when this message was sent.',
-                );
-              if (
-                JSON.stringify(target) !==
-                JSON.stringify(chatEditingTarget(current))
-              )
-                throw new Error(
-                  'The editing target changed. Send a new message to work on the new editor.',
-                );
-            }
             return execute(name, args, signal);
           },
         );
@@ -584,6 +595,18 @@ export const ChatPanel: React.FC<{
       recall.current = undefined;
       const activeSession = session.current;
       const id = (chatId.current ??= crypto.getRandomValues(new Uint32Array(4)).join('-'));
+      const persist = (next: ChatMessage[]) => {
+        const chat = chatTranscript(id, next);
+        if (!projectId) {
+          setHistory((previous) => saveChatHistory(historyKey, previous, chat));
+          return;
+        }
+        setHistory((previous) => [chat, ...previous.filter((item) => item.id !== id)]);
+        projectHistoryWork.current = projectHistoryWork.current.then(async () => {
+          await saveProjectChatHistory(projectId, chat);
+          setHistoryError('');
+        }).catch(() => setHistoryError(uiText("Could not save project chat history.")));
+      };
       let savedPrompt = false;
       try {
         await activeSession.send(
@@ -595,14 +618,14 @@ export const ChatPanel: React.FC<{
             setMessages(next);
             if (!savedPrompt) {
               savedPrompt = true;
-              setHistory(saveChatHistory(historyKey, history, id, next));
+              persist(next);
             }
           },
           context,
         );
       } finally {
         if (savedPrompt)
-          setHistory(saveChatHistory(historyKey, history, id, activeSession.messages));
+          persist(activeSession.messages);
       }
     } catch (e) {
       setError(
@@ -750,7 +773,15 @@ export const ChatPanel: React.FC<{
               <ul>
                 {history.map((chat) => (
                   <li key={chat.id}>
-                    <button type="button" onClick={() => setViewedChatId(chat.id)}>
+                    <button type="button" onClick={() => {
+                      if (!projectId || !chat.overview) setViewedChatId(chat.id);
+                      else void projectRequest({ operation: 'chat-transcript', project: projectId, chatId: chat.id })
+                        .then((full) => {
+                          if (!full) throw new Error('Conversation unavailable.');
+                          setHistory((previous) => previous.map((item) => item.id === full.id ? full : item));
+                          setViewedChatId(full.id);
+                        }).catch(() => setHistoryError(uiText("Could not load project chat history.")));
+                    }}>
                       {chat.messages[0].text.replace(/\s+/g, ' ')}
                     </button>
                   </li>
@@ -850,6 +881,7 @@ export const ChatPanel: React.FC<{
             onKeyDown={handlePromptKey}
           />
           <div className="chat-attachment-status" role="status">{preparingAttachments ? uiText("Preparing attachments…") : ''}</div>
+          {historyError && <small role="status">{historyError}</small>}
           {project?.active && (
             <small className="chat-model-hint">
                {uiText("Active reference when sending:")} {project.active.name}

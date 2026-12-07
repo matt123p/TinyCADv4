@@ -1,12 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readNativeLibrary } from './tclibReader.js';
+import { readProjectLocal, writeProjectLocal } from './projectLocal.js';
 
 const section = 'libraries';
 const grantsKey = 'projectLibraryFiles';
+const externalSection = 'external-libraries';
 const isLibrary = (id) =>
   typeof id === 'string' && !id.includes('\0') && /\.tclib$/i.test(id);
-const isAbsolute = (id) => path.isAbsolute(id) || path.win32.isAbsolute(id);
+const isAbsolute = (id) => typeof id === 'string' && (path.isAbsolute(id) || path.win32.isAbsolute(id));
 const pathKey = (id) => (process.platform === 'win32' ? id.toLowerCase() : id);
 
 export function createProjectLibraryHandler({
@@ -45,7 +47,7 @@ export function createProjectLibraryHandler({
     if (!openedRoots.has(project) || (await fs.realpath(project)) !== project)
       throw new Error('Open a project folder first.');
     if (operation === 'project-library-config') {
-      const saved = await readProjectSettings(project, section);
+      let saved = await readProjectSettings(project, section);
       if (saved === undefined)
         return {
           saved: false,
@@ -60,12 +62,25 @@ export function createProjectLibraryHandler({
         !Array.isArray(saved.libraryFolders)
       )
         throw new Error('Unsupported library settings in the project file.');
+      if (saved.libraries.some((entry) => isLibrary(entry?.id) && isAbsolute(entry.id))) {
+        await updateProjectSettings(project, section, (current) => {
+          const external = current.libraries.flatMap((entry, index) =>
+            isLibrary(entry?.id) && isAbsolute(entry.id) ? [{ entry, index }] : []);
+          if (!external.length) return;
+          const previous = readProjectLocal(project, externalSection) ?? [];
+          const known = new Set(previous.map(({ entry }) => entry.id));
+          writeProjectLocal(project, externalSection, [...previous, ...external.filter(({ entry }) => !known.has(entry.id))]);
+          return { ...current, libraries: current.libraries.filter((entry) => !isAbsolute(entry?.id ?? '')) };
+        });
+        saved = await readProjectSettings(project, section);
+      }
       const libraries = saved.libraries.flatMap((entry) => {
         if (!isLibrary(entry?.id)) return [];
-        if (isAbsolute(entry.id)) return [entry];
         const id = path.resolve(project, entry.id.replaceAll('\\', '/'));
         return within(project, id) ? [{ ...entry, id }] : [];
       });
+      for (const { entry, index } of readProjectLocal(project, externalSection) ?? [])
+        libraries.splice(index, 0, entry);
       return {
         saved: true,
         config: { libraries, libraryFolders: saved.libraryFolders },
@@ -88,9 +103,14 @@ export function createProjectLibraryHandler({
               : entry.id;
           return [{ id, name: entry.name, folderId: entry.folderId }];
         });
+        const external = libraries.flatMap((entry, index) =>
+          isAbsolute(entry.id) ? [{ entry, index }] : []);
+        const previous = readProjectLocal(project, externalSection);
+        if ((external.length || previous?.length) && JSON.stringify(previous) !== JSON.stringify(external))
+          writeProjectLocal(project, externalSection, external);
         const next = {
           version: 1,
-          libraries,
+          libraries: libraries.filter((entry) => !isAbsolute(entry.id)),
           libraryFolders: config.libraryFolders,
         };
         if (JSON.stringify(saved) !== JSON.stringify(next)) return next;

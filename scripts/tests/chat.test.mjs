@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { loadComponent } from './load-component.mjs';
 const thinkingModule = loadComponent('src/chat/thinking.ts', {});
+const errors = loadComponent('src/chat/errors.ts', {});
+const compaction = loadComponent('src/chat/compaction.ts', {});
 const {
   providerRequest,
   parseProviderResponse,
@@ -14,11 +16,16 @@ const {
   withToolAttachments,
 } = loadComponent('src/chat/providers.ts', {
   './thinking': thinkingModule,
-  './stream': loadComponent('src/chat/stream.ts', {}),
-  './errors': loadComponent('src/chat/errors.ts', {}),
+  './stream': loadComponent('src/chat/stream.ts', { './errors': errors }),
+  './errors': errors,
+  './compaction': compaction,
+  './chatgpt': {
+    chatGPTRequest: (...args) => chatgptModule.chatGPTRequest(...args),
+    readChatGPTResponse: (...args) => chatgptModule.readChatGPTResponse(...args),
+  },
   './models': loadComponent('src/chat/models.ts', {}),
 });
-const { ChatSession } = loadComponent('src/chat/session.ts', {});
+const { ChatSession } = loadComponent('src/chat/session.ts', { './compaction': compaction, './errors': errors });
 const bomModel = loadComponent('src/model/dsnBomEntry.ts', {});
 const symbolInformation = loadComponent('src/model/symbolInformation.ts', { './dsnBomEntry': bomModel });
 const { toolSpecs, checkArguments } = loadComponent(
@@ -1140,7 +1147,55 @@ const chatgptModule = loadComponent('src/chat/chatgpt.ts', {
   '../io/apiServer': { isElectron: false },
   './providers': { toolPayload, withToolAttachments },
   './thinking': thinkingModule,
-  './errors': loadComponent('src/chat/errors.ts', {}),
+  './errors': errors,
+});
+
+test('OpenAI context overflow switches to Responses and replays only the compacted context and later items', async () => {
+  const requests = [];
+  const compactionItem = { type: 'compaction', id: 'compact_1', encrypted_content: 'opaque' };
+  const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Ready' }] };
+  const transport = createTransport({
+    ...settings('openai'), endpoint: 'https://api.openai.com/v1',
+  }, byokAuth('openai', 'test'), async (url, request) => {
+    requests.push({ url, body: JSON.parse(request.body) });
+    if (requests.length === 1)
+      return Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 });
+    const output = requests.length === 2 ? [compactionItem, message] : [message];
+    return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } })}\n\n`,
+      { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+  const send = (text) => session.send(text, [], transport, new AbortController().signal, () => {});
+  await send('Earlier request');
+  await send('Follow-up');
+  assert.ok(requests[0].url.endsWith('/chat/completions'));
+  assert.ok(requests[1].url.endsWith('/responses'));
+  assert.equal(requests[1].body.context_management[0].type, 'compaction');
+  assert.deepEqual(requests[2].body.input.slice(0, 2), [compactionItem, message]);
+  assert.equal(requests[2].body.input[2].content[0].text, 'Follow-up');
+  assert.equal(session.messages[0].text, 'Earlier request');
+});
+
+test('other providers summarize an overflowing turn and retry with the current reference and full visible history', async () => {
+  const requests = [];
+  const provider = {
+    async complete(messages, instructions, tools) {
+      requests.push({ messages, instructions, tools });
+      if (requests.length === 2) throw new errors.ModelContextLimitError();
+      return { role: 'assistant', text: tools.length ? 'Answered' : 'The user selected U12.' };
+    },
+  };
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+  const signal = new AbortController().signal;
+  await session.send('Remember U12', [], provider, signal, () => {});
+  await session.send('Check it', [], provider, signal, () => {}, { data: { file: 'Main.dsn' } });
+  assert.equal(requests[2].tools.length, 0);
+  assert.match(requests[2].messages[0].text, /Remember U12/);
+  assert.match(requests[3].instructions, /selected U12/);
+  assert.equal(requests[3].messages.length, 1);
+  assert.match(requests[3].messages[0].text, /Main\.dsn/);
+  assert.deepEqual(session.messages.filter(({ role }) => role === 'user').map(({ text }) => text),
+    ['Remember U12', 'Check it']);
 });
 test('native project PDFs follow all tool replies using the upload input format', () => {
   const messages = [

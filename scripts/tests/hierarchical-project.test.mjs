@@ -6,6 +6,7 @@ import { BlobReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { COMPRESSED_DRAWING_MIME } from '../../shared/drawingFiles.js';
 import { createHierarchyIndex } from '../../electron/projectHierarchyIndex.js';
 import { createProjectSettings } from '../../electron/projectSettings.js';
+import { readProjectLocal } from '../../electron/projectLocal.js';
 import { runRegression } from './run-regression.mjs';
 
 test('project hierarchy scan indexes DSN and DZN, observes nested ignores and reuses its timestamp cache', async (t) => {
@@ -31,6 +32,8 @@ test('project hierarchy scan indexes DSN and DZN, observes nested ignores and re
     writeFile(path.join(root, 'Ignored', 'Excluded.dsn'), xml('X2')),
     writeFile(path.join(root, 'Ignore.ignore.dsn'), xml('X3')),
   ]);
+  const marker = path.join(root, path.basename(root) + '.tcproject');
+  await writeFile(marker, JSON.stringify({ vhdlOutputFolder: 'HDL', hierarchy: { version: 1 } }));
   const read = [];
   const settings = createProjectSettings({
     readFile: (id) => readFile(id), pendingWrites: new Set(),
@@ -46,8 +49,9 @@ test('project hierarchy scan indexes DSN and DZN, observes nested ignores and re
   assert.deepEqual(first.drawings.map(({ path }) => path), ['Main.dsn', 'Parts/Child.dzn', 'Parts/Reincluded.dsn']);
   assert.deepEqual(first.drawings[0].links, [{ filename: 'Parts/Child.dzn', reference: 'U3' }]);
   assert.equal(first.drawings[1].hasSymbol, true);
-  const marker = path.join(root, path.basename(root) + '.tcproject');
-  assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')).hierarchy.drawings, first.drawings);
+  assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), { vhdlOutputFolder: 'HDL' });
+  assert.deepEqual(readProjectLocal(root, 'hierarchy').drawings, first.drawings);
+  assert.equal(await readFile(path.join(root, '.gitignore'), 'utf8'), 'Ignored/\n*.ignore.dsn\n/.tc/\n');
   read.length = 0;
   assert.deepEqual((await index()(root)).drawings, first.drawings);
   assert.deepEqual(read, []);

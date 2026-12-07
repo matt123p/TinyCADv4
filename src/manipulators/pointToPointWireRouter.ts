@@ -176,7 +176,7 @@ export class PointToPointWireRouter {
     return this.workspace;
   }
 
-  route(start: Coordinate, end: Coordinate, previousRoute?: Coordinate[] | null): Coordinate[] {
+  route(start: Coordinate, end: Coordinate, previousRoute?: Coordinate[] | null, strict = false): Coordinate[] {
     if (this.samePoint(start, end)) {
       return [[start[0], start[1]], [end[0], end[1]]];
     }
@@ -234,7 +234,7 @@ export class PointToPointWireRouter {
       return direct;
     }
 
-    return [[start[0], start[1]], [end[0], end[1]]];
+    return strict ? [] : [[start[0], start[1]], [end[0], end[1]]];
   }
 
   private findRouteForProfiles(

@@ -1,4 +1,5 @@
 import { ChatProgress, ProviderKind } from './types';
+import { isContextLimit, ModelContextLimitError } from './errors';
 
 // Assemble provider-native responses so signed thinking/tool blocks survive the
 // next turn. Never parse or execute partial tool arguments.
@@ -22,6 +23,7 @@ export async function readProviderStream(
     draftSent = '';
   const decoder = new TextDecoder();
   const message: any = { role: 'assistant', content: '' };
+  let usage: Record<string, unknown>;
   const calls: any[] = [],
     blocks: any[] = [],
     partial: string[] = [],
@@ -49,6 +51,9 @@ export async function readProviderStream(
       return;
     }
     const chunk = JSON.parse(data);
+    const counts = chunk.usage ?? chunk.usageMetadata ?? chunk.message?.usage;
+    if (counts) usage = { ...usage, ...counts };
+    if (isContextLimit(chunk.error)) throw new ModelContextLimitError();
     if (chunk.error || chunk.type === 'error')
       throw new Error('The provider reported a streaming error. Try again.');
     if (provider === 'anthropic') {
@@ -193,11 +198,12 @@ export async function readProviderStream(
           block.input = JSON.parse(partial[i]);
       });
       // Truncated input JSON is deliberately not parsed, allowing safe retry.
-      return { content: blocks, stop_reason: stop };
+      return { content: blocks, stop_reason: stop, ...(usage ? { usage } : {}) };
     }
     if (provider === 'gemini')
       return {
         streaming: true,
+        ...(usage ? { usageMetadata: usage } : {}),
         candidates: [{ content: { parts }, finishReason: finish }],
       };
     if (!finish)
@@ -205,7 +211,7 @@ export async function readProviderStream(
     message.content = text;
     if (reasoning) message.reasoning_content = reasoning;
     if (calls.length) message.tool_calls = calls;
-    return { choices: [{ message, finish_reason: finish }] };
+    return { choices: [{ message, finish_reason: finish }], ...(usage ? { usage } : {}) };
   } finally {
     signal.removeEventListener('abort', aborted);
     await reader.cancel().catch(() => {});

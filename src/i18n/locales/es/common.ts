@@ -1,5 +1,7 @@
 const common = {
   ui: {
+      "projectChatHistoryLoadFailed": "No se pudo cargar el historial de chat del proyecto.",
+      "projectChatHistorySaveFailed": "No se pudo guardar el historial de chat del proyecto.",
       "platformAction3": "Abrir en el gestor de archivos",
       "platformAction2": "Abrir en el Explorador de archivos",
       "platformAction1": "Abrir en Finder",

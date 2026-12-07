@@ -92,7 +92,9 @@ test('hierarchical schematics and chat stay within the active project', async (t
     [{ path: 'Docs/Pins.txt', kind: 'file' }, { path: 'Docs/Top.dsn', kind: 'file' }]);
   const data = await request({ operation: 'chat-read', project, relative: 'Docs/Pins.txt' });
   assert.equal(new TextDecoder().decode(data), 'Pin 1: VCC');
-  for (const relative of ['../Outside/Private.txt', path.join(outside, 'Private.txt'), '.git/config', 'Docs\\Pins.txt'])
+  const windowsRelative = await request({ operation: 'chat-read', project, relative: '.\\Docs\\Pins.txt' });
+  assert.equal(new TextDecoder().decode(windowsRelative), 'Pin 1: VCC');
+  for (const relative of ['../Outside/Private.txt', '..\\Outside\\Private.txt', path.join(outside, 'Private.txt'), '.git/config'])
     await assert.rejects(request({ operation: 'chat-read', project, relative }), /inside the current project/);
   await assert.rejects(request({ operation: 'chat-read', project, relative: 'Linked/Private.txt' }), /Symbolic links/);
   assert.deepEqual((await search({ query: 'vcc' })).matches,
@@ -199,7 +201,7 @@ test('project custom libraries are saved only on edits and reopen with relative 
   const config = { libraries: [local, shared], libraryFolders: [] };
   await request('save-project-library-config', { config, initialOnly: true });
   const content = await readFile(marker, 'utf8');
-  assert.equal(JSON.parse(content).libraries.libraries[0].id, 'Libraries/Local.tclib');
+  assert.deepEqual(JSON.parse(content).libraries.libraries.map(({ id }) => id), ['Libraries/Local.tclib']);
   await request('save-project-library-config', { config: { ...config, libraries: [] }, initialOnly: true });
   assert.equal(await readFile(marker, 'utf8'), content);
   assert.deepEqual(await request('project-library-config'), { saved: true, config });
@@ -276,7 +278,7 @@ test('remembers export destinations per drawing and format in the project settin
   selection = netlist;
   await save(request, first, 'PADS-PCB', 'nets');
   assert.deepEqual((await readSettings()).drawings, {
-    'Circuit.dsn': { bom: 'Components.csv', 'PADS-PCB': netlist },
+    'Circuit.dsn': { bom: 'Components.csv' },
   });
 
   await assert.rejects(save(request, second, 'VHDL', 'hdl'), /Invalid export format/);
@@ -301,9 +303,7 @@ test('remembers export destinations per drawing and format in the project settin
   const draftNetlist = path.join(other, 'Custom.net');
   selection = draftNetlist;
   await save(request, draft, 'PADS-PCB', 'draft nets');
-  assert.deepEqual(Object.values((await readSettings()).drafts), [
-    { name: draft.name, outputs: { 'PADS-PCB': 'Other/Custom.net' } },
-  ]);
+  assert.equal((await readSettings()).drafts, undefined);
   request = await register(new Map());
   assert.equal(await location(request, draft, 'PADS-PCB'), draftNetlist);
   assert.equal(await location(request, { ...draft, draftId: 'unrelated' }, 'PADS-PCB'), null);

@@ -3,6 +3,7 @@ import type { DesktopDesignExport } from './designExports';
 import type { NormalizedUserConfig } from './libraryConfig';
 import type { tclib } from '../model/tclib';
 import type { Coordinate } from '../model/dsnItem';
+import type { SavedChat } from '../chat/history';
 import type { BomTableSource } from '../model/dsnBomEntry';
 export const projectFilesChanged = 'tinycad:project-files-changed';
 export const newProjectDocument = 'tinycad:new-project-document';
@@ -98,7 +99,16 @@ export type ProjectStorageRequest =
   | { operation: 'choose'; containProject?: string }
   | { operation: 'list'; folder: string; tree?: boolean }
   | { operation: 'chat-list'; project: string; relative?: string; offset?: number }
+  | { operation: 'chat-history'; project: string }
+  | { operation: 'chat-transcript'; project: string; chatId: string }
+  | { operation: 'save-chat-history'; project: string; data: Uint8Array; importing?: boolean }
+  | { operation: 'chat-remember'; project: string; note: string }
+  | { operation: 'chat-recall'; project: string; query?: string }
+  | { operation: 'chat-forget'; project: string; id: number }
+  | { operation: 'project-local-preference'; project: string; key: 'tabs' | 'expanded-folders'; value?: unknown }
   | { operation: 'chat-read'; project: string; relative: string }
+  | { operation: 'chat-open-design'; project: string; relative: string }
+  | { operation: 'chat-create-design'; project: string; relative: string; data: Uint8Array }
   | { operation: 'chat-search'; project: string; relative?: string; query: string;
       mode?: 'content' | 'path'; caseSensitive?: boolean; cursor?: ProjectSearchCursor }
   | { operation: 'read-hierarchical-drawing'; project: string; owner?: string; filename: string }
@@ -181,7 +191,16 @@ export interface ProjectStorageResult {
   choose: ProjectLocation | null;
   list: ProjectItem[];
   'chat-list': { entries: { path: string; kind: 'file' | 'folder' }[]; nextOffset: number | null };
+  'chat-history': SavedChat[];
+  'chat-transcript': SavedChat | null;
+  'save-chat-history': null;
+  'chat-remember': { id: number };
+  'chat-recall': { memories: { id: number; note: string }[] };
+  'chat-forget': { removed: boolean };
+  'project-local-preference': unknown;
   'chat-read': Uint8Array;
+  'chat-open-design': ProjectFile & { folder: string; data: Uint8Array };
+  'chat-create-design': ProjectFile & { folder: string };
   'chat-search': {
     matches: { path: string; kind: 'file' | 'folder'; line?: number; text?: string }[];
     nextCursor: ProjectSearchCursor | null;

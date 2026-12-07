@@ -1,0 +1,7 @@
+# SPICE and XSPICE simulation
+
+1. Use the active editing target or select a project schematic. Use `drawing_context` to find its schematic sheets and revision. Use `read_netlist` when you need an exact net name or device reference.
+2. Use `place_spice_control` for native voltage and current sources and probes. Use the bundled SPICE library for passives and other suitable devices. Connect parts with `wire_connections`, and place native ground using `power: "0"`. For device models and pin mapping, read `references/spice-models.md`.
+3. Use `configure_simulation` to save a Simulation sheet if the setup should remain in the drawing. For a quick run, send the analysis directly to `run_simulation`. Use `op` for DC operating points, `tran` for waveforms, `ac` for frequency response, and `dc` for a source sweep. The tool also supports `noise`, `tf` and `pz`. Supply only relevant parameters and select output vectors such as `v(out)` or `i(v1)`.
+4. For XSPICE, use verified ngspice code models, exact port order, and ADC/DAC bridges where analogue and digital domains meet. TinyCAD Desktop runs XSPICE through its native ngspice engine. The browser engine can run analogue SPICE. Keep analysis commands in the Simulation sheet and model definitions with the component.
+5. Use numerical results only after `run_simulation` reports a complete run. Read component diagnostics or the solver log on failure, fix the relevant circuit or setup issue, and repeat the run. Say which analysis and vectors the measured values came from.

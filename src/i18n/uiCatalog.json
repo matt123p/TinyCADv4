@@ -2,6 +2,8 @@
   "Chat history": "ui.chatHistory",
   "Back to chat history": "ui.backToChatHistory",
   "No chat history yet.": "ui.noChatHistoryYet",
+  "Could not load project chat history.": "ui.projectChatHistoryLoadFailed",
+  "Could not save project chat history.": "ui.projectChatHistorySaveFailed",
   "ChatGPT request failed (HTTP {{value0}}).": "ui.chatgptRequestFailedHTTPValue_1fib0cu",
   "Name": "ui.name_4el6o6",
   "Ref": "ui.ref_19x3jqa",

@@ -55,6 +55,7 @@ export interface ChatMessage {
   attachments?: Attachment[];
   calls?: ToolCall[];
   reasoning?: string;
+  usage?: { inputTokens?: number; outputTokens?: number; reasoningTokens?: number };
   webSearches?: {
     id: string;
     status: string;
@@ -79,6 +80,7 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 export interface ChatTransport {
+  contextBudget?: number;
   complete(
     messages: ChatMessage[],
     system: string,

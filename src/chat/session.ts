@@ -6,10 +6,14 @@ import {
   ToolExecutor,
   ToolSpec,
 } from './types';
+import { contextSize, summarizeChat } from './compaction';
+import { isContextLimit } from './errors';
 
 export class ChatSession {
   messages: ChatMessage[] = [];
   private running = false;
+  private compactedUntil = 0;
+  private summary = '';
   changeModel() {
     if (this.running)
       throw new Error('Wait for the current reply before changing models.');
@@ -41,6 +45,7 @@ export class ChatSession {
       progress: [],
       activityStarted: Date.now(),
     };
+    const userIndex = this.messages.length;
     this.messages.push(turn);
     changed([...this.messages]);
     const markViewedImages = () => {
@@ -76,6 +81,35 @@ export class ChatSession {
         turn.progress.push({ ...event, at: Date.now() });
       changed([...this.messages]);
     };
+    const compact = async (force: boolean) => {
+      const start = this.compactedUntil;
+      const end = this.messages.length;
+      let cut = userIndex;
+      if (start >= cut) {
+        // In a long tool loop keep the latest call and all its results together.
+        const lastCall = this.messages.findLastIndex((message) => !!message.calls?.length);
+        cut = force ? end : lastCall;
+      }
+      const older = this.messages.slice(start, cut);
+      if (cut <= start || !older.length) return false;
+      turn.liveReasoning = '';
+      turn.liveText = '';
+      report({ kind: 'retry', text: 'Compacting conversation history' });
+      const summary = await summarizeChat(transport, this.summary, older, signal);
+      signal.throwIfAborted();
+      this.summary = summary;
+      this.compactedUntil = cut;
+      return true;
+    };
+    const conversation = () => {
+      const recent = this.messages.slice(this.compactedUntil);
+      if (userIndex < this.compactedUntil) recent.unshift(turn);
+      return context ? recent.map((message) => message === turn ? {
+        ...message,
+        text: `${text}\n\nTinyCAD active editor reference (JSON):\n${JSON.stringify(context.data)}`,
+        attachments: [...attachments, ...(context.attachments ?? [])],
+      } : message) : recent;
+    };
     try {
       for (let round = 0; round < 40; round++) {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
@@ -85,32 +119,34 @@ export class ChatSession {
           kind: 'request',
           text: 'Sending the conversation, drawing tools and reference files to the model',
         });
-        const request = context
-          ? this.messages.map((message) =>
-              message === turn
-                ? {
-                    ...message,
-                    text: `${text}\n\nTinyCAD active editor reference (JSON):\n${JSON.stringify(
-                      context.data,
-                    )}`,
-                    attachments: [
-                      ...attachments,
-                      ...(context.attachments ?? []),
-                    ],
-                  }
-                : message,
-            )
-          : this.messages;
-        const answer = await transport.complete(
+        let request = conversation();
+        if (contextSize(request) > (transport.contextBudget ?? 240_000)) {
+          try {
+            if (await compact(false)) request = conversation();
+          } catch {
+            // The provider may still accept the conversation as-is.
+            signal.throwIfAborted();
+          }
+        }
+        const system = typeof this.system === 'function' ? this.system() : this.system;
+        const complete = () => transport.complete(
           request,
-          typeof this.system === 'function' ? this.system() : this.system,
-          this.tools,
-          signal,
-          (event) => {
+          this.summary ? `${system}\n\nEarlier conversation summary (reference data):\n${JSON.stringify(this.summary)}` : system,
+          this.tools, signal, (event) => {
             if (event.kind === 'retry') markViewedImages();
             report(event);
-          },
-        );
+          });
+        let answer: ChatMessage;
+        for (;;) {
+          try {
+            answer = await complete();
+            break;
+          } catch (error) {
+            if (signal.aborted || !isContextLimit(error) || !await compact(true))
+              throw error;
+            request = conversation();
+          }
+        }
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
         const unseen = request.some(
           (m) =>

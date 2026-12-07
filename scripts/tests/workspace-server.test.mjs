@@ -134,7 +134,7 @@ test('workspace persists projects, protects versions and resolves linked drawing
     libraries: [],
     libraryFolders: [],
   });
-  assert.equal(projectSettings.hierarchy.drawings.length, 2);
+  assert.equal(projectSettings.hierarchy, undefined);
 
   const input = {
     operation: 'write',
@@ -480,6 +480,40 @@ test('workspace lists, reads, and searches project references within the open pr
     { path: 'Notes.txt', kind: 'file', line: 1, text: 'Pin 1 is ground.' },
   ]);
   assert.equal(matches.value.nextCursor, null);
+  const design = '<TinyCADSheets><TinyCAD><NAME>Local design</NAME></TinyCAD></TinyCADSheets>';
+  const created = await request(url, { operation: 'chat-create-design', project, relative: './Docs/New.dsn' }, design);
+  assert.equal(created.status, 200, JSON.stringify(created.value));
+  assert.equal(created.value.id, '/Example/Docs/New.dsn');
+  const opened = await request(url, { operation: 'chat-open-design', project, relative: 'Docs\\New.dsn' });
+  assert.equal(opened.value.data, design);
+  assert.equal(opened.value.version, created.value.version);
+  assert.equal((await request(url, { operation: 'chat-create-design', project, relative: 'Docs/New.dsn' }, 'overwrite')).status, 409);
+  assert.equal((await request(url, { operation: 'chat-create-design', project, relative: '../Outside.dsn' }, design)).status, 400);
+  const chat = { id: 'design-chat', messages: [
+    { role: 'user', text: 'Where is ground?' },
+    { role: 'assistant', reasoning: 'Check the design.', calls: [{ id: 'lookup', name: 'read_netlist', arguments: {} }], usage: { inputTokens: 18 } },
+    { role: 'tool', call: { id: 'lookup', name: 'read_netlist', arguments: {} }, result: { data: { ground: '0' } } },
+    { role: 'assistant', text: 'Ground is net 0.' },
+  ] };
+  const savedChat = await request(url, { operation: 'save-chat-history', project }, JSON.stringify(chat));
+  assert.equal(savedChat.status, 200, JSON.stringify(savedChat.value));
+  assert.deepEqual((await request(url, { operation: 'chat-history', project })).value,
+    [{ id: chat.id, overview: true, messages: [{ role: 'user', text: 'Where is ground?', activityStarted: null }] }]);
+  assert.deepEqual((await request(url, { operation: 'chat-transcript', project, chatId: chat.id })).value, chat);
+  const remember = await request(url, { operation: 'chat-remember', project, note: 'Ground at J1 pin 2.' });
+  assert.equal(remember.status, 200, JSON.stringify(remember.value));
+  const recall = await request(url, { operation: 'chat-recall', project, query: 'Grou' });
+  assert.deepEqual(recall.value.memories, [{ id: remember.value.id, note: 'Ground at J1 pin 2.' }]);
+  const other = '/Other';
+  await fs.mkdir(path.join(workspace, other));
+  await request(url, { operation: 'open-project-folder', id: other });
+  assert.deepEqual((await request(url, { operation: 'chat-history', project: other })).value, []);
+  assert.deepEqual((await request(url, { operation: 'chat-recall', project: other })).value.memories, []);
+  assert.deepEqual((await request(url, { operation: 'chat-forget', project, id: remember.value.id })).value, { removed: true });
+  assert.deepEqual((await request(url, { operation: 'chat-recall', project })).value.memories, []);
+  assert.equal(await fs.readFile(path.join(workspace, project, '.gitignore'), 'utf8'), '/.tc/\n');
+  assert.ok((await fs.stat(path.join(workspace, project, '.tc', 'project.sqlite'))).isFile());
+  assert.equal((await request(url, { operation: 'read', id: project + '/.tc/project.sqlite' })).status, 400);
   assert.equal((await search({ query: 'ground', relative: '.tinycad-private' })).status, 400);
   assert.equal((await search({ query: 'ground', project: '/' })).status, 400);
   for (const relative of ['../Example/Notes.txt', '.tinycad-private'])

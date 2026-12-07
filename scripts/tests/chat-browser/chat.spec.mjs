@@ -113,14 +113,28 @@ test('project chat sends the visible tab and reads linked references through pro
       kind: 'local', provider: 'ollama', endpoint, models: ['test-local'],
     }));
     const root = { id: '/project', name: 'Board' };
+    const history = new Map();
+    const historyKey = 'tinycad.chat.history.v1:' + root.id;
+    localStorage.setItem(historyKey, JSON.stringify([
+      { id: 'legacy-chat', messages: [{ role: 'user', text: 'Previous board question' }] },
+    ]));
+    window.testProjectHistory = history;
     const files = ['Notes.md', 'Datasheet.pdf'].map((name) => ({
       id: root.id + '/' + name, name, folder: false,
     }));
     window.electronAPI.onProjectFoldersChanged = () => () => {};
     window.electronAPI.setEditorMenuState = (state) => { window.testMenuState = state; };
     window.electronAPI.projectFiles = async (request) => {
+      if (request.operation === 'chat-history') return [...history.values()].reverse();
+      if (request.operation === 'save-chat-history') {
+        const chat = JSON.parse(new TextDecoder().decode(request.data));
+        history.set(chat.id, chat);
+        return null;
+      }
       if (request.operation === 'list') return files;
       if (request.operation === 'git') return null;
+      if (request.operation === 'project-library-config')
+        return { saved: false, config: { libraries: [], libraryFolders: [] } };
       if (request.operation === 'read') return {
         version: 'initial',
         data: request.id.endsWith('.pdf') ? new Uint8Array(bytes) : new TextEncoder().encode('# Initial'),
@@ -128,13 +142,15 @@ test('project chat sends the visible tab and reads linked references through pro
       if (['chat-list', 'chat-search'].includes(request.operation)) return window.testProjectReference(request);
       if (request.operation === 'chat-read') return new Uint8Array(await window.testProjectReference(request));
     };
-    window.dispatchEvent(new CustomEvent('tinycad:project-folder-opened', { detail: root }));
+    window.chatTest.openProject(root);
   }, [...datasheet]);
 
   const requests = [];
   const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON();
+    if (!request.tools?.length)
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The board notes and pin reference were read.' } }] } });
     requests.push(request);
     let call = {
       1: tool('list', 'list_project_files', { path: 'Docs' }),
@@ -186,6 +202,12 @@ test('project chat sends the visible tab and reads linked references through pro
   const first = requests[0];
   expect(first.messages[0].content).toContain('project mode');
   expect(first.tools.some(({ function: tool }) => tool.name === 'search_project_files')).toBe(true);
+  expect(first.tools.some(({ function: tool }) => tool.name === 'recall_project_notes')).toBe(true);
+  await expect.poll(() => page.evaluate(() => ({
+    migrated: window.testProjectHistory.has('legacy-chat'),
+    finished: [...window.testProjectHistory.values()].some(({ messages }) => messages.at(-1).text === 'Notes read.'),
+    legacy: localStorage.getItem('tinycad.chat.history.v1:/project'),
+  }))).toEqual({ migrated: true, finished: true, legacy: null });
   expect(first.messages[1].content[0].text).toContain('Unsaved board notes');
   expect(first.messages[1].content[0].text).toContain('"unsaved":true');
   expect(requests[2].messages.find((message) => message.tool_call_id === 'read').content)
@@ -209,13 +231,12 @@ test('project chat sends the visible tab and reads linked references through pro
 
   await files.getByRole('button', { name: 'Datasheet.pdf' }).click();
   await expect.poll(() => page.evaluate(() => window.testMenuState)).toEqual({ project: true, editor: 'pdf' });
-  await page.getByRole('button', { name: 'Next page' }).click();
   await prompt.fill('What pins are shown on this page?');
   await prompt.press('Enter');
   await expect(page.getByText('Datasheet read.', { exact: true })).toBeVisible();
   const active = requests[3].messages.filter((message) => message.role === 'user').at(-1);
   expect(active.content[0].text).toContain('Datasheet.pdf');
-  expect(active.content[0].text).toContain('Pin 1 VCC, pin 2 GND');
+  expect(active.content[0].text).toContain('Auxiliary information');
   expect(active.content[1].image_url.url).toMatch(/^data:image\/png;base64,/);
   expect(requests[4].messages.find((message) => message.tool_call_id === 'pdf').content)
     .toContain('Pin 1 VCC, pin 2 GND');
@@ -228,6 +249,96 @@ test('project chat sends the visible tab and reads linked references through pro
   await expect(page.getByRole('link', { name: 'Datasheet part.TCLib' })).toBeVisible();
   expect(requests[5].messages.filter((message) => message.role === 'user').at(-1).content[0].text)
     .toContain('"editingTarget":null');
+});
+
+test('project chat keeps its original schematic when the user switches tabs and can open and create targets', async ({ page }) => {
+  await page.evaluate((xml) => {
+    const base = '/project';
+    const conversations = new Map();
+    const endpoint = 'http://localhost:11434/v1';
+    localStorage.setItem('tinycad.chat.settings.v1', JSON.stringify({ provider: 'ollama', endpoint, model: 'local' }));
+    localStorage.setItem('tinycad.chat.connection.v1', JSON.stringify({ kind: 'local', provider: 'ollama', endpoint, models: ['local'] }));
+    const files = new Map(['Original.dsn', 'Visible.dsn', 'Existing.dsn'].map((name) =>
+      [name, { id: base + '/' + name, folder: base, name, version: '1',
+        data: new TextEncoder().encode(xml) }],
+    ));
+    window.electronAPI.onProjectFoldersChanged = () => () => {};
+    window.electronAPI.setEditorMenuState = () => {};
+    window.electronAPI.projectFiles = async (request) => {
+      if (request.operation === 'chat-history')
+        return [...conversations.values()].map((chat) => ({ ...chat, overview: true,
+          messages: chat.messages.filter((message) => message.role === 'user') }));
+      if (request.operation === 'save-chat-history') {
+        const chat = JSON.parse(new TextDecoder().decode(request.data));
+        conversations.set(chat.id, chat);
+        return null;
+      }
+      if (request.operation === 'chat-transcript') return conversations.get(request.chatId);
+      if (request.operation === 'list')
+        return [...files.values()].map(({ name, id }) => ({ name, id, folder: false }));
+      if (request.operation === 'project-library-config')
+        return { saved: false, config: { libraries: [], libraryFolders: [] } };
+      if (request.operation === 'read') return files.get(request.id.slice(base.length + 1));
+      if (request.operation === 'chat-open-design') return files.get(request.relative);
+      if (request.operation === 'chat-create-design') {
+        const { relative: name, data } = request;
+        const file = { id: base + '/' + name, folder: base, name, version: '1', data };
+        files.set(name, file);
+        return file;
+      }
+    };
+    window.chatTest.openProject({ id: base, name: 'Board' });
+  }, circuit);
+  const files = page.getByRole('region', { name: 'Project Files' });
+  await files.getByRole('button', { name: 'Original.dsn' }).dblclick();
+  await expect.poll(() => page.evaluate(() => window.chatTest.projectTabs().visible)).toBe('Original.dsn');
+  let unblock;
+  const waitForSwitch = new Promise((resolve) => { unblock = resolve; });
+  let requestCount = 0;
+  const calls = [
+    ['place_spice_control', { control: 'voltage', reference: 'VORIG1', x: 50, y: 40 }],
+    ['open_project_design', { path: 'Existing.dsn' }],
+    ['place_spice_control', { control: 'current', reference: 'IEXIST1', x: 50, y: 40 }],
+    ['create_project_design', { path: 'New.dsn' }],
+    ['place_spice_control', { control: 'voltage', reference: 'VNEW1', x: 50, y: 40 }],
+  ];
+  await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
+    if (++requestCount === 1) {
+      await waitForSwitch;
+      return route.fulfill({ json: { choices: [{ finish_reason: 'tool_calls',
+        message: { role: 'assistant', reasoning_content: 'I can edit the original and then select the other targets.',
+          tool_calls: calls.map(([name, args], i) => ({ id: 'edit-' + i, type: 'function',
+            function: { name, arguments: JSON.stringify(args) } })) },
+      }] } });
+    }
+    const results = route.request().postDataJSON().messages.filter((item) => item.role === 'tool');
+    expect(results).toHaveLength(5);
+    expect(results.every((item) => !JSON.parse(item.content).error)).toBe(true);
+    await route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Design edits completed.' } }] } });
+  });
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
+  await prompt.fill('Add native sources to the original, existing and new designs.');
+  await prompt.press('Enter');
+  await expect.poll(() => requestCount).toBe(1);
+  await files.getByRole('button', { name: 'Visible.dsn' }).dblclick();
+  await expect.poll(() => page.evaluate(() => window.chatTest.projectTabs().visible)).toBe('Visible.dsn');
+  unblock();
+  await expect(page.getByText('Design edits completed.', { exact: true })).toBeVisible();
+  await expect(page.locator('.chat-reasoning summary')).toHaveText('Thinking');
+  const { visible, tabs } = await page.evaluate(() => window.chatTest.projectTabs());
+  expect(visible).toBe('Visible.dsn');
+  expect(tabs.find(({ name }) => name === 'Original.dsn').xml).toContain('VORIG1');
+  expect(tabs.find(({ name }) => name === 'Existing.dsn').xml).toContain('IEXIST1');
+  expect(tabs.find(({ name }) => name === 'New.dsn').xml).toContain('VNEW1');
+  expect(tabs.find(({ name }) => name === 'Visible.dsn').xml).not.toContain('$$SPICE_CONTROL');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+  const history = page.getByRole('region', { name: 'Chat history' });
+  await history.getByRole('button', { name: 'Add native sources to the original, existing and new designs.' }).click();
+  await expect(history.getByText('Design edits completed.', { exact: true })).toBeVisible();
+  await history.locator('.chat-reasoning summary').click();
+  await expect(history.getByText('I can edit the original and then select the other targets.')).toBeVisible();
 });
 
 test('clipboard commands edit the chat prompt and selected drawing text', async ({
@@ -829,12 +940,27 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
   await expect(message).toHaveValue('Draft\nSecond line');
   expect(requests).toBe(requestsBeforeRecall);
 
+  const wrapped = 'wrapped prompt '.repeat(80);
+  await message.fill(wrapped);
+  await message.press('ArrowUp');
+  await expect(message).toHaveValue(wrapped);
+  expect(await message.evaluate((input) => input.selectionStart)).toBeLessThan(wrapped.length);
   await message.press('Control+Home');
   await message.press('ArrowUp');
   await message.press('End');
   await message.press('!');
   await message.press('Enter');
   await expect(page.getByText('Reply to Explain C1!', { exact: true })).toBeVisible();
+
+  await message.fill('First line\nSecond line');
+  await message.press('Enter');
+  await expect(page.getByText(/Reply to First line/)).toBeVisible();
+  await message.press('ArrowUp');
+  await expect(message).toHaveValue('First line\nSecond line');
+  await message.press('ArrowDown');
+  await expect(message).toHaveValue('First line\nSecond line');
+  await message.press('ArrowDown');
+  await expect(message).toHaveValue('');
 });
 
 test('create then insert a symbol preserves the current circuit and supports wiring, editing and Undo', async ({
@@ -2029,7 +2155,7 @@ test('library batch additions preserve unsaved artwork, reject stale edits and u
 
 test('SPICE tools inspect local models and set requested definitions on generated components', async ({ page }) => {
   const skill = (await run(page, 'read_skill_reference', { path: 'references/spice-models.md' })).data.content;
-  expect(skill).toContain('only when the user explicitly requests SPICE or simulation support');
+  expect(skill).toContain('when the user asks for SPICE or simulation support');
   const found = (await run(page, 'search_spice_models', { query: '1N4148' })).data.models;
   const { id: modelId, packId, revision } = found.find(({ id }) => id === '1N4148_OJ');
   const model = { modelId, packId, revision };
@@ -2821,15 +2947,29 @@ test('bundled library search injects the catalog and places original SPICE symbo
   const scoped = (await run(page, 'search_bundled_symbols', { query: 'Resistor', libraryId: 'spice' })).data;
   expect(requested).toEqual(['spice']);
   expect(scoped.symbols.find(symbol => symbol.name === 'Resistor').componentId).toBe(resistor.componentId);
-  const symbol = (await run(page, 'get_symbol', { componentId: resistor.componentId })).data;
-  expect(symbol.validation.valid).toBe(true);
-  expect(symbol.attributes.some(attribute => attribute.name === '$$SPICE')).toBe(true);
-  expect(symbol.definition).toBeUndefined();
-  expect((await snapshot(page)).xml).toBe(before.xml);
-  const read = (await run(page, 'read_drawing')).data;
-  const placed = (await run(page, 'place_component', { componentId: resistor.componentId, baseRevision: read.revision, sheet: 1 })).data;
+  requested.length = 0;
+  const batch = (await run(page, 'search_bundled_symbols', { queries: ['Resistor', 'Capacitor'], libraryId: 'spice' })).data;
+  expect(requested).toEqual(['spice']);
+  expect(batch.results.map(({ symbols }) => symbols[0].name)).toEqual(['Resistor', 'Capacitor']);
+  const read = (await run(page, 'drawing_context')).data;
+  const placed = (await run(page, 'place_from_library', { baseRevision: read.revision, components: [
+    { componentId: resistor.componentId, reference: 'R1', x: 40, y: 60 },
+    { componentId: resistor.componentId, reference: 'R2', x: 120, y: 60,
+      customSpice: { template: 'R_CUSTOM %(1) %(2) 2k' } },
+  ] })).data;
   expect(placed.applied).toBe(true);
+  expect(placed.placements.map(({ reference }) => reference)).toEqual(['R1', 'R2']);
   expect((await snapshot(page)).xml).toContain('$$SPICE');
+  expect((await snapshot(page)).xml).toContain('R_CUSTOM');
+  const routed = (await run(page, 'wire_connections', { baseRevision: placed.revision, connections: [
+    { from: { reference: 'R1', pin: placed.placements[0].pins.at(-1).number },
+      to: { reference: 'R2', pin: placed.placements[1].pins[0].number } },
+    { from: { reference: 'R2', pin: placed.placements[1].pins.at(-1).number }, power: '0' },
+  ] })).data;
+  expect(routed.segments).toBeGreaterThan(0);
+  const { nets } = (await run(page, 'read_netlist')).data;
+  expect(nets.some(({ nodes }) => JSON.stringify(nodes).includes('R1') && JSON.stringify(nodes).includes('R2'))).toBe(true);
+  await page.evaluate(() => window.chatTest.undo());
   await page.evaluate(() => window.chatTest.undo());
   expect((await snapshot(page)).xml).toBe(before.xml);
   expect(online).toBe(0);

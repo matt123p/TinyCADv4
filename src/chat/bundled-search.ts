@@ -15,8 +15,20 @@ export async function searchBundledSymbols(
   args: { query: string; libraryId?: string; page?: number; pageSize?: number },
   signal: AbortSignal,
 ) {
-  const terms = args.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) throw new Error('Provide bundled-library search terms.');
+  const [{ query, ...result }] = await searchBundledSymbolQueries(source, { ...args, queries: [args.query] }, signal);
+  return result;
+}
+
+export async function searchBundledSymbolQueries(
+  source: BundledSearchSource,
+  args: { queries: string[]; libraryId?: string; page?: number; pageSize?: number },
+  signal: AbortSignal,
+) {
+  const queries = args.queries.map((query) => ({
+    query, exact: query.trim().toLowerCase(), terms: query.trim().toLowerCase().split(/\s+/).filter(Boolean),
+  }));
+  if (!queries.length || queries.some(({ terms }) => !terms.length))
+    throw new Error('Provide bundled-library search terms.');
   await source.initialize();
   signal.throwIfAborted();
   const snapshot = source.getSnapshot();
@@ -31,12 +43,13 @@ export async function searchBundledSymbols(
     throw new Error(
       `Unknown bundled library: ${args.libraryId}. Use an ID from the runtime catalog.`,
     );
-  const matches: {
+  type Match = {
     library: BundledLibraryEntry;
     entry: tclibLibraryEntry;
     definition: string;
     score: number;
-  }[] = [];
+  };
+  const groups = queries.map<Match[]>(() => []);
   const errors: { libraryId: string; message: string }[] = [];
   const searchedLibraries: string[] = [];
   for (const library of libraries) {
@@ -55,21 +68,18 @@ export async function searchBundledSymbols(
         ]
           .join(' ')
           .toLowerCase();
-        if (!terms.every((term) => text.includes(term))) continue;
         const definition = symbols.get(entry.SymbolID);
-        if (!definition) throw new Error(`Missing artwork for ${entry.Name}.`);
         const name = entry.Name.toLowerCase();
-        matches.push({
-          library,
-          entry,
-          definition,
-          score:
-            name === args.query.trim().toLowerCase()
-              ? 2
-              : terms.every((term) => name.includes(term))
-              ? 1
-              : 0,
-        });
+        for (const [index, { exact, terms }] of queries.entries()) {
+          if (!terms.every((term) => text.includes(term))) continue;
+          if (!definition) throw new Error(`Missing artwork for ${entry.Name}.`);
+          groups[index].push({
+            library,
+            entry,
+            definition,
+            score: name === exact ? 2 : terms.every((term) => name.includes(term)) ? 1 : 0,
+          });
+        }
       }
       searchedLibraries.push(library.id);
     } catch (error) {
@@ -81,24 +91,14 @@ export async function searchBundledSymbols(
       });
     }
   }
-  matches.sort(
-    (a, b) =>
-      b.score - a.score ||
-      a.library.id.localeCompare(b.library.id) ||
-      a.entry.Name.localeCompare(b.entry.Name) ||
-      a.entry.NameID - b.entry.NameID,
-  );
   const page = args.page ?? 1,
     pageSize = args.pageSize ?? 10;
   const offset = (page - 1) * pageSize;
-  return {
-    page,
-    pageSize,
-    total: matches.length,
-    hasMore: offset + pageSize < matches.length,
-    complete: !errors.length,
-    errors,
-    searchedLibraries,
-    matches: matches.slice(offset, offset + pageSize),
-  };
+  return groups.map((matches, index) => {
+    matches.sort((a, b) => b.score - a.score || a.library.id.localeCompare(b.library.id) ||
+      a.entry.Name.localeCompare(b.entry.Name) || a.entry.NameID - b.entry.NameID);
+    return { query: queries[index].query, page, pageSize, total: matches.length,
+      hasMore: offset + pageSize < matches.length, complete: !errors.length, errors,
+      searchedLibraries, matches: matches.slice(offset, offset + pageSize) };
+  });
 }
