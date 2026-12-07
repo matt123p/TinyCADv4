@@ -511,6 +511,15 @@ test('workspace lists, reads, and searches project references within the open pr
   assert.deepEqual((await request(url, { operation: 'chat-recall', project: other })).value.memories, []);
   assert.deepEqual((await request(url, { operation: 'chat-forget', project, id: remember.value.id })).value, { removed: true });
   assert.deepEqual((await request(url, { operation: 'chat-recall', project })).value.memories, []);
+  for (let index = 0; index < 10; index++)
+    assert.equal((await request(url, { operation: 'chat-remember', project, note: 'Circuit note ' + index })).status, 200);
+  const firstPage = (await request(url, { operation: 'chat-recall', project })).value;
+  assert.equal(firstPage.memories.length, 8);
+  assert.equal(firstPage.nextOffset, 8);
+  const nextPage = (await request(url, { operation: 'chat-recall', project, offset: firstPage.nextOffset })).value;
+  assert.deepEqual(nextPage.memories.map(({ note }) => note), ['Circuit note 1', 'Circuit note 0']);
+  assert.equal(nextPage.nextOffset, undefined);
+  assert.equal((await request(url, { operation: 'chat-recall', project, offset: -1 })).status, 400);
   assert.equal(await fs.readFile(path.join(workspace, project, '.gitignore'), 'utf8'), '/.tc/\n');
   assert.ok((await fs.stat(path.join(workspace, project, '.tc', 'project.sqlite'))).isFile());
   assert.equal((await request(url, { operation: 'read', id: project + '/.tc/project.sqlite' })).status, 400);

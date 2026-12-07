@@ -62,9 +62,12 @@ Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow*
 from the last line to move toward the original draft. The arrows move the caret
 normally within multiline and wrapped prompts.
 
-Project memory shares the local SQLite database. The assistant is instructed to
-save lasting circuit facts and design decisions as it learns them. You can also
-ask it to remember, recall, or forget a specific detail. TinyCAD adds `/.tc/`
+Project memory shares the local SQLite database. The assistant can save lasting
+circuit facts and design decisions during a reply. If it skips that step,
+TinyCAD uses the connected model to review the completed turn in the background
+for facts worth saving. Open **Project memory** in the chat header to see saved
+notes. You can also ask the assistant to remember, recall, or forget a specific
+detail. TinyCAD adds `/.tc/`
 to the project's `.gitignore` when it creates local data. Commit the shared
 `.tcproject` settings and the ignore rule with the project.
 

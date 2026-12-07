@@ -125,7 +125,7 @@ export function saveProjectChat(root, data, importing) {
   return null;
 }
 
-export function projectMemory(root, { operation, note, query = '', id }) {
+export function projectMemory(root, { operation, note, query = '', offset = 0, id }) {
   if (operation === 'chat-remember') {
     if (typeof note !== 'string' || !note.trim() || note.length > 2000)
       throw new Error('Provide a project memory of up to 2,000 characters.');
@@ -160,12 +160,16 @@ export function projectMemory(root, { operation, note, query = '', id }) {
       }
     });
   }
-  if (typeof query !== 'string' || query.length > 256) throw new Error('Invalid memory search.');
+  if (typeof query !== 'string' || query.length > 256 || !Number.isSafeInteger(offset) || offset < 0)
+    throw new Error('Invalid memory search.');
   const words = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 20);
-  return { memories: withDatabase(root, false, (db) => words?.length
+  const pageSize = 8;
+  const rows = withDatabase(root, false, (db) => words?.length
     ? db.prepare(`
       SELECT m.id, m.note FROM memory_search JOIN memories m ON m.id = memory_search.rowid
-      WHERE memory_search MATCH ? ORDER BY rank, m.updated DESC LIMIT 8
-    `).all(words.map((word) => '"' + word + '"*').join(' OR '))
-    : db.prepare('SELECT id, note FROM memories ORDER BY updated DESC, id DESC LIMIT 8').all()) ?? [] };
+      WHERE memory_search MATCH ? ORDER BY rank, m.updated DESC, m.id DESC LIMIT ? OFFSET ?
+    `).all(words.map((word) => '"' + word + '"*').join(' OR '), pageSize + 1, offset)
+    : db.prepare('SELECT id, note FROM memories ORDER BY updated DESC, id DESC LIMIT ? OFFSET ?')
+      .all(pageSize + 1, offset)) ?? [];
+  return { memories: rows.slice(0, pageSize), ...(rows.length > pageSize ? { nextOffset: offset + pageSize } : {}) };
 }

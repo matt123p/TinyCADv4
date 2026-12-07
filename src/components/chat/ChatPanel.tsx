@@ -24,6 +24,8 @@ import {
 } from '../../chat/chatgpt';
 import { ModelPicker } from './ModelPicker';
 import { ChatTranscript } from './ChatTranscript';
+import { ProjectMemoryView } from './ProjectMemoryView';
+import { reviewProjectTurn, shouldReviewProjectTurn } from '../../chat/project-memory';
 import { thinkingLevels } from '../../chat/thinking';
 import {
   CHAT_OUTPUT_TOKENS,
@@ -169,6 +171,11 @@ export const ChatPanel: React.FC<{
   const [historyError, setHistoryError] = useState('');
   const projectHistoryWork = useRef(Promise.resolve());
   const [showHistory, setShowHistory] = useState(false);
+  const [showMemory, setShowMemory] = useState(false);
+  const [memoryRevision, setMemoryRevision] = useState(0);
+  const [memoryStatus, setMemoryStatus] = useState<'saved' | 'failed'>();
+  const memoryWork = useRef(Promise.resolve());
+  const memoryLifetime = useRef<AbortController>();
   const [viewedChatId, setViewedChatId] = useState<string>();
   const [loadedChat, setLoadedChat] = useState<SavedChat>();
   const viewedEntry = history.find((chat) => chat.id === viewedChatId);
@@ -196,10 +203,10 @@ export const ChatPanel: React.FC<{
   const promptSelection = useRef<number>();
   const focusComposer = useRef(false);
   useLayoutEffect(() => {
-    if (showHistory || !authenticated || !focusComposer.current) return;
+    if (showHistory || showMemory || !authenticated || !focusComposer.current) return;
     focusComposer.current = false;
     inputRef.current?.focus();
-  }, [showHistory, authenticated]);
+  }, [showHistory, showMemory, authenticated]);
   useLayoutEffect(() => {
     if (promptSelection.current === undefined) return;
     inputRef.current?.setSelectionRange(promptSelection.current, promptSelection.current);
@@ -247,6 +254,11 @@ export const ChatPanel: React.FC<{
       });
     return () => { active = false; };
   }, [showHistory, projectId, viewedChatId, viewedEntry?.overview]);
+  useEffect(() => {
+    const lifetime = new AbortController();
+    memoryLifetime.current = lifetime;
+    return () => lifetime.abort();
+  }, [connection]);
   useEffect(
     () => () => {
       controller.current?.abort();
@@ -278,6 +290,7 @@ export const ChatPanel: React.FC<{
     setMessages([]);
     setDownloads([]);
     setError('');
+    setMemoryStatus(undefined);
     urls.current.forEach((url) => URL.revokeObjectURL(url));
     urls.current = [];
   };
@@ -477,6 +490,11 @@ export const ChatPanel: React.FC<{
     else promptSelection.current = caret;
     setInput(next);
   };
+  const queueMemory = <T,>(work: () => Promise<T>) => {
+    const pending = memoryWork.current.then(work);
+    memoryWork.current = pending.then(() => {}, () => {});
+    return pending;
+  };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (
@@ -497,6 +515,7 @@ export const ChatPanel: React.FC<{
       files.length > 0 || (project?.active && project.active.kind !== 'text'),
     );
     setError('');
+    setMemoryStatus(undefined);
     const abort = new AbortController();
     controller.current = abort;
     const submitted = store.getState();
@@ -507,15 +526,13 @@ export const ChatPanel: React.FC<{
         !!project?.active || submitted.docStore.present.view.selected_sheet < 0,
     };
     try {
-      const transport = chatGPT?.sharing
-        ? createChatGPTTransport(settings, chatGPT.profileId)
-        : createTransport(
-            {
-              ...settings,
-              maxTokens: modelOutputTokens(settings.provider, settings.model),
-            },
-            geminiGoogle?.auth || byokAuth(settings.provider, key),
-          );
+      const connect = (options: ProviderSettings) => chatGPT?.sharing
+        ? createChatGPTTransport(options, chatGPT.profileId)
+        : createTransport(options, geminiGoogle?.auth || byokAuth(options.provider, key));
+      const transport = connect({
+        ...settings,
+        maxTokens: modelOutputTokens(settings.provider, settings.model),
+      });
       // Catalog data is refreshed into the instructions for every model request.
       // A missing catalog must not prevent chatting or online-library fallback.
       await bundledLibraries.initialize().catch(() => {});
@@ -575,18 +592,21 @@ export const ChatPanel: React.FC<{
                 turnContext.current.referenceView = false;
                 return { data: { target: args.path, ...(await execute('drawing_context', {}, signal)).data as object } };
               }
-              if (name === 'remember_project_note')
-                return { data: await projectRequest({
-                  operation: 'chat-remember', project: scope.root.id, note: args.note as string,
-                }) };
-              if (name === 'recall_project_notes')
-                return { data: await projectRequest({
-                  operation: 'chat-recall', project: scope.root.id, query: args.query as string,
-                }) };
-              if (name === 'forget_project_note')
-                return { data: await projectRequest({
-                  operation: 'chat-forget', project: scope.root.id, id: args.id as number,
-                }) };
+              if (name === 'remember_project_note' || name === 'recall_project_notes' || name === 'forget_project_note') {
+                return queueMemory(async () => {
+                  signal.throwIfAborted();
+                  const project = scope.root.id;
+                  if (name === 'recall_project_notes') {
+                    return { data: await projectRequest({ operation: 'chat-recall', project, query: args.query as string }) };
+                  }
+                  const data = name === 'remember_project_note'
+                    ? await projectRequest({ operation: 'chat-remember', project, note: args.note as string })
+                    : await projectRequest({ operation: 'chat-forget', project, id: args.id as number });
+                  setMemoryRevision((revision) => revision + 1);
+                  setMemoryStatus(name === 'remember_project_note' ? 'saved' : undefined);
+                  return { data };
+                });
+              }
               if (name === 'read_project_file')
                 return readProjectReference(
                   scope,
@@ -632,6 +652,7 @@ export const ChatPanel: React.FC<{
       setFiles([]);
       recall.current = undefined;
       const activeSession = session.current;
+      const startOfTurn = activeSession.messages.length;
       const id = (chatId.current ??= crypto.getRandomValues(new Uint32Array(4)).join('-'));
       const persist = (next: ChatMessage[]) => {
         const chat = chatTranscript(id, next);
@@ -665,6 +686,37 @@ export const ChatPanel: React.FC<{
         if (savedPrompt)
           persist(activeSession.messages);
       }
+      const turn = activeSession.messages.slice(startOfTurn);
+      const lifetime = memoryLifetime.current?.signal;
+      if (projectId && lifetime && shouldReviewProjectTurn(turn)) {
+        const target = turnContext.current.target?.name;
+        void queueMemory(async () => {
+          const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
+          signal.throwIfAborted();
+          const { memories } = await projectRequest({ operation: 'chat-recall', project: projectId });
+          signal.throwIfAborted();
+          const reviewer = connect({
+            ...settings, maxTokens: 2048,
+            thinkingLevel: settings.provider === 'openai' ? 'low' : 'default',
+          });
+          const notes = await reviewProjectTurn(turn, target, memories.map(({ note }) => note), reviewer, signal);
+          let saved = false;
+          try {
+            for (const note of notes) {
+              signal.throwIfAborted();
+              await projectRequest({ operation: 'chat-remember', project: projectId, note });
+              saved = true;
+            }
+          } finally {
+            if (saved && !lifetime.aborted) {
+              setMemoryRevision((revision) => revision + 1);
+              setMemoryStatus('saved');
+            }
+          }
+        }).catch(() => {
+          if (!lifetime.aborted) setMemoryStatus('failed');
+        });
+      }
     } catch (e) {
       setError(
         abort.signal.aborted
@@ -697,6 +749,7 @@ export const ChatPanel: React.FC<{
               title={uiText("Chat history")}
               aria-pressed={showHistory}
               onClick={() => {
+                setShowMemory(false);
                 setShowHistory(!showHistory);
                 setViewedChatId(undefined);
               }}
@@ -715,6 +768,25 @@ export const ChatPanel: React.FC<{
                 <path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6m3-5v5l3 2" />
               </svg>
             </button>
+            {projectId && (
+              <button
+                type="button"
+                className="chat-icon-button"
+                aria-label={uiText('Project memory')}
+                title={uiText('Project memory')}
+                aria-pressed={showMemory}
+                onClick={() => {
+                  setShowHistory(false);
+                  setShowMemory(!showMemory);
+                }}
+              >
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <ellipse cx="12" cy="5" rx="8" ry="3" />
+                  <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="chat-icon-button"
@@ -747,6 +819,7 @@ export const ChatPanel: React.FC<{
               onClick={() => {
                 reset();
                 setShowHistory(false);
+                setShowMemory(false);
                 setViewedChatId(undefined);
                 setInput('');
                 setFiles([]);
@@ -794,7 +867,9 @@ export const ChatPanel: React.FC<{
               onClose={() => setConfigure(false)}
             />
           ))}
-        {showHistory ? (
+        {showMemory && projectId ? (
+          <ProjectMemoryView key={memoryRevision} project={projectId} />
+        ) : showHistory ? (
           <section
             key={viewedChat?.id ?? 'history'}
             className="chat-transcript chat-history"
@@ -872,8 +947,13 @@ export const ChatPanel: React.FC<{
         {error && (
           <div className="chat-error" role="alert">{uiText(error)}</div>
         )}
+        {memoryStatus && (
+          <small className="chat-memory-status" role="status">
+            {memoryStatus === 'saved' ? uiText('Saved to project memory.') : uiText('Could not update project memory.')}
+          </small>
+        )}
         {welcome && <ChatGPTPlanWelcome onClose={() => setWelcome(false)} />}
-        <form onSubmit={submit} className="chat-compose" hidden={showHistory}>
+        <form onSubmit={submit} className="chat-compose" hidden={showHistory || showMemory}>
           {chatGPT?.sharing && (
             <div className="chat-plan-indicator">
               <span>

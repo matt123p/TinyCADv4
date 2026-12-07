@@ -2245,6 +2245,45 @@ test('runtime instructions prompt proactive circuit memory only in project mode'
   assert.doesNotMatch(editorChatSystem(context), /remember_project_note/);
 });
 
+test('automatic memory review handles completed turns without memory tool calls', async () => {
+  const { projectMemoryReview, reviewProjectTurn, shouldReviewProjectTurn } = loadComponent('src/chat/project-memory.ts', {});
+  const tool = (name, data, error = false) => ({
+    role: 'tool', call: { name, arguments: {} }, result: { data, error },
+  });
+  const turn = [
+    { role: 'user', status: 'complete', text: 'Use a 5 V supply.', attachments: [{ data: 'image bytes' }] },
+    tool('place_spice_control', { reference: 'V2' }),
+    tool('read_project_file', { text: 'full file contents' }),
+    tool('wire_connections', { error: 'failed wiring details' }, true),
+    { role: 'assistant', text: 'V2 now supplies 5 V.', reasoning: 'private model reasoning' },
+  ];
+  const signal = new AbortController().signal;
+  assert.equal(shouldReviewProjectTurn(turn), true);
+  assert.equal(shouldReviewProjectTurn([{ ...turn[0], status: 'stopped' }, turn.at(-1)]), false);
+  for (const name of ['remember_project_note', 'forget_project_note'])
+    assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool(name, {}), turn.at(-1)]), false);
+  assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool('remember_project_note', {}, true), turn.at(-1)]), true);
+  const known = 'Pin 2 is ground.';
+  const notes = await reviewProjectTurn(turn, 'Driver.dsn', [known], {
+    async complete(messages, system, tools) {
+      assert.ok(system.startsWith(projectMemoryReview));
+      assert.deepEqual(tools, []);
+      assert.deepEqual(messages.map(({ role }) => role), ['user']);
+      const payload = JSON.parse(messages[0].text);
+      assert.equal(payload.drawing, 'Driver.dsn');
+      assert.deepEqual(payload.savedNotes, [known]);
+      assert.deepEqual(payload.evidence.map(({ tool }) => tool), ['place_spice_control']);
+      assert.doesNotMatch(messages[0].text, /image bytes|full file contents|failed wiring details|private model reasoning/);
+      return { text: '["Driver.dsn uses a 5 V supply at V2.", "Pin 2 is ground.", "API key: 1234"]' };
+    },
+  }, signal);
+  assert.deepEqual(notes, ['Driver.dsn uses a 5 V supply at V2.']);
+  await assert.rejects(
+    reviewProjectTurn(turn, undefined, [], { complete: async () => ({ text: 'a prose reply' }) }, signal),
+    SyntaxError,
+  );
+});
+
 test('existing bundled passive pin labels are preserved while generated symbols require names', () => {
   const blank = symbol.replace(/(<PIN[^>]*>)[^<]*(<\/PIN>)/g, '$1$2');
   assert.equal(native('validate_component', { definition: blank }).valid, false);

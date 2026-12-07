@@ -114,6 +114,7 @@ test('project chat sends the visible tab and reads linked references through pro
     }));
     const root = { id: '/project', name: 'Board' };
     const history = new Map();
+    const memories = [];
     const historyKey = 'tinycad.chat.history.v1:' + root.id;
     localStorage.setItem(historyKey, JSON.stringify([
       { id: 'legacy-chat', messages: [{ role: 'user', text: 'Previous board question' }] },
@@ -126,6 +127,12 @@ test('project chat sends the visible tab and reads linked references through pro
     window.electronAPI.setEditorMenuState = (state) => { window.testMenuState = state; };
     window.electronAPI.projectFiles = async (request) => {
       if (request.operation === 'chat-history') return [...history.values()].reverse();
+      if (request.operation === 'chat-recall') return { memories };
+      if (request.operation === 'chat-remember') {
+        const id = memories.length + 1;
+        memories.push({ id, note: request.note });
+        return { id };
+      }
       if (request.operation === 'save-chat-history') {
         const chat = JSON.parse(new TextDecoder().decode(request.data));
         history.set(chat.id, chat);
@@ -146,9 +153,17 @@ test('project chat sends the visible tab and reads linked references through pro
   }, [...datasheet]);
 
   const requests = [];
+  const memoryReviews = [];
+  const projectNote = 'Board connector J1 pin 2 is ground.';
   const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON();
+    if (request.messages[0].content.startsWith('Review this completed TinyCAD project turn')) {
+      const payload = JSON.parse(request.messages[1].content[0].text);
+      memoryReviews.push(payload);
+      const notes = payload.user.includes('J1 pin 2 is ground') ? [projectNote] : [];
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(notes) } }] } });
+    }
     if (!request.tools?.length)
       return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The board notes and pin reference were read.' } }] } });
     requests.push(request);
@@ -196,13 +211,20 @@ test('project chat sends the visible tab and reads linked references through pro
   await page.getByRole('textbox', { name: 'Edit Notes.md' }).fill('# Unsaved board notes');
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
-  await prompt.fill('Read this tab and the linked pin reference.');
+  await prompt.fill('Read this tab and the linked pin reference. J1 pin 2 is ground.');
   await prompt.press('Enter');
   await expect(page.getByText('Notes read.', { exact: true })).toBeVisible();
   const first = requests[0];
   expect(first.messages[0].content).toContain('project mode');
   expect(first.tools.some(({ function: tool }) => tool.name === 'search_project_files')).toBe(true);
   expect(first.tools.some(({ function: tool }) => tool.name === 'recall_project_notes')).toBe(true);
+  await page.getByRole('button', { name: 'Project memory', exact: true }).click();
+  const memoryView = page.getByRole('region', { name: 'Project memory', exact: true });
+  await expect(memoryView.getByText(projectNote, { exact: true })).toBeVisible();
+  expect(memoryReviews[0].user).toContain('J1 pin 2 is ground');
+  expect(memoryReviews[0].reply).toBe('Notes read.');
+  expect(JSON.stringify(memoryReviews[0])).not.toContain('data:image/');
+  await page.getByRole('button', { name: 'Project memory', exact: true }).click();
   await expect.poll(() => page.evaluate(() => ({
     migrated: window.testProjectHistory.has('legacy-chat'),
     finished: [...window.testProjectHistory.values()].some(({ messages }) => messages.at(-1).text === 'Notes read.'),
@@ -274,6 +296,7 @@ test('project chat keeps its original schematic when the user switches tabs and 
         return null;
       }
       if (request.operation === 'chat-transcript') return conversations.get(request.chatId);
+      if (request.operation === 'chat-recall') return { memories: [] };
       if (request.operation === 'list')
         return [...files.values()].map(({ name, id }) => ({ name, id, folder: false }));
       if (request.operation === 'project-library-config')
@@ -303,6 +326,9 @@ test('project chat keeps its original schematic when the user switches tabs and 
     ['place_spice_control', { control: 'voltage', reference: 'VNEW1', x: 50, y: 40 }],
   ];
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
+    const { messages } = route.request().postDataJSON();
+    if (messages[0].content.startsWith('Review this completed TinyCAD project turn'))
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '[]' } }] } });
     if (++requestCount === 1) {
       await waitForSwitch;
       return route.fulfill({ json: { choices: [{ finish_reason: 'tool_calls',
@@ -311,7 +337,6 @@ test('project chat keeps its original schematic when the user switches tabs and 
             function: { name, arguments: JSON.stringify(args) } })) },
       }] } });
     }
-    const messages = route.request().postDataJSON().messages;
     if (requestCount === 3) {
       expect(messages.some((item) => item.role === 'assistant' && item.content === 'Design edits completed.')).toBe(true);
       expect(messages.some((item) => item.role === 'assistant' && item.content?.includes('Archived tool place_spice_control'))).toBe(true);

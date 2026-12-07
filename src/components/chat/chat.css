@@ -112,6 +112,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-project-memories {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+  line-height: 1.5;
+}
+.chat-memory-status {
+  padding: 4px 12px;
+}
 .chat-message {
   margin-bottom: 12px;
   padding: 10px;

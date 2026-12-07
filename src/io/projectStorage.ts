@@ -103,7 +103,7 @@ export type ProjectStorageRequest =
   | { operation: 'chat-transcript'; project: string; chatId: string }
   | { operation: 'save-chat-history'; project: string; data: Uint8Array; importing?: boolean }
   | { operation: 'chat-remember'; project: string; note: string }
-  | { operation: 'chat-recall'; project: string; query?: string }
+  | { operation: 'chat-recall'; project: string; query?: string; offset?: number }
   | { operation: 'chat-forget'; project: string; id: number }
   | { operation: 'project-local-preference'; project: string; key: 'tabs' | 'expanded-folders'; value?: unknown }
   | { operation: 'chat-read'; project: string; relative: string }
@@ -195,7 +195,7 @@ export interface ProjectStorageResult {
   'chat-transcript': SavedChat | null;
   'save-chat-history': null;
   'chat-remember': { id: number };
-  'chat-recall': { memories: { id: number; note: string }[] };
+  'chat-recall': { memories: { id: number; note: string }[]; nextOffset?: number };
   'chat-forget': { removed: boolean };
   'project-local-preference': unknown;
   'chat-read': Uint8Array;
