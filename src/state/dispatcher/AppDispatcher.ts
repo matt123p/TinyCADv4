@@ -1,4 +1,4 @@
-import type { BomAttributeName } from '../../model/dsnBomEntry';
+import type { BomAttributeName, BomColumn } from '../../model/dsnBomEntry';
 ﻿import { SimulationAction } from '../../simulation/actions';
 import {
   SetDocument,
@@ -8,6 +8,7 @@ import {
   SetFileData,
   BomClose,
   BomGenerate,
+  SetBomColumns,
   RegisterTSheet,
   UnregisterTSheet,
   AddImage,
@@ -204,6 +205,10 @@ export function actionBomGenerate(drawing?: dsnDrawing) {
     ...(drawing ? { drawing } : {}),
   };
   return action;
+}
+
+export function actionSetBomColumns(columns: readonly BomColumn[]): SetBomColumns {
+  return { type: DocActionTypes.SetBomColumns, columns };
 }
 
 export function actionRegisterTSheet(tsheet: TSheet) {

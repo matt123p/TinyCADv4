@@ -1,12 +1,15 @@
 import React, { FunctionComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dispatch } from 'redux';
-import { dsnBomEntry, totalBomPrice } from '../../model/dsnBomEntry';
+import { BomColumn, bomCellValue, bomGrandTotal, dsnBomEntry, normalizeBomColumns } from '../../model/dsnBomEntry';
 
 export interface BomProps {
   bom: dsnBomEntry[];
+  columns?: readonly BomColumn[];
   dispatch: Dispatch<any>;
 }
+
+const numericColumns = new Set<BomColumn>(['quantity', 'unitCost', 'totalCost']);
 
 function webLinkHref(value: string): string | undefined {
   try {
@@ -20,54 +23,47 @@ function webLinkHref(value: string): string | undefined {
 export const Bom: FunctionComponent<BomProps> = (props: BomProps) => {
   const { t } = useTranslation();
   const entries = props.bom ?? [];
-  const total = totalBomPrice(entries);
+  const columns = normalizeBomColumns(props.columns);
+  const grandTotalLabel = t('bom.grandTotal');
+  const total = bomGrandTotal(entries, columns, grandTotalLabel);
 
   return (
     <div style={{ width: '100%', height: '100%' }}>
       <div className="scroll-container">
-        <div>
+        <div className="bom-sheet-content">
           <h1 className="bom-header">{t('bom.title')}</h1>
-          <table className="table-container bomTable">
-            <thead>
-              <tr>
-                <th>{t('bom.reference')}</th>
-                <th>{t('bom.quantity')}</th>
-                <th>{t('bom.name')}</th>
-                <th>{t('bom.vendor')}</th>
-                <th>{t('bom.sku')}</th>
-                <th>{t('bom.unitPrice')}</th>
-                <th>{t('bom.webLink')}</th>
-                <th>{t('bom.lineTotal')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => {
-                const href = webLinkHref(entry.WebLink);
-                return (
-                  <tr key={JSON.stringify([entry.Name, entry.Vendor, entry.SKU, entry.Price, entry.WebLink])}>
-                    <td>{entry.References.join(', ')}</td>
-                    <td>{entry.Quantity}</td>
-                    <td>{entry.Name}</td>
-                    <td>{entry.Vendor}</td>
-                    <td>{entry.SKU}</td>
-                    <td>{entry.Price}</td>
-                    <td>
-                      {href ? <a href={href} target="_blank" rel="noopener noreferrer">{entry.WebLink}</a> : entry.WebLink}
-                    </td>
-                    <td>{totalBomPrice([entry])}</td>
+          <div className="bom-table-frame">
+            <table className="bomTable">
+              <thead>
+                <tr>
+                  {columns.map((column) => (
+                    <th key={column} scope="col" data-numeric={numericColumns.has(column) || undefined}>
+                      {t(`bom.${column}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
+                  <tr key={JSON.stringify(entry)}>
+                    {columns.map((column) => {
+                      const value = bomCellValue(entry, column);
+                      const href = column === 'webLink' ? webLinkHref(value) : undefined;
+                      return <td key={column} data-numeric={numericColumns.has(column) || undefined}>
+                        {href ? <a href={href} target="_blank" rel="noopener noreferrer">{value}</a> : value}
+                      </td>;
+                    })}
                   </tr>
-                );
-              })}
-            </tbody>
-            {total && (
+                ))}
+              </tbody>
               <tfoot>
                 <tr>
-                  <th colSpan={7} scope="row">{t('bom.grandTotal')}</th>
-                  <td>{total}</td>
+                  {total.map((cell, index) => cell === grandTotalLabel || total.length === 1
+                    ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>)}
                 </tr>
               </tfoot>
-            )}
-          </table>
+            </table>
+          </div>
         </div>
       </div>
     </div>

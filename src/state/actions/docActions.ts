@@ -4,6 +4,7 @@ import { NetlistData } from '../../io/netlists/netlistGenerator';
 import { dsnDrawing, dsnSheet, NetlistTypes, Size } from '../../model/dsnDrawing';
 import { LayoutChange } from '../../layout/types';
 import { Coordinate } from '../../model/dsnItem';
+import type { BomColumn } from '../../model/dsnBomEntry';
 
 export enum DocActionTypes {
   ApplyChatLibrary = '[Document] ApplyChatLibrary',
@@ -13,6 +14,8 @@ export enum DocActionTypes {
   RenameDocument = '[Document] RenameDocument',
   SetFileData = '[Document] SetFileData',
   BomGenerate = '[Document] BomGenerate',
+  SetBomColumns = '[Document] SetBomColumns',
+  SetBomColumnWidth = '[Document] SetBomColumnWidth',
   BomClose = '[Document] BomClose',
   RegisterTSheet = '[Document] RegisterTSheet',
   UnregisterTSheet = '[Document] UnregisterTSheet',
@@ -49,6 +52,18 @@ export interface RenameDocument {
 export interface BomGenerate {
   type: DocActionTypes.BomGenerate;
   drawing?: dsnDrawing;
+}
+
+export interface SetBomColumns {
+  type: DocActionTypes.SetBomColumns;
+  columns: readonly BomColumn[];
+}
+
+export interface SetBomColumnWidth {
+  type: DocActionTypes.SetBomColumnWidth;
+  drawingId: string;
+  column: BomColumn;
+  width: number;
 }
 
 export interface BomClose {
@@ -128,6 +143,8 @@ export type DocActions =
   | RenameDocument
   | SetFileData
   | BomGenerate
+  | SetBomColumns
+  | SetBomColumnWidth
   | BomClose
   | RegisterTSheet
   | UnregisterTSheet

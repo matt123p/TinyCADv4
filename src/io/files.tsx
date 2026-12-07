@@ -1,4 +1,5 @@
 import { bomCsv } from './bomCsv';
+import { BomColumn, normalizeBomColumns } from '../model/dsnBomEntry';
 import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
@@ -19,6 +20,7 @@ import { ioXML } from './ioXml';
 import {
   actionAddImage,
   actionBomGenerate,
+  actionSetBomColumns,
   actionCommand,
   actionMenuBrowserOpen,
   actionRename,
@@ -591,16 +593,46 @@ async function exportDrawingData(
   return false;
 }
 
+export function generateBom(columns: BomColumn[]) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
+    const state = getState();
+    const project = state.schematicTabs?.projectRoot;
+    trackFeature('advanced_feature_used', { feature_name: 'bill_of_materials' });
+    try {
+      if (!project) {
+        dispatch(actionSetBomColumns(columns));
+        dispatch(actionBomGenerate());
+        return;
+      }
+      const { readCurrentHierarchy } = await import('./projects');
+      const linked = await readCurrentHierarchy(state, true);
+      const current = getState();
+      if (current.schematicTabs?.projectRoot !== project ||
+          current.docStore.present.drawing !== state.docStore.present.drawing) return;
+      const text = bomCsv(new updateDrawing().makeBomForDrawing(linked, columns), columns);
+      dispatch(actionSetBomColumns(columns));
+      window.dispatchEvent(new CustomEvent(newProjectDocument, {
+        detail: {
+          project, name: designExportName(state.altStore.file.name, 'bom'), text,
+          bomSource: { drawingId: state.docStore.present.drawing.documentId, columns: normalizeBomColumns(columns) },
+        },
+      }));
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
+}
+
 export function saveBom(chooseLocation: boolean) {
   return async (dispatch: Dispatch, getState: () => docDrawing) => {
     const state = getState();
-    const { bom } = state.docStore.present;
+    const { bom, drawing } = state.docStore.present;
     if (!bom) return false;
     return exportDrawingData(
       dispatch,
       { ...designExportSource(state), format: 'bom' },
       chooseLocation,
-      () => bomCsv(bom),
+      () => bomCsv(bom, drawing.settings.bomColumns),
     ).catch((error) => {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;
@@ -1340,28 +1372,9 @@ export function handleMenuCommand(command: string) {
       case 'tools-annotate':
         dispatch(actionSelectDialog('annotate', null));
         break;
-      case 'tools-bom': {
-        trackFeature('advanced_feature_used', { feature_name: 'bill_of_materials' });
-        const project = state.schematicTabs?.projectRoot;
-        if (project) {
-          void import('./projects').then(({ readCurrentHierarchy }) => readCurrentHierarchy(state))
-            .then((linked) => {
-              const current = getState();
-              if (current.schematicTabs?.projectRoot !== project ||
-                  current.docStore.present.drawing !== state.docStore.present.drawing) return;
-              window.dispatchEvent(new CustomEvent(newProjectDocument, {
-                detail: {
-                  project,
-                  name: designExportName(state.altStore.file.name, 'bom'),
-                  text: bomCsv(new updateDrawing().makeBomForDrawing(linked)),
-                },
-              }));
-            }).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
-        } else {
-          dispatch(actionBomGenerate());
-        }
+      case 'tools-bom':
+        dispatch(actionSelectDialog('bom_columns', null));
         break;
-      }
       case 'tools-netlist':
         dispatch(actionSelectDialog('netlist', null));
         break;

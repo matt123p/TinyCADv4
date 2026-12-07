@@ -215,11 +215,15 @@ function ProjectTextDocument({
   active,
   editorRef,
   onEdit,
+  columnWidths,
+  onColumnResize,
 }: {
   file: TextDocument;
   active: boolean;
   editorRef(editor: ProjectTextEditor | null): void;
   onEdit(value: string): void;
+  columnWidths?: readonly number[];
+  onColumnResize?(column: number, width: number): void;
 }) {
   useUiTextLanguage();
   const markdown = file.preview === 'markdown';
@@ -426,6 +430,8 @@ function ProjectTextDocument({
               active={active && preview}
               text={file.value}
               name={file.name}
+              columnWidths={columnWidths}
+              onColumnResize={onColumnResize}
             />
           </div>
         )}
@@ -460,12 +466,16 @@ export default function ProjectDocumentEditor({
   editorRef,
   onEdit,
   onPdfPageChange,
+  columnWidths,
+  onColumnResize,
 }: {
   file: ProjectDocument;
   active: boolean;
   editorRef(editor: ProjectTextEditor | null): void;
   onEdit(value: string): void;
   onPdfPageChange?(page: number): void;
+  columnWidths?: readonly number[];
+  onColumnResize?(column: number, width: number): void;
 }) {
   useUiTextLanguage();
   return (
@@ -480,6 +490,8 @@ export default function ProjectDocumentEditor({
           active={active}
           editorRef={editorRef}
           onEdit={onEdit}
+          columnWidths={columnWidths}
+          onColumnResize={onColumnResize}
         />
       ) : file.kind === 'image' ? (
         <ProjectImage bytes={file.bytes} name={file.name} mime={file.mime} />

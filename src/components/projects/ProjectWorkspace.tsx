@@ -20,6 +20,8 @@ import {
 } from '@fluentui/react-icons';
 import { isDrawingFile } from '../../../shared/drawingFiles';
 import { isProjectFile } from '../../../shared/projectFiles';
+import type { BomTableSource } from '../../model/dsnBomEntry';
+import { DocActionTypes } from '../../state/actions/docActions';
 import { fileSave, saveSchematicFile, rememberDrawingUse } from '../../io/files';
 import { bindDrawingExports } from '../../io/designExports';
 import { trackFeature } from '../../io/analytics';
@@ -339,7 +341,7 @@ export default function ProjectWorkspace({
   }
 
   async function open(
-    file: BrowserFile,
+    file: BrowserFile & { bomSource?: BomTableSource },
     mode: 'restore' | 'preview' | 'keep' = 'restore',
     snapshot?: { data: Uint8Array; version?: string },
   ) {
@@ -465,6 +467,7 @@ export default function ProjectWorkspace({
               await open({
                 ...item,
                 folder: file.folder,
+                bomSource: tab.kind === 'file' ? tab.bomSource : undefined,
                 ancestors: [
                   ...(tab.kind === 'file' ? tab.ancestors ?? [] : []),
                 ],
@@ -805,7 +808,7 @@ export default function ProjectWorkspace({
           saveLock.current || documents.isSaving() || documents.active) return;
       opening.current++;
       setError('');
-      documents.createDraft(detail.project, detail.name, detail.text);
+      documents.createDraft(detail.project, detail.name, detail.text, detail.bomSource);
     };
     const onSaveAll = () => {
       if (root) void saveAll().catch(report);
@@ -902,15 +905,14 @@ export default function ProjectWorkspace({
     });
   }, [store, documents.select]);
 
-  const drawingTabs: Tab[] = root
-    ? openSchematicTabs(state).map(({ key, tab }) => ({
-        key,
-        name: tab.file.name,
-        dirty: schematicTabDirty(tab),
-        select: () => activate(key),
-        location: drawingLocation(tab.file, root.id),
-      }))
-    : [];
+  const openDrawings = root ? openSchematicTabs(state) : [];
+  const drawingTabs: Tab[] = openDrawings.map(({ key, tab }) => ({
+    key,
+    name: tab.file.name,
+    dirty: schematicTabDirty(tab),
+    select: () => activate(key),
+    location: drawingLocation(tab.file, root.id),
+  }));
   const allTabs: Tab[] = [
     ...drawingTabs,
     ...documents.files.map(
@@ -927,6 +929,7 @@ export default function ProjectWorkspace({
           id: file.id,
           folder: file.folder,
           ancestors: file.ancestors,
+          bomSource: file.bomSource,
         },
       }),
     ),
@@ -1450,22 +1453,34 @@ export default function ProjectWorkspace({
             </Button>
           </div>
         )}
-        {documents.files.map((file) => (
-          <ProjectDocumentEditor
-            key={file.id}
-            file={file}
-            active={file === openDocument}
-            editorRef={setTextEditor}
-            onPdfPageChange={setPdfPage}
-            onEdit={(value) => {
-              if (file.kind === 'text' && file.value !== value) {
-                keepOpen('file:' + file.id);
-                rememberLibraries();
-              }
-              documents.edit(file.id, value);
-            }}
-          />
-        ))}
+        {documents.files.map((file) => {
+          const source = file.bomSource;
+          const drawing = source && openDrawings.find(({ tab }) =>
+            tab.history.present.drawing.documentId === source.drawingId)?.tab.history.present.drawing;
+          return (
+            <ProjectDocumentEditor
+              key={file.id}
+              file={file}
+              active={file === openDocument}
+              editorRef={setTextEditor}
+              onPdfPageChange={setPdfPage}
+              columnWidths={source?.columns.map((column) => drawing?.settings.bomColumnWidths?.[column])}
+              onColumnResize={drawing && ((index, width) => {
+                const column = source.columns[index];
+                if (column) dispatch({
+                  type: DocActionTypes.SetBomColumnWidth, drawingId: source.drawingId, column, width,
+                });
+              })}
+              onEdit={(value) => {
+                if (file.kind === 'text' && file.value !== value) {
+                  keepOpen('file:' + file.id);
+                  rememberLibraries();
+                }
+                documents.edit(file.id, value);
+              }}
+            />
+          );
+        })}
       </div>
     ),
   });

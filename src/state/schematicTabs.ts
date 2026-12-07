@@ -163,6 +163,22 @@ export function withSchematicTabs(
       return reduce(editor, raw as EditorAction);
     }
 
+    if (raw.type === DocActionTypes.SetBomColumnWidth &&
+        state.docStore.present.drawing.documentId !== raw.drawingId) {
+      const entry = Object.entries(tabs.inactive).find(([, tab]) =>
+        tab.history.present.drawing.documentId === raw.drawingId);
+      if (!entry) return state;
+      const [key, tab] = entry;
+      const { docStore: history } = reduce({
+        docStore: tab.history,
+        altStore: { ...state.altStore, file: tab.file, savedVersion: tab.savedVersion },
+      }, raw);
+      if (history === tab.history) return state;
+      return { ...state, schematicTabs: {
+        ...tabs, inactive: { ...tabs.inactive, [key]: { ...tab, history } },
+      } };
+    }
+
     if (raw.type === 'schematic-tabs/relocate') {
       const inactive = Object.fromEntries(
         Object.entries(tabs.inactive).map(([key, tab]) => {

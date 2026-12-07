@@ -1,10 +1,12 @@
+import { bomColumnLabels, BomTableSource } from '../model/dsnBomEntry';
+
 type LinkedDrawing = { id: string; name: string; rootId: string; entryId: string; folderId?: string };
 
 export type ProjectTabLocation =
   | { kind: 'schematic'; location: LinkedDrawing }
   | { kind: 'drawing'; id: string; folder: string; name: string }
   | { kind: 'board'; rootId: string; boardId: string }
-  | { kind: 'file'; id: string; folder: string; path?: string; ancestors?: readonly string[] };
+  | { kind: 'file'; id: string; folder: string; path?: string; ancestors?: readonly string[]; bomSource?: BomTableSource };
 
 export interface ProjectTabSession {
   tabs: ProjectTabLocation[];
@@ -83,6 +85,8 @@ function validLocation(tab: ProjectTabLocation): boolean {
   if (tab?.kind === 'board') return typeof tab.rootId === 'string' && typeof tab.boardId === 'string';
   return tab?.kind === 'file' && typeof tab.id === 'string' && typeof tab.folder === 'string' &&
     (tab.path === undefined || typeof tab.path === 'string') &&
+    (tab.bomSource === undefined || typeof tab.bomSource?.drawingId === 'string' &&
+      Array.isArray(tab.bomSource.columns) && tab.bomSource.columns.every((column) => Object.hasOwn(bomColumnLabels, column))) &&
     (tab.ancestors === undefined || Array.isArray(tab.ancestors) && tab.ancestors.every((id) => typeof id === 'string'));
 }
 

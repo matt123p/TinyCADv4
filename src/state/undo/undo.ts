@@ -42,6 +42,8 @@ const reduceWithHistory = undoable(DocStoreReducer, {
       undoCheckpoint = true;
     }
     if (
+      action.type === DocActionTypes.SetBomColumns ||
+      action.type === DocActionTypes.SetBomColumnWidth ||
       action.type === SymbolActionTypes.SetPropertyFonts ||
       action.type === SymbolActionTypes.SymbolEditOutline ||
       action.type === SymbolActionTypes.SymbolEditSymbol ||
@@ -81,7 +83,9 @@ export function DocStoreWithHistory(
   state: StateWithHistory<docStore> | undefined,
   action: AppActionTypes,
 ): StateWithHistory<docStore> {
-  if (state && (action.type === SymbolActionTypes.SetPropertyFonts ||
+  if (state && (action.type === DocActionTypes.SetBomColumns ||
+      action.type === DocActionTypes.SetBomColumnWidth ||
+      action.type === SymbolActionTypes.SetPropertyFonts ||
       (action.type === SymbolActionTypes.SymbolEditSymbol &&
         action.editSymbol.Attributes !== state.present.editSymbol?.Attributes) ||
       (action.type === MenuActionTypes.MenuSetStyle && action.style.image))) {

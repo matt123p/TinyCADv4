@@ -1,39 +1,178 @@
 .bom-header {
-  text-align: center;
-  width: 100%;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fui-DialogSurface.bom-columns-dialog {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 32px));
+  height: min(490px, calc(100dvh - 32px));
+}
+
+.bom-columns-dialog .bom-columns-body {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.bom-columns-dialog .bom-columns-content {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bom-columns-dialog .fui-DialogActions {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-self: end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bom-columns-dialog .fui-DialogActions button {
+  white-space: nowrap;
+}
+
+.bom-column-options {
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+}
+
+.bom-column-options li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  padding-inline: 6px 4px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+.bom-column-options li:last-child {
+  border-bottom: 0;
+}
+
+.bom-column-options li:hover {
+  background: var(--colorNeutralBackground1Hover);
+}
+
+.bom-column-options li[data-selected] {
+  background: var(--colorBrandBackground2);
+}
+
+.bom-column-options li:focus-visible {
+  outline: 2px solid var(--colorBrandStroke1);
+  outline-offset: -2px;
+}
+
+.bom-column-options li[data-drop]::after {
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--colorBrandStroke1);
+  content: '';
+  pointer-events: none;
+}
+
+.bom-column-options li[data-drop='before']::after { inset-block-start: 0; }
+.bom-column-options li[data-drop='after']::after { inset-block-end: 0; }
+
+.bom-column-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  min-height: 31px;
+  flex-shrink: 0;
+  color: var(--colorNeutralForeground3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.bom-column-grip:active { cursor: grabbing; }
+
+.bom-column-label {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+
+.bom-column-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  visibility: hidden;
+}
+
+.bom-column-options li[data-selected] .bom-column-actions,
+.bom-column-options li:focus-within .bom-column-actions {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .bom-column-options li:hover .bom-column-actions { visibility: visible; }
+}
+
+.bom-sheet-content {
+  padding: 8px;
+}
+
+.bom-table-frame {
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  overflow: hidden;
 }
 
 table.bomTable {
-  border: 2px;
   border-collapse: collapse;
   width: 100%;
   overflow-wrap: anywhere;
+  color: var(--colorNeutralForeground1);
+  background: var(--colorNeutralBackground1);
+  font-size: 13px;
 }
 table.bomTable td,
 table.bomTable th {
-  padding: 3px 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+  text-align: start;
+  vertical-align: top;
 }
 table.bomTable tbody td {
-  font-size: 13px;
+  white-space: pre-wrap;
 }
-table.bomTable tr:nth-child(even) {
-  background: #e0e0e0;
+table.bomTable tbody tr:hover {
+  background: var(--colorNeutralBackground1Hover);
 }
 table.bomTable tfoot {
   font-weight: bold;
-  background: #e0e0e0;
+  background: var(--colorNeutralBackground3);
 }
 
-table.bomTable tfoot th {
-  text-align: right;
+table.bomTable tfoot > tr > * {
+  border-bottom: 0;
 }
 
 table.bomTable thead {
-  background: #333333;
+  background: var(--colorNeutralBackground3);
 }
 table.bomTable thead th {
-  font-size: 15px;
-  font-weight: bold;
-  color: white;
-  text-align: left;
+  font-weight: 600;
+  border-bottom-color: var(--colorNeutralStroke1);
+}
+
+table.bomTable [data-numeric],
+table.bomTable tfoot td {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }

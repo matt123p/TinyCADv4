@@ -6,12 +6,14 @@ import type {
 } from './projectDocumentKind';
 import { projectFilesChanged } from './projectStorage';
 import type { ProjectLocation } from './projectStorage';
+import type { BomTableSource } from '../model/dsnBomEntry';
 
 import { projectRequest } from './projects';
 
 export type ProjectDocumentLocation = ProjectLocation & {
   folder: string;
   ancestors: readonly string[];
+  bomSource?: BomTableSource;
 };
 type TextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be';
 type Text = ProjectTextKind & {
@@ -141,13 +143,13 @@ export function useProjectDocuments(onSavedLocation: (previousId: string, id: st
     return true;
   }
 
-  function createDraft(folder: string, suggestedName: string, text: string) {
+  function createDraft(folder: string, suggestedName: string, text: string, bomSource?: BomTableSource) {
     const id = 'draft:' + ++draftNumber.current;
     const name = availableFileName(suggestedName, current.current
       .filter((file) => file.folder === folder)
       .map((file) => file.name));
     const file = openDocument(
-      { id, name, folder, ancestors: [] },
+      { id, name, folder, ancestors: [], bomSource },
       projectDocumentKind(name),
       new TextEncoder().encode(text),
       '',
@@ -238,8 +240,8 @@ export function useProjectDocuments(onSavedLocation: (previousId: string, id: st
       )
         continue;
       try {
-        const { id, name, folder, ancestors } = file;
-        const latest = await readDocument({ id, name, folder, ancestors });
+        const { id, name, folder, ancestors, bomSource } = file;
+        const latest = await readDocument({ id, name, folder, ancestors, bomSource });
         if (latest.version !== file.version)
           update((files) =>
             files.map((item) => (item === file ? latest : item)),

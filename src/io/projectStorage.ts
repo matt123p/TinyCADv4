@@ -3,6 +3,7 @@ import type { DesktopDesignExport } from './designExports';
 import type { NormalizedUserConfig } from './libraryConfig';
 import type { tclib } from '../model/tclib';
 import type { Coordinate } from '../model/dsnItem';
+import type { BomTableSource } from '../model/dsnBomEntry';
 export const projectFilesChanged = 'tinycad:project-files-changed';
 export const newProjectDocument = 'tinycad:new-project-document';
 export const openProjectDrawing = 'tinycad:open-project-drawing';
@@ -25,7 +26,7 @@ declare global {
   interface WindowEventMap {
     'tinycad:project-folder-opened': CustomEvent<ProjectOpenLocation>;
     [openProjectDrawing]: CustomEvent<ProjectLocation & { folder: string }>;
-    [newProjectDocument]: CustomEvent<{ project: string; name: string; text: string }>;
+    [newProjectDocument]: CustomEvent<{ project: string; name: string; text: string; bomSource?: BomTableSource }>;
     [hierarchyDropEvent]: CustomEvent<{ project: string; id: string; point: Coordinate }>;
     [hierarchySymbolEvent]: CustomEvent<{ command: string; symbolId: number }>;
   }

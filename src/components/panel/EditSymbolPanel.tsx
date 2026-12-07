@@ -247,6 +247,9 @@ export class EditSymbolPanel extends React.PureComponent<EditSymbolPanelProps> {
               title={t('panel.editSymbol.symbolAttributes')}
               items={items}
               showOptions={displayOptions}
+              addOptions={this.missingInformation(BOM_ATTRIBUTE_NAMES).map((name) => ({
+                name, onClick: () => this.addInformation([name]),
+              }))}
               onNameChange={(id, val) => this.changeName(id, val)}
               onValueChange={(id, val) => this.changeValue(id, val)}
               onShowChange={(id, val) => this.changeShowAtt(id, val)}

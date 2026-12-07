@@ -1,12 +1,14 @@
 ﻿import { TSheet } from '../../components/svg/Sheet';
+import React from 'react';
 import { docDrawing } from '../undo/undo';
 import { Panels } from '../dispatcher/AppDispatcher';
-import { connect } from 'react-redux';
+import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { activeSheet } from '../stores/docStoreReducer';
 import { drcResultInActiveDrawing, projectDrcDrawing } from '../projectDrc';
 
 const mapStateToProps = (state: docDrawing) => {
   const sheet = activeSheet(state.docStore.present);
+  if (!sheet) return { visible: false } as const;
   const view = state.docStore.present.view;
 
   const heterogeneous = state.docStore.present.heterogeneous;
@@ -26,6 +28,7 @@ const mapStateToProps = (state: docDrawing) => {
         p.sheet === sheet.name && (checked ? drcResultInActiveDrawing(state, p) : !p.source?.fileId))
     : [];
   return {
+    visible: true as const,
     sheet_name: sheet.name,
     items: view.hiddenItemIds?.length
       ? sheet.items.filter((item) => !view.hiddenItemIds.includes(item._id))
@@ -61,6 +64,10 @@ const mapStateToProps = (state: docDrawing) => {
   };
 };
 
-const SheetContainer = connect(mapStateToProps)(TSheet);
+function SheetContainer() {
+  const props = useSelector(mapStateToProps, shallowEqual);
+  const dispatch = useDispatch();
+  return props.visible ? <TSheet {...props} dispatch={dispatch} /> : null;
+}
 
 export default SheetContainer;

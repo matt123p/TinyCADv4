@@ -212,6 +212,8 @@ export interface NetlistTypes {
 
 export interface DsnSettings {
   showRulers: boolean;
+  bomColumns?: import('./dsnBomEntry').BomColumn[];
+  bomColumnWidths?: import('./dsnBomEntry').BomColumnWidths;
   symbolPropertyFonts?: SymbolPropertyFontDefault[];
 }
 

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadComponent } from './load-component.mjs';
 
-const { readProjectTabSession, writeProjectTabSession } = loadComponent('src/io/projectTabSession.ts', {});
+const { readProjectTabSession, writeProjectTabSession } = loadComponent('src/io/projectTabSession.ts', {
+  '../model/dsnBomEntry': loadComponent('src/model/dsnBomEntry.ts', {}),
+});
 const account = 'test-account';
 const key = (root) => 'tinycad.projectTabs.' + JSON.stringify([account, root]);
 const empty = { tabs: [], active: undefined };
@@ -54,6 +56,16 @@ test('restores pin and preview indices after filtering an invalid tab', (t) => {
     tabs: [pinned, preview], active: 1, pinned: [0], preview: 1,
   });
   assert.ok(items.has(key('root')));
+});
+
+test('restores the source drawing and column order for a saved BOM table', (t) => {
+  mockStorage(t);
+  const session = { tabs: [{
+    kind: 'file', id: 'parts.csv', folder: 'root',
+    bomSource: { drawingId: 'drawing', columns: ['totalCost', 'reference'] },
+  }], active: 0 };
+  writeProjectTabSession('root', account, session);
+  assert.deepEqual(readProjectTabSession('root', account), session);
 });
 
 test('prunes sessions to the byte budget, including when a single session is oversized', (t) => {

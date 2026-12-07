@@ -66,7 +66,7 @@ import { updatePower } from './updatePower';
 import { updatePin } from './updatePin';
 import { updateLabel } from './updateLabel';
 import { updateBusLabel } from './updateBusLabel';
-import { bomAttributeName, BomAttributeName, dsnBomEntry, parseBomPrice } from '../model/dsnBomEntry';
+import { BomAttributeName } from '../model/dsnBomEntry';
 import { tclibLibraryEntry, TextDisplayMethod } from '../model/tclib';
 import { ReplaceSymbolScope } from '../state/actions/symbolActions';
 import md5 from 'md5';
@@ -3736,59 +3736,5 @@ export class updateView {
       update_label.post_construction(),
       'add_bus_label',
     );
-  }
-
-  makeBomForSheet(sheet: dsnSheet, bom: dsnBomEntry[], prefix = ''): dsnBomEntry[] {
-    for (let i = 0; i < sheet.items.length; ++i) {
-      let ObjPtr = sheet.items[i];
-
-      switch (ObjPtr.NodeName) {
-        case DocItemTypes.Symbol:
-          {
-            if (ObjPtr.hierarchicalFile !== undefined) break;
-            const ref = ObjPtr.text.find((field) => field.description === 'Ref')?.value;
-            const myRefDes = ref ? prefix + ref : '';
-            const myName = ObjPtr.text.find((field) => field.description === 'Name')?.value ||
-              ObjPtr._symbol?.name?.value || '';
-
-            const attribute = (name: BomAttributeName) =>
-              (ObjPtr.text.find((field) => field.description === name) ??
-                ObjPtr.text.find((field) => bomAttributeName(field.description ?? '') === name))
-                ?.value?.trim() ?? '';
-            const Vendor = attribute('Vendor');
-            const SKU = attribute('SKU');
-            const Price = parseBomPrice(attribute('Price'));
-            const WebLink = attribute('Web Link');
-
-            const bomEntry = bom.find(
-              (be) => be.Name.toLowerCase() === myName.toLowerCase() &&
-                be.Vendor === Vendor && be.SKU === SKU && be.Price === Price && be.WebLink === WebLink,
-            );
-            if (bomEntry) {
-              if (myRefDes) {
-                bomEntry.References.push(myRefDes);
-                bomEntry.References.sort((a, b) => a.localeCompare(b));
-              }
-              ++bomEntry.Quantity;
-            } else {
-              bom = [
-                ...bom,
-                {
-                  Name: myName,
-                  References: myRefDes ? [myRefDes] : [],
-                  Quantity: 1,
-                  Vendor,
-                  SKU,
-                  Price,
-                  WebLink,
-                },
-              ];
-            }
-          }
-          break;
-      }
-    }
-
-    return bom;
   }
 }

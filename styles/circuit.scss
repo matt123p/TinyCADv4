@@ -693,41 +693,53 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
 }
 
 .project-table-scroll table {
   border-collapse: separate;
   border-spacing: 0;
-  width: max-content;
-  min-width: 100%;
+  table-layout: fixed;
 }
 
 .project-table-scroll th,
 .project-table-scroll td {
   padding: 4px 8px;
-  border-inline-end: 1px solid var(--colorNeutralStroke2);
   border-block-end: 1px solid var(--colorNeutralStroke2);
   vertical-align: top;
   white-space: pre-wrap;
-}
-
-.project-table-scroll th:first-child,
-.project-table-scroll td:first-child {
-  border-inline-start: 1px solid var(--colorNeutralStroke2);
+  overflow-wrap: anywhere;
 }
 
 .project-table-scroll th {
   position: sticky;
   top: 0;
   z-index: 1;
-  border-block-start: 1px solid var(--colorNeutralStroke2);
+  border-block-end-color: var(--colorNeutralStroke1);
+  border-inline-end: 1px solid var(--colorNeutralStroke2);
   background: var(--colorNeutralBackground3);
   font-weight: 600;
   text-align: start;
 }
 
-.project-table-scroll tbody tr:nth-child(even) {
-  background-color: var(--colorNeutralBackground2);
+.project-column-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.project-column-resize:hover,
+.project-column-resize:focus-visible {
+  border-inline-end: 2px solid var(--colorBrandStroke1);
+}
+
+.project-table-scroll tbody tr:hover {
+  background-color: var(--colorNeutralBackground1Hover);
 }
 
 .project-error { color: var(--colorPaletteRedForeground1); overflow-wrap: anywhere; white-space: pre-wrap; padding-inline: 12px; }

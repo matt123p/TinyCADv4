@@ -2,6 +2,7 @@ import { createSimulationSheet, validateSetup } from '../simulation/document';
 import { mergeDrawingModelPacks, parseSpiceModelPacks, referencedSpiceModelPacks } from '../simulation/catalogBindings';
 import { newIdentity } from '../simulation/contracts';
 import { XMLBuilder } from '../util/xmlbuilder';
+import { bomColumnLabels, BomColumn, normalizeBomColumns, validBomColumnWidth } from '../model/dsnBomEntry';
 import {
   DocItemTypes,
   DocItem,
@@ -292,6 +293,12 @@ export class ioXML {
     }
     const settings = dsn.appendChild('DSNSETTINGS');
     settings.appendChild('SHOW_RULERS', drawing.settings?.showRulers === false ? '0' : '1');
+    if (drawing.settings?.bomColumns?.length)
+      settings.appendChild('BOM_COLUMNS', drawing.settings.bomColumns.join(','));
+    for (const [column, width] of Object.entries(drawing.settings?.bomColumnWidths ?? {})) {
+      if (validBomColumnWidth(width))
+        settings.appendChild('BOM_COLUMN_WIDTH', null, { column, width });
+    }
     for (const attributes of propertyDefaults) {
       settings.appendChild('SYMBOL_PROPERTY_FONT', null, attributes);
     }
@@ -1608,6 +1615,13 @@ export class ioXML {
       const child = childNodes[i];
       if (child.nodeName === 'SHOW_RULERS') {
         settings.showRulers = this.nodeText(child) !== '0';
+      } else if (child.nodeName === 'BOM_COLUMNS') {
+        settings.bomColumns = normalizeBomColumns(this.nodeText(child).split(','));
+      } else if (child.nodeName === 'BOM_COLUMN_WIDTH') {
+        const column = child.getAttribute('column') as BomColumn;
+        const width = Number(child.getAttribute('width'));
+        if (Object.hasOwn(bomColumnLabels, column) && validBomColumnWidth(width))
+          (settings.bomColumnWidths ??= {})[column] = width;
       } else if (child.nodeName === 'SYMBOL_PROPERTY_FONT') {
         const description = child.getAttribute('description');
         const { font } = this.readPropertyFont(root, child);

@@ -419,6 +419,10 @@ try {
   await open('Long table.csv');
   const tableRegion = page.getByRole('region', { name: 'Delimited data' });
   const header = tableRegion.getByRole('columnheader', { name: 'Part', exact: true });
+  const resize = tableRegion.getByRole('separator', { name: 'Resize Part column', exact: true });
+  const originalWidth = Number(await resize.getAttribute('aria-valuenow'));
+  await resize.press('ArrowRight');
+  await expect(resize).toHaveAttribute('aria-valuenow', String(originalWidth + 10));
   const headerTop = (await header.boundingBox()).y;
   await tableRegion.evaluate((element) => { element.scrollTop = 200; });
   await expect.poll(() => tableRegion.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
@@ -447,6 +451,19 @@ try {
   await expect(tab('Divider.dzn')).toHaveAttribute('aria-pressed', 'true');
   const bomFile = path.join(project, 'Divider.csv');
   await menu('Tools', 'Bill of Materials');
+  const bomOptions = page.getByRole('dialog', { name: 'Choose BOM columns' });
+  await expect(tabs().getByRole('button', { name: 'Divider.csv •', exact: true })).toHaveCount(0);
+  const quantity = bomOptions.getByRole('listitem').filter({ hasText: 'Quantity' });
+  const reference = bomOptions.getByRole('listitem').filter({ hasText: 'Reference' });
+  await bomOptions.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
+  const grip = await quantity.locator('.bom-column-grip').boundingBox();
+  const target = await reference.boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 50, target.y + target.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(bomOptions.getByRole('listitem').first()).toContainText('Quantity');
+  await bomOptions.getByRole('button', { name: 'Generate BOM' }).click();
   await expect(tab('Divider.csv •')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('table', { name: 'Divider.csv', exact: true })
     .getByRole('columnheader', { name: 'Reference', exact: true })).toBeVisible();
@@ -454,7 +471,7 @@ try {
   await assert.rejects(stat(bomFile), { code: 'ENOENT' });
   await menu('File', 'Save');
   await expect(tab('Divider.csv')).toHaveAttribute('aria-pressed', 'true');
-  assert.match(await readFile(bomFile, 'utf8'), /^Reference,Quantity,Name,/);
+  assert.match(await readFile(bomFile, 'utf8'), /^Quantity,Reference,Name,/);
   await button('Close Divider.csv').click();
   await tab('Divider.dzn').click();
   const originalDrawing = await readFile(path.join(project, 'Divider.dzn'));
@@ -734,9 +751,38 @@ try {
   ).toBeVisible();
   await button('Close project').click();
   await expect(tabs()).toHaveCount(0);
+
+  const resistorDrawing = path.join(scratch, 'Resistors.dsn');
+  const fixture = await readFile(path.join(repository, 'scripts/tests/fixtures/simple-spice.dsn'), 'utf8');
+  const resistorSymbol = fixture.match(/<SYMBOL pos="53\.6,65\.8"[\s\S]*?<\/SYMBOL>/)[0];
+  const resistors = [
+    ['R55', '220k HV', 'Mouser UK', '594-VR37000002203JA1'],
+    ['R56', '220k HV ', 'Mouser UK', '594-VR37000002203JA1'],
+    ['R57', '2.2M HV', 'Mouser UK', '594-VR68000002204JAC'],
+    ['R58', '2.2M\u00a0HV', 'Mouser\u00a0UK', '594-VR68000002204\u200bJAC'],
+  ];
+  await writeFile(resistorDrawing, fixture.replace(resistorSymbol, resistors.map(([ref, name, vendor, sku]) =>
+    resistorSymbol.replace('value="R1"', `value="${ref}"`).replace('value="1K"', `value="${name}"`)
+      .replace('</SYMBOL>', [['Vendor', vendor], ['SKU', sku], ['Purchasing Notes', `Note for ${ref}`]]
+        .map(([description, value]) => `<FIELD pos="1,-1.2" type="0" show="0" description="${description}" value="${value}"/>`)
+        .join('') + '</SYMBOL>'),
+  ).join('')).replace('</DSNSETTINGS>',
+    '<BOM_COLUMNS>reference,quantity,name,vendor,sku,unitCost,totalCost,purchasingNotes</BOM_COLUMNS></DSNSETTINGS>',
+  ));
+  await desktop.close();
+  desktop = undefined;
+  page = await launch(resistorDrawing);
   await menu('Tools', 'Bill of Materials');
+  await bomOptions.getByText('Purchasing Notes', { exact: true }).click();
+  await bomOptions.getByRole('button', { name: 'Remove Purchasing Notes', exact: true }).click();
+  await bomOptions.getByRole('button', { name: 'Generate BOM' }).click();
+  const bomTable = page.locator('table.bomTable');
   await expect(page.locator('.sheetbar').getByText('BOM', { exact: true })).toBeVisible();
-  await expect(page.locator('table.bomTable')).toBeVisible();
+  await expect(bomTable.getByRole('columnheader', { name: 'Purchasing Notes' })).toHaveCount(0);
+  await expect(bomTable.getByRole('row').filter({ hasText: 'R55, R56' }).getByRole('cell'))
+    .toHaveText(['R55, R56', '2', '220k HV', 'Mouser UK', '594-VR37000002203JA1', '', '']);
+  await expect(bomTable.getByRole('row').filter({ hasText: 'R57, R58' }).getByRole('cell'))
+    .toHaveText(['R57, R58', '2', '2.2M HV', 'Mouser UK', '594-VR68000002204JAC', '', '']);
 
   await desktop.close();
   desktop = undefined;

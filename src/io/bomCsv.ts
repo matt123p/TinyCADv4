@@ -1,4 +1,6 @@
-import { dsnBomEntry, totalBomPrice } from '../model/dsnBomEntry';
+import {
+  BomColumn, dsnBomEntry, bomCellValue, bomColumnLabels, bomGrandTotal, normalizeBomColumns,
+} from '../model/dsnBomEntry';
 
 function csvText(value: string): string {
   // Treat spreadsheet formula prefixes in symbol fields as literal text.
@@ -6,20 +8,17 @@ function csvText(value: string): string {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function bomCsv(entries: dsnBomEntry[]): string {
-  const rows = entries.map(({ References, Quantity, Name, Vendor, SKU, Price, WebLink }) =>
-    [
-      csvText(References.join(',')),
-      Quantity,
-      csvText(Name),
-      csvText(Vendor),
-      csvText(SKU),
-      Price,
-      csvText(WebLink),
-      totalBomPrice([{ Price, Quantity }]),
-    ].join(','),
-  );
-  const total = totalBomPrice(entries);
-  if (total) rows.push(`Grand Total,,,,,,,${total}`);
-  return ['Reference,Quantity,Name,Vendor,SKU,Price,Web Link,Total Price', ...rows].join('\r\n');
+export function bomCsv(entries: dsnBomEntry[], selection?: readonly BomColumn[]): string {
+  const columns = normalizeBomColumns(selection);
+  const rows = entries.map((entry) => columns.map((column) => {
+    const value = bomCellValue(entry, column);
+    if (column === 'reference') return csvText(entry.References.join(','));
+    return column === 'quantity' || column === 'unitCost' || column === 'totalCost'
+      ? value : csvText(value);
+  }).join(','));
+  return [
+    columns.map((column) => bomColumnLabels[column]).join(','),
+    ...rows,
+    bomGrandTotal(entries, columns).join(','),
+  ].join('\r\n');
 }

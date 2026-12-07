@@ -109,7 +109,9 @@ test('the built-in symbol information skill uses the same fields as the editor t
       spec.parameters,
     ));
   }
-  assert.deepEqual(schema.enum, ['Vendor', 'SKU', 'Price', 'Web Link', 'Package']);
+  assert.deepEqual(schema.enum, [
+    'Vendor', 'SKU', 'Price', 'Web Link', 'Purchasing Notes', 'Manufacturer Part Number', 'Package',
+  ]);
   assert.throws(() => checkArguments(
     { baseRevision: '1', information: [{ name: 'Footprint', value: 'SOIC-8' }] },
     spec.parameters,

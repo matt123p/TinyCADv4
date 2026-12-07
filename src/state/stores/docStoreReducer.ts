@@ -3,6 +3,7 @@ import { createControl, updateControl, compactControl, resizeStudentInstruments 
 import { updatePower } from '../../manipulators/updatePower';
 import { applyBindings } from '../../simulation/bindings';
 import { dsnSymbol, SymbolPropertyFont } from '../../model/dsnItem';
+import { normalizeBomColumns, validBomColumnWidth } from '../../model/dsnBomEntry';
 import { updateSymbol, applySymbolPropertyFontDefaults, syncSymbolPropertyFonts } from '../../manipulators/updateSymbol';
 import {
   actionSelectPanel,
@@ -238,6 +239,33 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
     };
   }
   if (action.type === SymbolActionTypes.SetPropertyFonts) return setPropertyFonts(state, action);
+  if (action.type === DocActionTypes.SetBomColumns) {
+    const current = normalizeBomColumns(state.drawing.settings.bomColumns);
+    const bomColumns = normalizeBomColumns(action.columns);
+    if (current.length === bomColumns.length &&
+        current.every((column, index) => column === bomColumns[index])) return state;
+    const drawing = { ...state.drawing, settings: { ...state.drawing.settings, bomColumns } };
+    return {
+      ...state,
+      drawing,
+      bom: state.bom ? new updateDrawing().makeBomForDrawing(drawing) : state.bom,
+      drawingVersion: state.drawingVersion + 1,
+    };
+  }
+  if (action.type === DocActionTypes.SetBomColumnWidth) {
+    const { drawing } = state;
+    const { column, width } = action;
+    const current = drawing.settings.bomColumnWidths;
+    if (drawing.documentId !== action.drawingId || current?.[column] === width ||
+        !validBomColumnWidth(width)) return state;
+    return {
+      ...state,
+      drawing: { ...drawing, settings: {
+        ...drawing.settings, bomColumnWidths: { ...current, [column]: width },
+      } },
+      drawingVersion: state.drawingVersion + 1,
+    };
+  }
   if (action.type === 'simulation/catalog-model') {
     if (state.editSymbol || state.editLibrary || state.drawing !== action.source || action.source === action.drawing) return state;
     return { ...state, drawing: action.drawing, drawingVersion: state.drawingVersion + 1 };
@@ -465,7 +493,9 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
 
     case DocActionTypes.BomGenerate:
       if (state.drawing) {
-        const bom = update_drawing.makeBomForDrawing(action.drawing ?? state.drawing);
+        const bom = update_drawing.makeBomForDrawing(
+          action.drawing ?? state.drawing, normalizeBomColumns(state.drawing.settings.bomColumns),
+        );
         state = update(state, {
           bom: { $set: bom },
         });
