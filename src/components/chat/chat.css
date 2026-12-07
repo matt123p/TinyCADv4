@@ -92,7 +92,10 @@
   line-height: 1.5;
   color: #536c7b;
 }
-.chat-history > button {
+.chat-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 .chat-history > ul {

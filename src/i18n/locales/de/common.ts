@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "Chat fortsetzen",
       "projectChatHistoryLoadFailed": "Der Chatverlauf des Projekts konnte nicht geladen werden.",
       "projectChatHistorySaveFailed": "Der Chatverlauf des Projekts konnte nicht gespeichert werden.",
       "platformAction3": "Im Dateimanager öffnen",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "Quelleneinstellungen",
       "useCompactSymbol_159g403": "Verwenden Sie ein kompaktes Symbol",
       "reference_1c7vrcq": "Referenz",
+      "showSourceReference": "Referenz anzeigen",
+      "showSourceValue": "Wert anzeigen",
       "sourceType_4myv34": "Quelltyp",
       "voltageV_1oko2q8": "Spannung (V)",
       "currentA_1tou1ls": "Strom (A)",

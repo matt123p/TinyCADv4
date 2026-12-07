@@ -1,6 +1,7 @@
 {
   "Chat history": "ui.chatHistory",
   "Back to chat history": "ui.backToChatHistory",
+  "Continue chat": "ui.continueSavedChat",
   "No chat history yet.": "ui.noChatHistoryYet",
   "Could not load project chat history.": "ui.projectChatHistoryLoadFailed",
   "Could not save project chat history.": "ui.projectChatHistorySaveFailed",
@@ -210,6 +211,8 @@
   "Source settings": "ui.sourceSettings_1ic5qhh",
   "Use compact symbol": "ui.useCompactSymbol_159g403",
   "Reference": "ui.reference_1c7vrcq",
+  "Show reference": "ui.showSourceReference",
+  "Show value": "ui.showSourceValue",
   "Source type": "ui.sourceType_4myv34",
   "Voltage (V)": "ui.voltageV_1oko2q8",
   "Current (A)": "ui.currentA_1tou1ls",

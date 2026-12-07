@@ -11,6 +11,66 @@ async function amplifierFixture(name = 'amplifier.dsn') {
   return new api.ioXML().from_dsn(xml).sheets[0];
 }
 
+test('auto-layout reanchors offset symbols on the sheet grid without moving artwork or wires', () => {
+  const xml = new api.XMLBuilder();
+  const instance = (ref, pos, rotate) =>
+    `<SYMBOL pos="${pos}" id="1" scale_x="1" scale_y="1" rotate="${rotate}" part="0" show_power="1">
+      <FIELD pos="82,44" value="${ref}" description="Ref" type="0" show="1"/>
+    </SYMBOL>`;
+  xml.fromText(`<TinyCADSheets><TinyCAD><NAME>Offset symbols</NAME>
+    <DETAILS><GRID spacing="100" snap="1"/></DETAILS>
+    <SYMBOLDEF id="1"><NAME type="0">Resistor</NAME><GUID>offset-resistor</GUID>
+      <REF type="0">R?</REF><PPP>1</PPP><REF_POINT pos="0,0" power="false" part="1"/>
+      <TinyCAD>
+        <PIN pos="80,48" direction="0" number="1" length="7" which="0" part="0" show="1"/>
+        <PIN pos="80,40" direction="1" number="2" length="7" which="0" part="0" show="1"/>
+        <RECTANGLE a="79,41.4" b="81,46.6" style="1" fill="0"/>
+      </TinyCAD>
+    </SYMBOLDEF>
+    ${instance('R1', '0,0', 0)}
+    ${instance('R2', '100,100', 5)}
+    <WIRE a="80,48" b="80,52"/>
+  </TinyCAD></TinyCADSheets>`);
+  const codec = new api.ioXML();
+  const drawing = codec.from_dsn(xml);
+  const source = drawing.sheets[0];
+  const symbols = source.items.filter(item => item.NodeName === 'symbol');
+  const pinPositions = item => api.pins(item).map(pin => pin.p);
+  assert.equal(source.details.grid, 10);
+
+  const result = solve(source, { phases: [], disturbance: 'low' });
+  assert.equal(result.changes.length, 2);
+  for (const [index, original] of symbols.entries()) {
+    const repaired = result.sheet.items.find(item => item._id === original._id);
+    assert.notDeepEqual(repaired.point, original.point);
+    const grid = source.details.grid;
+    assert.ok(repaired.point.every(coordinate => coordinate % grid === 0));
+    assert.ok(pinPositions(repaired).flat().every(coordinate => coordinate % grid === 0));
+    assert.deepEqual(pinPositions(repaired), pinPositions(original));
+    assert.deepEqual(api.symbolArtwork(repaired), api.symbolArtwork(original));
+    assert.deepEqual(api.texts(repaired), api.texts(original));
+    const bounds = api.bodyRect(repaired);
+    const body = api.symbolArtwork(repaired).body;
+    assert.ok(bounds.x1 <= body.x1 && body.x2 <= bounds.x2 &&
+      bounds.y1 <= body.y1 && body.y2 <= bounds.y2, 'selection bounds contain the body');
+    assert.equal(repaired._symbol, result.sheet.symbols[1]);
+    assert.equal(repaired, result.changes[index].after);
+  }
+  assert.equal(solve(result.sheet, { phases: [] }).changes.length, 0);
+
+  const selection = solve(source, { phases: [], selectedIds: [symbols[0]._id] });
+  assert.equal(selection.changes.length, 1);
+  const repaired = selection.changes[0].after;
+  assert.notEqual(repaired._symbol.id, symbols[0]._symbol.id);
+  assert.equal(selection.sheet.symbols[repaired._symbol.id], repaired._symbol);
+  assert.equal(selection.sheet.items.find(item => item._id === symbols[1]._id), symbols[1]);
+  const saved = new api.XMLBuilder();
+  saved.fromText(codec.to_dsn({ ...drawing, sheets: [selection.sheet] }, true, true).tostring());
+  const reopened = codec.from_dsn(saved).sheets[0].items.filter(item => item.NodeName === 'symbol');
+  assert.deepEqual(reopened.map(pinPositions), symbols.map(pinPositions));
+  assert.deepEqual(reopened.map(api.bodyRect), [api.bodyRect(repaired), api.bodyRect(symbols[1])]);
+});
+
 function assertTransistorExits(sheet) {
   const transistors = sheet.items.filter(i => i.NodeName === 'symbol' &&
     i.text.some(t => t.description === 'Ref' && ['Q1', 'Q2'].includes(t.value)));

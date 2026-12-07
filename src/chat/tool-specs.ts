@@ -86,7 +86,7 @@ const analysis = obj({
 export const projectToolSpecs = [
   spec('open_project_design', 'Open an existing schematic as the AI editing target. The path starts at the project root. Reuses unsaved edits when the design is already open.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
   spec('create_project_design', 'Create a blank schematic and make it the AI editing target. Choose a new project-relative .dsn or .dzn filename in an existing folder.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
-  spec('remember_project_note', 'Save one durable fact, design decision, or user preference for later chats in this project. Do not store credentials or transient information.', {
+  spec('remember_project_note', 'Save one durable project fact as soon as you establish it, even without a user request. Include the relevant circuit or design identifier and record confirmed choices, constraints, or findings. Do not store credentials or transient information.', {
     note: str('A concise, self-contained project note.', 2000),
   }, ['note']),
   spec('recall_project_notes', 'Search saved project memory by keyword. Omit the query to see recent notes.', {

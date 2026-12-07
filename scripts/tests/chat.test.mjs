@@ -1197,6 +1197,31 @@ test('other providers summarize an overflowing turn and retry with the current r
   assert.deepEqual(session.messages.filter(({ role }) => role === 'user').map(({ text }) => text),
     ['Remember U12', 'Check it']);
 });
+
+test('a continued transcript preserves the discussion and tool evidence without replaying archived tool calls', async () => {
+  const call = { id: 'old-call', name: 'read_project_file', arguments: { path: 'notes.txt' } };
+  const archived = [
+    { role: 'user', text: 'Review this schematic', attachments: [{ name: 'photo.png', mime: 'image/png', data: '' }] },
+    { role: 'assistant', calls: [call], native: { signature: 'old-provider-state' } },
+    { role: 'tool', call, result: { data: { value: '4.7k' } } },
+    { role: 'assistant', calls: [{ ...call, id: 'interrupted-call' }] },
+    { role: 'assistant', text: 'R1 is 4.7k.' },
+  ];
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'), archived);
+  await session.send('What about R2?', [], {
+    async complete(messages, system) {
+      assert.deepEqual(messages.map(({ role }) => role), ['user', 'assistant', 'assistant', 'user']);
+      assert.match(messages[0].text, /photo\.png/);
+      assert.match(messages[1].text, /notes\.txt/);
+      assert.match(messages[1].text, /4\.7k/);
+      assert.match(system, /saved transcript/);
+      assert.ok(messages.every((message) => !message.calls && !message.native && !message.attachments?.length));
+      return { role: 'assistant', text: 'R2 is next.' };
+    },
+  }, new AbortController().signal, () => {});
+  assert.deepEqual(session.messages.slice(0, archived.length), archived);
+  assert.equal(session.messages.at(-1).text, 'R2 is next.');
+});
 test('native project PDFs follow all tool replies using the upload input format', () => {
   const messages = [
     { role: 'user', text: 'Read the datasheet' },
@@ -2210,6 +2235,15 @@ test('runtime instructions inject bundled library names and search priority in b
   }
 });
 
+test('runtime instructions prompt proactive circuit memory only in project mode', () => {
+  const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
+  const context = { library: false, webSearch: false };
+  const prompt = editorChatSystem({ ...context, project: true });
+  assert.match(prompt, /call remember_project_note before your final reply/);
+  assert.match(prompt, /supply rails and named nets, and verified simulation findings/);
+  assert.match(prompt, /use forget_project_note on any superseded note/);
+  assert.doesNotMatch(editorChatSystem(context), /remember_project_note/);
+});
 
 test('existing bundled passive pin labels are preserved while generated symbols require names', () => {
   const blank = symbol.replace(/(<PIN[^>]*>)[^<]*(<\/PIN>)/g, '$1$2');

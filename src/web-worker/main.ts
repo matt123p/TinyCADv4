@@ -49,7 +49,14 @@ onmessage = async function (event: MessageEvent<WorkerRequest>) {
       case 'auto-layout': {
         await loadLayoutFonts();
         const result = optimiseLayout(request.payload.sheet, request.payload.options);
-        response.data = { changes: result.changes, connectivityPreserved: result.connectivityPreserved };
+        response.data = {
+          changes: result.changes,
+          connectivityPreserved: result.connectivityPreserved,
+          symbols: result.sheet.symbols === request.payload.sheet.symbols ? undefined
+            : Object.fromEntries(Object.entries(result.sheet.symbols).filter(
+              ([id, definition]) => definition !== request.payload.sheet.symbols[id],
+            )),
+        };
         break;
       }
       case 'netlist-init':

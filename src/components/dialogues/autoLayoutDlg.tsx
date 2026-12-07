@@ -8,7 +8,7 @@ import {
 import { docDrawing } from '../../state/undo/undo';
 import { activeSheet } from '../../state/stores/docStoreReducer';
 import { actionCancelDialog } from '../../state/dispatcher/AppDispatcher';
-import { DocActionTypes } from '../../state/actions/docActions';
+import { DocActionTypes, type ApplyAutoLayout } from '../../state/actions/docActions';
 import { LayoutChange, LayoutOptions } from '../../layout/types';
 import { trackFeature } from '../../io/analytics';
 
@@ -51,7 +51,7 @@ export default function AutoLayoutDialog() {
       };
       job.onerror = fail;
       job.onmessage = (event: MessageEvent<{
-        ok: boolean; data?: { changes: LayoutChange[]; connectivityPreserved: boolean };
+        ok: boolean; data?: { changes: LayoutChange[]; connectivityPreserved: boolean; symbols?: ApplyAutoLayout['symbols'] };
       }>) => {
         const result = event.data.data;
         if (!event.data.ok || !result?.connectivityPreserved || !result.changes) {
@@ -70,7 +70,9 @@ export default function AutoLayoutDialog() {
           setMessage(t('autoLayout.noChanges'));
           return;
         }
-        store.dispatch({ type: DocActionTypes.ApplyAutoLayout, source, changes: result.changes });
+        store.dispatch({
+          type: DocActionTypes.ApplyAutoLayout, source, changes: result.changes, symbols: result.symbols,
+        });
         close();
       };
       job.postMessage({

@@ -55,12 +55,16 @@ Project conversations and available token counts are saved in `.tc/project.sqlit
 migrate from the app or browser profile on first use. Standalone history keeps the
 latest 20 conversations in the profile, subject to browser storage limits.
 Archived attachment names identify the files used in a conversation.
+Open a saved conversation and select **Continue chat** to send a follow-up in
+the same thread. The assistant uses the saved discussion and tool results as
+context. Reattach any file you want it to inspect again.
 Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow**
 from the last line to move toward the original draft. The arrows move the caret
 normally within multiline and wrapped prompts.
 
-Project memory shares the local SQLite database. Ask the assistant to remember,
-recall, or forget design decisions and project preferences. TinyCAD adds `/.tc/`
+Project memory shares the local SQLite database. The assistant is instructed to
+save lasting circuit facts and design decisions as it learns them. You can also
+ask it to remember, recall, or forget a specific detail. TinyCAD adds `/.tc/`
 to the project's `.gitignore` when it creates local data. Commit the shared
 `.tcproject` settings and the ignore rule with the project.
 

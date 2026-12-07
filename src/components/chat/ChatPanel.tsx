@@ -36,6 +36,7 @@ import { useStore } from 'react-redux';
 import { ChatSession } from '../../chat/session';
 import {
   loadChatHistory,
+  type SavedChat,
   loadProjectChatHistory,
   chatTranscript,
   previousPrompts,
@@ -169,7 +170,10 @@ export const ChatPanel: React.FC<{
   const projectHistoryWork = useRef(Promise.resolve());
   const [showHistory, setShowHistory] = useState(false);
   const [viewedChatId, setViewedChatId] = useState<string>();
-  const viewedChat = history.find((chat) => chat.id === viewedChatId);
+  const [loadedChat, setLoadedChat] = useState<SavedChat>();
+  const viewedEntry = history.find((chat) => chat.id === viewedChatId);
+  const viewedChat = loadedChat?.id === viewedChatId && loadedChat
+    ? loadedChat : viewedEntry?.overview ? undefined : viewedEntry;
   const chatId = useRef<string>();
   const recall = useRef<{ prompts: string[]; index: number; draft: string }>();
   const [downloads, setDownloads] = useState<Download[]>([]);
@@ -190,6 +194,12 @@ export const ChatPanel: React.FC<{
   const transcript = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const promptSelection = useRef<number>();
+  const focusComposer = useRef(false);
+  useLayoutEffect(() => {
+    if (showHistory || !authenticated || !focusComposer.current) return;
+    focusComposer.current = false;
+    inputRef.current?.focus();
+  }, [showHistory, authenticated]);
   useLayoutEffect(() => {
     if (promptSelection.current === undefined) return;
     inputRef.current?.setSelectionRange(promptSelection.current, promptSelection.current);
@@ -224,6 +234,19 @@ export const ChatPanel: React.FC<{
     window.addEventListener('storage', syncHistory);
     return () => window.removeEventListener('storage', syncHistory);
   }, [historyKey, open, projectId, showHistory]);
+  useEffect(() => {
+    if (!showHistory || !projectId || !viewedChatId || !viewedEntry?.overview) return;
+    let active = true;
+    void projectRequest({ operation: 'chat-transcript', project: projectId, chatId: viewedChatId })
+      .then((chat) => {
+        if (!active) return;
+        if (!chat?.messages.length || chat.id !== viewedChatId) throw new Error('Conversation unavailable.');
+        setLoadedChat(chat);
+      }).catch(() => {
+        if (active) setHistoryError(uiText("Could not load project chat history."));
+      });
+    return () => { active = false; };
+  }, [showHistory, projectId, viewedChatId, viewedEntry?.overview]);
   useEffect(
     () => () => {
       controller.current?.abort();
@@ -257,6 +280,20 @@ export const ChatPanel: React.FC<{
     setError('');
     urls.current.forEach((url) => URL.revokeObjectURL(url));
     urls.current = [];
+  };
+  const continueChat = (chat: SavedChat) => {
+    if (busy || controller.current || chat.overview) return;
+    if (chatId.current !== chat.id) {
+      reset();
+      chatId.current = chat.id;
+      setMessages(chat.messages);
+      setInput('');
+      setFiles([]);
+      setPdfPages('');
+    }
+    setShowHistory(false);
+    setViewedChatId(undefined);
+    focusComposer.current = true;
   };
   // Restore the credential only for the exact provider and endpoint saved at
   // Finish. A custom endpoint must never receive another connection's API key.
@@ -357,7 +394,7 @@ export const ChatPanel: React.FC<{
         const account = await chatGPTStatus();
         if (account.connected) await chatGPTAccount('logout');
       }
-      if (next !== connection) reset();
+      if (next !== connection && (session.current || !chatId.current)) reset();
       else if (defaults.model !== settings.model)
         session.current?.changeModel();
       if (hasChatSecretStorage) {
@@ -580,6 +617,7 @@ export const ChatPanel: React.FC<{
             }
             return execute(name, args, signal);
           },
+          messages,
         );
       }
       try {
@@ -764,9 +802,14 @@ export const ChatPanel: React.FC<{
           >
             {viewedChat ? (
               <>
-                <button type="button" onClick={() => setViewedChatId(undefined)}>
-                  {uiText("Back to chat history")}
-                </button>
+                <div className="chat-history-actions">
+                  <button type="button" onClick={() => setViewedChatId(undefined)}>
+                    {uiText("Back to chat history")}
+                  </button>
+                  <button type="button" disabled={busy || savingConnection} onClick={() => continueChat(viewedChat)}>
+                    {uiText("Continue chat")}
+                  </button>
+                </div>
                 <ChatTranscript messages={viewedChat.messages} />
               </>
             ) : history.length ? (
@@ -774,13 +817,8 @@ export const ChatPanel: React.FC<{
                 {history.map((chat) => (
                   <li key={chat.id}>
                     <button type="button" onClick={() => {
-                      if (!projectId || !chat.overview) setViewedChatId(chat.id);
-                      else void projectRequest({ operation: 'chat-transcript', project: projectId, chatId: chat.id })
-                        .then((full) => {
-                          if (!full) throw new Error('Conversation unavailable.');
-                          setHistory((previous) => previous.map((item) => item.id === full.id ? full : item));
-                          setViewedChatId(full.id);
-                        }).catch(() => setHistoryError(uiText("Could not load project chat history.")));
+                      if (viewedChatId !== chat.id) setLoadedChat(undefined);
+                      setViewedChatId(chat.id);
                     }}>
                       {chat.messages[0].text.replace(/\s+/g, ' ')}
                     </button>
@@ -790,6 +828,7 @@ export const ChatPanel: React.FC<{
             ) : (
               <p>{uiText("No chat history yet.")}</p>
             )}
+            {historyError && <small role="status">{historyError}</small>}
           </section>
         ) : (
           <div

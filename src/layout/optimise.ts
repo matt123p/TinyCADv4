@@ -17,6 +17,7 @@ import {
   Point,
 } from './types';
 import { analysePrepared, analyseRouteMetrics, labelFits } from './analyse';
+import { repairSymbolOrigins } from './symbolOrigins';
 import { labelPositions, labelSpanLength } from './labels';
 import { labelGroups } from './labelGroups';
 import {
@@ -99,7 +100,8 @@ function changed(a: DocItem, b: DocItem) {
       r: 'rotation' in i ? i.rotation : null,
       t: i.NodeName === T.Symbol ? i.text.map((t) => t.position) : null,
     });
-  return geometry(a) !== geometry(b);
+  return (a.NodeName === T.Symbol && b.NodeName === T.Symbol && a._symbol !== b._symbol) ||
+    geometry(a) !== geometry(b);
 }
 
 class Search {
@@ -1651,6 +1653,13 @@ export function optimiseLayout(
     initial = o.prepared ? { ...sheet, items: sheet.items.map(item => ({ ...item })) } : cloneSheet(sheet),
     search = new Search(initial, o),
     before = search.analysis;
+  if (search.available()) {
+    const repaired = repairSymbolOrigins(initial, o);
+    if (repaired !== initial) {
+      search.sheet = repaired;
+      search.analysis = analysePrepared(repaired, o);
+    }
+  }
   const enabled = (phase: NonNullable<LayoutOptions['phases']>[number]) =>
     !o.phases || o.phases.includes(phase);
   let converged = false;
@@ -1766,6 +1775,7 @@ export function optimiseLayout(
   const changedIds = new Set(changes.map((c) => c.id));
   const result = {
     ...sheet,
+    symbols: search.sheet.symbols,
     items: search.sheet.items.map((i) =>
       changedIds.has(i._id) ? i : originals.get(i._id),
     ),

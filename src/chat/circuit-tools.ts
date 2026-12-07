@@ -104,11 +104,11 @@ export function placeSpiceControl(drawing: dsnDrawing, index: number, args: {
     throw new Error('Reference already exists. Choose a unique reference.');
   if (args.reference && !/^[A-Za-z][A-Za-z0-9_-]*$/.test(args.reference))
     throw new Error('Use a distinct SPICE reference such as V1 or I1.');
-  symbol = {
+  const refIndex = symbol.text.findIndex((field) => field.description === 'Ref');
+  symbol = new updateSymbol({
     ...symbol, point: [args.x * scale, args.y * scale], rotation: args.rotate ?? 0,
     _active_points: null,
-    text: symbol.text.map((field) => args.reference && field.description === 'Ref' ? { ...field, value: args.reference } : field),
-  };
+  }).showValue(refIndex, args.reference || symbol.text[refIndex].value);
   const sheet = { ...placed.sheet, items: [...original.items, symbol],
     symbols: { ...placed.sheet.symbols, [symbol._symbol.id]: symbol._symbol } };
   return { drawing: replaceSheet(drawing, index, sheet),

@@ -23,6 +23,7 @@ import { Waveform } from '../simulation/Waveform';
 import { useInstrumentAcquisition } from '../simulation/useInstrumentAcquisition';
 
 import { parseQuantity } from '../../simulation/numbers';
+import { actionSymbolShow } from '../../state/dispatcher/AppDispatcher';
 
 const sourceFields: Record<
   SourceConfig['waveform'],
@@ -122,6 +123,17 @@ export function SpiceControlPanel({
       </Field>
     );
   const ref = symbol.text.find((f) => f.description === 'Ref')?.value;
+  const visibility = (description: string, label: string) => {
+    const index = symbol.text.findIndex((field) => field.description === description);
+    if (index < 0) return null;
+    return (
+      <Checkbox
+        label={label}
+        checked={symbol.text[index].show}
+        onChange={() => dispatch(actionSymbolShow(index))}
+      />
+    );
+  };
   return (
     <div
       style={{
@@ -302,6 +314,12 @@ export function SpiceControlPanel({
             </>
           )}
         </div>
+        {config.kind !== 'probe' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 12, marginTop: 4 }}>
+            {visibility('Ref', uiText('Show reference'))}
+            {visibility('Name', uiText('Show value'))}
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         <p style={{ margin: '8px 0', fontSize: 12 }}>{config.kind === 'source'
             ? uiText("Levels are in {{value0}}. Prefixes such as m, u and k are accepted. AC settings apply to frequency response; the preview shows the transient waveform.", { value0: (config.type === 'voltage' ? 'volts' : 'amps') })

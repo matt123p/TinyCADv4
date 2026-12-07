@@ -311,7 +311,14 @@ test('project chat keeps its original schematic when the user switches tabs and 
             function: { name, arguments: JSON.stringify(args) } })) },
       }] } });
     }
-    const results = route.request().postDataJSON().messages.filter((item) => item.role === 'tool');
+    const messages = route.request().postDataJSON().messages;
+    if (requestCount === 3) {
+      expect(messages.some((item) => item.role === 'assistant' && item.content === 'Design edits completed.')).toBe(true);
+      expect(messages.some((item) => item.role === 'assistant' && item.content?.includes('Archived tool place_spice_control'))).toBe(true);
+      expect(messages.some((item) => item.role === 'tool' || item.tool_calls)).toBe(false);
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Continued the project conversation.' } }] } });
+    }
+    const results = messages.filter((item) => item.role === 'tool');
     expect(results).toHaveLength(5);
     expect(results.every((item) => !JSON.parse(item.content).error)).toBe(true);
     await route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Design edits completed.' } }] } });
@@ -339,6 +346,16 @@ test('project chat keeps its original schematic when the user switches tabs and 
   await expect(history.getByText('Design edits completed.', { exact: true })).toBeVisible();
   await history.locator('.chat-reasoning summary').click();
   await expect(history.getByText('I can edit the original and then select the other targets.')).toBeVisible();
+  await history.getByRole('button', { name: 'Continue chat', exact: true }).click();
+  await expect(prompt).toBeFocused();
+  await prompt.fill('Which sources did we place?');
+  await prompt.press('Enter');
+  await expect(page.getByText('Continued the project conversation.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await history.getByRole('button', { name: 'Add native sources to the original, existing and new designs.' }).click();
+  await expect(history.getByText('Continued the project conversation.', { exact: true })).toBeVisible();
 });
 
 test('clipboard commands edit the chat prompt and selected drawing text', async ({
@@ -890,6 +907,10 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
     const request = route.request().postDataJSON();
     const content = request.messages.filter(({ role }) => role === 'user').at(-1).content;
     const prompt = (typeof content === 'string' ? content : content[0].text).split('\n')[0];
+    if (prompt === 'Continue with R2') {
+      expect(request.messages.some(({ role, content }) => role === 'user' && content[0].text === 'Explain R1')).toBe(true);
+      expect(request.messages.some(({ role, content }) => role === 'assistant' && content === 'Reply to Explain R1')).toBe(true);
+    }
     requests++;
     return route.fulfill({
       json: { choices: [{ finish_reason: 'stop', message: {
@@ -961,6 +982,18 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
   await expect(message).toHaveValue('First line\nSecond line');
   await message.press('ArrowDown');
   await expect(message).toHaveValue('');
+
+  await history.click();
+  await page.getByRole('button', { name: 'Explain R1', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue chat', exact: true }).click();
+  await expect(message).toBeFocused();
+  await message.fill('Continue with R2');
+  await message.press('Enter');
+  await expect(page.getByText('Reply to Continue with R2', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reply to Explain R1', { exact: true })).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tinycad.chat.history.v1:')));
+  expect(saved.filter(({ messages }) => messages[0].text === 'Explain R1')).toHaveLength(1);
+  expect(saved.find(({ messages }) => messages[0].text === 'Explain R1').messages.at(-1).text).toBe('Reply to Continue with R2');
 });
 
 test('create then insert a symbol preserves the current circuit and supports wiring, editing and Undo', async ({

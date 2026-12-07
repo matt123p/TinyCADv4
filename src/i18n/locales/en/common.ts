@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "Continue chat",
       "projectChatHistoryLoadFailed": "Could not load project chat history.",
       "projectChatHistorySaveFailed": "Could not save project chat history.",
       "chatHistory": "Chat history",
@@ -215,6 +216,8 @@ const common = {
       "sourceSettings_1ic5qhh": "Source settings",
       "useCompactSymbol_159g403": "Use compact symbol",
       "reference_1c7vrcq": "Reference",
+      "showSourceReference": "Show reference",
+      "showSourceValue": "Show value",
       "sourceType_4myv34": "Source type",
       "voltageV_1oko2q8": "Voltage (V)",
       "currentA_1tou1ls": "Current (A)",

@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "Wznów czat",
       "projectChatHistoryLoadFailed": "Nie udało się wczytać historii czatu projektu.",
       "projectChatHistorySaveFailed": "Nie udało się zapisać historii czatu projektu.",
       "platformAction3": "Otwórz w menedżerze plików",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "Ustawienia źródła",
       "useCompactSymbol_159g403": "Użyj symbolu zwartego",
       "reference_1c7vrcq": "Odniesienie",
+      "showSourceReference": "Pokaż oznaczenie",
+      "showSourceValue": "Pokaż wartość",
       "sourceType_4myv34": "Typ źródła",
       "voltageV_1oko2q8": "Napięcie (V)",
       "currentA_1tou1ls": "Prąd (A)",

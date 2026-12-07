@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "Reprendre la conversation",
       "projectChatHistoryLoadFailed": "Impossible de charger l’historique des conversations du projet.",
       "projectChatHistorySaveFailed": "Impossible d’enregistrer l’historique des conversations du projet.",
       "platformAction3": "Ouvrir dans le gestionnaire de fichiers",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "Paramètres sources",
       "useCompactSymbol_159g403": "Utiliser le symbole compact",
       "reference_1c7vrcq": "Référence",
+      "showSourceReference": "Afficher la référence",
+      "showSourceValue": "Afficher la valeur",
       "sourceType_4myv34": "Type de source",
       "voltageV_1oko2q8": "Tension (V)",
       "currentA_1tou1ls": "Courant (A)",

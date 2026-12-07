@@ -116,6 +116,7 @@ export interface ApplyAutoLayout {
   type: DocActionTypes.ApplyAutoLayout;
   source: dsnSheet;
   changes: LayoutChange[];
+  symbols?: dsnSheet['symbols'];
 }
 
 export interface ApplyChatEdit {

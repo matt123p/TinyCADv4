@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "继续聊天",
       "projectChatHistoryLoadFailed": "无法加载项目的聊天记录。",
       "projectChatHistorySaveFailed": "无法保存项目的聊天记录。",
       "platformAction3": "在文件管理器中打开",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "信号源设置",
       "useCompactSymbol_159g403": "使用紧凑符号",
       "reference_1c7vrcq": "参考",
+      "showSourceReference": "显示位号",
+      "showSourceValue": "显示数值",
       "sourceType_4myv34": "来源类型",
       "voltageV_1oko2q8": "电压（伏）",
       "currentA_1tou1ls": "电流 (A)",

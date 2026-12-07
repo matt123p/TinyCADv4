@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "チャットを続ける",
       "projectChatHistoryLoadFailed": "プロジェクトのチャット履歴を読み込めませんでした。",
       "projectChatHistorySaveFailed": "プロジェクトのチャット履歴を保存できませんでした。",
       "platformAction3": "ファイルマネージャーで開く",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "ソース設定",
       "useCompactSymbol_159g403": "コンパクトシンボルを使用する",
       "reference_1c7vrcq": "参考資料",
+      "showSourceReference": "参照番号を表示",
+      "showSourceValue": "値を表示",
       "sourceType_4myv34": "ソースの種類",
       "voltageV_1oko2q8": "電圧(V)",
       "currentA_1tou1ls": "電流 (A)",

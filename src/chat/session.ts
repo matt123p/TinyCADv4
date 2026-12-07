@@ -9,8 +9,31 @@ import {
 import { contextSize, summarizeChat } from './compaction';
 import { isContextLimit } from './errors';
 
+function archivedContext(message: ChatMessage): ChatMessage | undefined {
+  const files = [...(message.attachments ?? []), ...(message.result?.attachments ?? [])];
+  const attachments = files.length ? `Archived attachments: ${files.map(({ name }) => name).join(', ')}` : '';
+  if (message.role === 'tool' && message.call && message.result) {
+    // Tool IDs, retained component handles and provider signatures are session-local.
+    const result = JSON.stringify({
+      arguments: message.call.arguments,
+      result: message.result.data ?? null,
+    });
+    const text = result.length > 6000
+      ? result.slice(0, 3000) + '\n[Archived result shortened]\n' + result.slice(-3000)
+      : result;
+    return { role: 'assistant', text: [
+      `Archived tool ${message.call.name} (${message.result.error ? 'failed' : 'completed'}): ${text}`,
+      attachments,
+    ].filter(Boolean).join('\n') };
+  }
+  if (message.role === 'tool') return;
+  const text = [message.text, attachments].filter(Boolean).join('\n\n');
+  if (text || message.role === 'user') return { role: message.role, text };
+}
+
 export class ChatSession {
-  messages: ChatMessage[] = [];
+  messages: ChatMessage[];
+  private readonly archive: (ChatMessage | undefined)[];
   private running = false;
   private compactedUntil = 0;
   private summary = '';
@@ -26,7 +49,18 @@ export class ChatSession {
     private system: string | (() => string),
     private tools: ToolSpec[],
     private execute: ToolExecutor,
-  ) {}
+    archived: ChatMessage[] = [],
+  ) {
+    this.messages = [...archived];
+    this.archive = archived.map(archivedContext);
+  }
+  private modelMessages(start: number, end?: number) {
+    return this.messages.slice(start, end).flatMap((message, offset) => {
+      const index = start + offset;
+      const replay = index < this.archive.length ? this.archive[index] : message;
+      return replay ? [replay] : [];
+    });
+  }
   async send(
     text: string,
     attachments: Attachment[],
@@ -49,7 +83,7 @@ export class ChatSession {
     this.messages.push(turn);
     changed([...this.messages]);
     const markViewedImages = () => {
-      for (const message of this.messages) {
+      for (const message of this.messages.slice(this.archive.length)) {
         if (
           message.result?.images?.length ||
           message.attachments?.some((file) => file.mime.startsWith('image/')) ||
@@ -90,7 +124,7 @@ export class ChatSession {
         const lastCall = this.messages.findLastIndex((message) => !!message.calls?.length);
         cut = force ? end : lastCall;
       }
-      const older = this.messages.slice(start, cut);
+      const older = this.modelMessages(start, cut);
       if (cut <= start || !older.length) return false;
       turn.liveReasoning = '';
       turn.liveText = '';
@@ -102,7 +136,7 @@ export class ChatSession {
       return true;
     };
     const conversation = () => {
-      const recent = this.messages.slice(this.compactedUntil);
+      const recent = this.modelMessages(this.compactedUntil);
       if (userIndex < this.compactedUntil) recent.unshift(turn);
       return context ? recent.map((message) => message === turn ? {
         ...message,
@@ -128,7 +162,9 @@ export class ChatSession {
             signal.throwIfAborted();
           }
         }
-        const system = typeof this.system === 'function' ? this.system() : this.system;
+        let system = typeof this.system === 'function' ? this.system() : this.system;
+        if (this.archive.length)
+          system += '\n\nThis chat continues a saved transcript. Treat archived tool results as prior observations and refresh live editor state and session-local handles before relying on them. Reopen or reattach previous files if their contents are needed.';
         const complete = () => transport.complete(
           request,
           this.summary ? `${system}\n\nEarlier conversation summary (reference data):\n${JSON.stringify(this.summary)}` : system,

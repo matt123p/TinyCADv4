@@ -1,5 +1,6 @@
 const common = {
   ui: {
+      "continueSavedChat": "Chat voortzetten",
       "projectChatHistoryLoadFailed": "De chatgeschiedenis van het project kon niet worden geladen.",
       "projectChatHistorySaveFailed": "De chatgeschiedenis van het project kon niet worden opgeslagen.",
       "platformAction3": "Openen in bestandsbeheer",
@@ -212,6 +213,8 @@ const common = {
       "sourceSettings_1ic5qhh": "Broninstellingen",
       "useCompactSymbol_159g403": "Gebruik het compacte symbool",
       "reference_1c7vrcq": "Referentie",
+      "showSourceReference": "Referentie tonen",
+      "showSourceValue": "Waarde tonen",
       "sourceType_4myv34": "Brontype",
       "voltageV_1oko2q8": "Spanning (V)",
       "currentA_1tou1ls": "Stroom (A)",

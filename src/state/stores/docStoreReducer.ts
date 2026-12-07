@@ -405,7 +405,7 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
           items.push({ ...change.after, _id: id });
         }
       }
-      sheet = { ...sheet, items };
+      sheet = { ...sheet, items, symbols: action.symbols ? { ...sheet.symbols, ...action.symbols } : sheet.symbols };
       view = {
         ...view,
         add: null,
