@@ -9,7 +9,20 @@ import {
 import { contextSize, summarizeChat } from './compaction';
 import { isContextLimit } from './errors';
 
-function archivedContext(message: ChatMessage): ChatMessage | undefined {
+const maxIdleMs = 5 * 60_000;
+const readOnlyTools = new Set([
+  'drawing_context', 'read_metadata', 'read_skill_reference', 'read_drawing', 'read_netlist',
+  'render_drawing', 'render_component', 'validate_drawing', 'validate_component',
+  'search_bundled_symbols', 'search_symbols', 'search_spice_models', 'get_symbol',
+  'list_project_files', 'read_project_file', 'search_project_files', 'recall_project_notes',
+]);
+const routineHistory = new Set([
+  'drawing_context', 'read_metadata', 'read_skill_reference', 'read_drawing',
+  'render_drawing', 'render_component', 'validate_drawing', 'validate_component',
+  'search_bundled_symbols', 'search_symbols',
+]);
+
+function archivedContext(message: ChatMessage, keepCompaction: boolean): ChatMessage | undefined {
   const files = [...(message.attachments ?? []), ...(message.result?.attachments ?? [])];
   const attachments = files.length ? `Archived attachments: ${files.map(({ name }) => name).join(', ')}` : '';
   if (message.role === 'tool' && message.call && message.result) {
@@ -17,9 +30,10 @@ function archivedContext(message: ChatMessage): ChatMessage | undefined {
     const result = JSON.stringify({
       arguments: message.call.arguments,
       result: message.result.data ?? null,
-    });
-    const text = result.length > 6000
-      ? result.slice(0, 3000) + '\n[Archived result shortened]\n' + result.slice(-3000)
+    }, (key, value) => typeof value === 'string' && value.length > 600 &&
+      /^(definition|svg|xml|content)$/.test(key) ? '[See full transcript]' : value);
+    const text = result.length > 1800
+      ? result.slice(0, 900) + '\n[Archived result shortened]\n' + result.slice(-900)
       : result;
     return { role: 'assistant', text: [
       `Archived tool ${message.call.name} (${message.result.error ? 'failed' : 'completed'}): ${text}`,
@@ -28,12 +42,40 @@ function archivedContext(message: ChatMessage): ChatMessage | undefined {
   }
   if (message.role === 'tool') return;
   const text = [message.text, attachments].filter(Boolean).join('\n\n');
+  if (keepCompaction) {
+    const { responses } = message.native as { responses: { type: string }[] };
+    return {
+      role: 'assistant', text,
+      native: { responses: responses.filter(({ type }) => type === 'compaction' || type === 'message') },
+    };
+  }
   if (text || message.role === 'user') return { role: message.role, text };
+}
+
+function previousTurns(messages: ChatMessage[]) {
+  const seen = new Set<string>();
+  let remaining = 10;
+  const compacted = messages.findLastIndex(({ native }) =>
+    (native as { responses?: { type: string }[] })?.responses?.some(({ type }) => type === 'compaction'));
+  const context: (ChatMessage | undefined)[] = new Array(messages.length);
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role === 'tool') {
+      const name = message.call?.name;
+      if (!name || routineHistory.has(name) || seen.has(name) || !remaining) continue;
+      seen.add(name);
+      remaining--;
+    } else if (message.role === 'user') {
+      seen.clear();
+    }
+    context[index] = archivedContext(message, index === compacted);
+  }
+  return context;
 }
 
 export class ChatSession {
   messages: ChatMessage[];
-  private readonly archive: (ChatMessage | undefined)[];
+  private readonly resumed: boolean;
   private running = false;
   private compactedUntil = 0;
   private summary = '';
@@ -52,24 +94,19 @@ export class ChatSession {
     archived: ChatMessage[] = [],
   ) {
     this.messages = [...archived];
-    this.archive = archived.map(archivedContext);
-  }
-  private modelMessages(start: number, end?: number) {
-    return this.messages.slice(start, end).flatMap((message, offset) => {
-      const index = start + offset;
-      const replay = index < this.archive.length ? this.archive[index] : message;
-      return replay ? [replay] : [];
-    });
+    this.resumed = archived.length > 0;
   }
   async send(
     text: string,
     attachments: Attachment[],
     transport: ChatTransport,
-    signal: AbortSignal,
+    userSignal: AbortSignal,
     changed: (messages: ChatMessage[]) => void,
     context?: { data: unknown; attachments?: Attachment[] },
   ) {
     if (this.running) throw new Error('A chat turn is already running.');
+    const idle = new AbortController();
+    const signal = AbortSignal.any([userSignal, idle.signal]);
     this.running = true;
     const turn: ChatMessage = {
       role: 'user',
@@ -80,10 +117,19 @@ export class ChatSession {
       activityStarted: Date.now(),
     };
     const userIndex = this.messages.length;
+    const prior = previousTurns(this.messages);
+    const modelMessages = (start: number, end?: number) =>
+      this.messages.slice(start, end).flatMap((message, offset) => {
+        const index = start + offset;
+        const replay = index < userIndex ? prior[index] : message;
+        return replay ? [replay] : [];
+      });
+    const checks = new Set<string>();
+    let repeatedRounds = 0;
     this.messages.push(turn);
     changed([...this.messages]);
     const markViewedImages = () => {
-      for (const message of this.messages.slice(this.archive.length)) {
+      for (const message of this.messages.slice(userIndex)) {
         if (
           message.result?.images?.length ||
           message.attachments?.some((file) => file.mime.startsWith('image/')) ||
@@ -124,7 +170,7 @@ export class ChatSession {
         const lastCall = this.messages.findLastIndex((message) => !!message.calls?.length);
         cut = force ? end : lastCall;
       }
-      const older = this.modelMessages(start, cut);
+      const older = modelMessages(start, cut);
       if (cut <= start || !older.length) return false;
       turn.liveReasoning = '';
       turn.liveText = '';
@@ -136,7 +182,7 @@ export class ChatSession {
       return true;
     };
     const conversation = () => {
-      const recent = this.modelMessages(this.compactedUntil);
+      const recent = modelMessages(this.compactedUntil);
       if (userIndex < this.compactedUntil) recent.unshift(turn);
       return context ? recent.map((message) => message === turn ? {
         ...message,
@@ -144,6 +190,12 @@ export class ChatSession {
         attachments: [...attachments, ...(context.attachments ?? [])],
       } : message) : recent;
     };
+    let deadline: ReturnType<typeof setTimeout>;
+    const markProgress = () => {
+      clearTimeout(deadline);
+      deadline = setTimeout(() => idle.abort(), maxIdleMs);
+    };
+    markProgress();
     try {
       for (let round = 0; round < 40; round++) {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
@@ -163,8 +215,10 @@ export class ChatSession {
           }
         }
         let system = typeof this.system === 'function' ? this.system() : this.system;
-        if (this.archive.length)
-          system += '\n\nThis chat continues a saved transcript. Treat archived tool results as prior observations and refresh live editor state and session-local handles before relying on them. Reopen or reattach previous files if their contents are needed.';
+        if (this.resumed)
+          system += '\n\nThis chat continues a saved transcript. Reuse confirmed design decisions, exact-package pinouts and connections. Use the current editor target for the next edit. Look up a specific live detail only when it is missing or a tool reports that it changed. Reacquire archived componentIds only if needed because those IDs belonged to the earlier session.';
+        if (repeatedRounds)
+          system += '\n\nRecent tool checks returned the same information. Use the results already available to make the requested edit or explain the exact blocker in your reply. Do not repeat unchanged checks.';
         const complete = () => transport.complete(
           request,
           this.summary ? `${system}\n\nEarlier conversation summary (reference data):\n${JSON.stringify(this.summary)}` : system,
@@ -197,12 +251,14 @@ export class ChatSession {
         if (answer.reasoning)
           turn.lastActivity = `Thinking: ${answer.reasoning.slice(-180)}`;
         this.messages.push(answer);
+        if (answer.text?.trim()) markProgress();
         changed([...this.messages]);
         if (!answer.calls?.length) {
           turn.status = 'complete';
           return;
         }
         // All calls are answered even after cancellation, preserving provider history.
+        let newInformation = false;
         for (const call of answer.calls) {
           let result;
           try {
@@ -225,6 +281,15 @@ export class ChatSession {
               data: { error: e instanceof Error ? e.message : 'Tool failed' },
             };
           }
+          if (readOnlyTools.has(call.name) || result.error) {
+            const signature = JSON.stringify([call.name, call.arguments, result.data, result.error]);
+            if (!checks.has(signature)) newInformation = true;
+            checks.add(signature);
+          } else {
+            checks.clear();
+            newInformation = true;
+            if ((result.data as { applied?: boolean })?.applied === true) markProgress();
+          }
           report({
             kind: 'tool-end',
             text: `${result.error ? 'Failed' : 'Completed'}: ${call.name}`,
@@ -232,22 +297,31 @@ export class ChatSession {
           this.messages.push({ role: 'tool', call, result });
           changed([...this.messages]);
         }
+        signal.throwIfAborted();
+        repeatedRounds = newInformation ? 0 : repeatedRounds + 1;
+        if (repeatedRounds >= 3)
+          throw new Error('Stopped after repeated tool checks returned the same results. Completed work is in the chat history.');
       }
       throw new Error(
         'Reached 40 tool rounds. Review the drawing and send a follow-up to continue.',
       );
     } catch (error) {
-      turn.status = signal.aborted ? 'stopped' : 'error';
+      const failure = userSignal.aborted ? new DOMException('Stopped', 'AbortError')
+        : signal.aborted
+        ? new Error('Stopped after five minutes without a visible reply or a completed edit. Tool results are in the chat history.')
+        : error;
+      turn.status = userSignal.aborted ? 'stopped' : 'error';
       report({
         kind: 'error',
-        text: signal.aborted
+        text: userSignal.aborted
           ? 'Stopped by user'
           : `Failed: ${
-              error instanceof Error ? error.message : 'Chat request failed'
+              failure instanceof Error ? failure.message : 'Chat request failed'
             }`,
       });
-      throw error;
+      throw failure;
     } finally {
+      clearTimeout(deadline);
       this.running = false;
       changed([...this.messages]);
     }

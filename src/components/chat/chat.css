@@ -119,6 +119,13 @@
   padding-inline-start: 20px;
   line-height: 1.5;
 }
+.chat-project-memories li {
+  padding-bottom: 8px;
+}
+.chat-project-memories li > span {
+  display: block;
+  margin-bottom: 4px;
+}
 .chat-memory-status {
   padding: 4px 12px;
 }

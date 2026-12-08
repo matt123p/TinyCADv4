@@ -134,7 +134,7 @@ test('project save writes unsaved edits and releases the tabs when the netlist w
   await tab('Save All').click();
   await expect.poll(() => page.evaluate(() => window.testSaveNetlistStalled)).toBe(true);
   await expect(tab('Other.dsn')).toBeDisabled();
-  await expect(page.getByText('Wait for the open files to finish saving.')).toBeVisible();
+  await expect(page.getByText('Wait for the open files to finish saving.')).toHaveCount(0);
   await expect(tab('Other.dsn')).toBeEnabled({ timeout: 20_000 });
   await expect(tab('Save All')).toBeEnabled();
   await expect(tab('Circuit.dsn')).not.toContainText('•');
@@ -188,7 +188,7 @@ test('project chat sends the visible tab and reads linked references through pro
     }));
     const root = { id: '/project', name: 'Board' };
     const history = new Map();
-    const memories = [];
+    const memories = [{ id: 1, note: 'Existing project note.' }];
     const historyKey = 'tinycad.chat.history.v1:' + root.id;
     localStorage.setItem(historyKey, JSON.stringify([
       { id: 'legacy-chat', messages: [{ role: 'user', text: 'Previous board question' }] },
@@ -206,6 +206,14 @@ test('project chat sends the visible tab and reads linked references through pro
         const id = memories.length + 1;
         memories.push({ id, note: request.note });
         return { id };
+      }
+      if (request.operation === 'chat-forget') {
+        const index = memories.findIndex(({ id }) => id === request.id);
+        if (index >= 0) memories.splice(index, 1);
+        return { removed: index >= 0 };
+      }
+      if (request.operation === 'chat-clear-memories') {
+        return { removed: memories.splice(0).length };
       }
       if (request.operation === 'save-chat-history') {
         const chat = JSON.parse(new TextDecoder().decode(request.data));
@@ -241,6 +249,12 @@ test('project chat sends the visible tab and reads linked references through pro
     if (!request.tools?.length)
       return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The board notes and pin reference were read.' } }] } });
     requests.push(request);
+    if (requests.length === 3) {
+      await expect.poll(() => page.evaluate(() => [...window.testProjectHistory.values()].some(
+        ({ messages }) => messages.some(({ call }) => call?.name === 'read_project_file') &&
+          !messages.some(({ text }) => text === 'Notes read.'),
+      ))).toBe(true);
+    }
     let call = {
       1: tool('list', 'list_project_files', { path: 'Docs' }),
       2: [
@@ -345,6 +359,17 @@ test('project chat sends the visible tab and reads linked references through pro
   await expect(page.getByRole('link', { name: 'Datasheet part.TCLib' })).toBeVisible();
   expect(requests[5].messages.filter((message) => message.role === 'user').at(-1).content[0].text)
     .toContain('"editingTarget":null');
+  await page.getByRole('button', { name: 'Project memory', exact: true }).click();
+  const existing = memoryView.getByRole('listitem').filter({ hasText: 'Existing project note.' });
+  await existing.getByRole('button', { name: 'Delete memory', exact: true }).click();
+  await expect(existing).toHaveCount(0);
+  await expect(memoryView.getByText(projectNote, { exact: true })).toBeVisible();
+  page.once('dialog', dialog => dialog.dismiss());
+  await memoryView.getByRole('button', { name: 'Delete all memories', exact: true }).click();
+  await expect(memoryView.getByText(projectNote, { exact: true })).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await memoryView.getByRole('button', { name: 'Delete all memories', exact: true }).click();
+  await expect(memoryView.getByText('No project memories yet.')).toBeVisible();
 });
 
 test('project chat keeps its original schematic when the user switches tabs and can open and create targets', async ({ page }) => {
@@ -2063,17 +2088,15 @@ test('component IDs place repeated instances without XML and direct layout appli
   const created = await run(page, 'create_ic_symbol', {
     name: 'ID part',
     pins: [{ name: 'IN', number: '1', side: 'west', order: 1 }],
-    format: 'svg',
   });
+  expect(created.data.validation.valid).toBe(true);
   expect(created.data.definition).toBeUndefined();
-  let revision = (await run(page, 'read_metadata')).data.revision;
-  const first = await run(page, 'place_component', {
-    componentId: created.data.componentId,
-    baseRevision: revision,
-    x: 50,
-    y: 40,
+  expect(created.data.svg).toBeUndefined();
+  expect(created.images).toBeUndefined();
+  const first = await run(page, 'place_from_library', {
+    components: [{ componentId: created.data.componentId, x: 50, y: 40 }],
   });
-  expect(first.data.reference).toBe('U1');
+  expect(first.data.placements[0].reference).toBe('U1');
   const second = await run(page, 'place_component', {
     componentId: created.data.componentId,
     baseRevision: first.data.revision,
@@ -3065,7 +3088,9 @@ test('bundled library search injects the catalog and places original SPICE symbo
   await page.route('**/api/search/**', async route => { online++; await route.abort(); });
   const skill = (await run(page, 'read_skill_reference', { path: 'SKILL.md' })).data.content;
   expect(skill).toContain('SPICE essentials');
-  expect(skill).toContain('SPICE models when requested');
+  expect(skill).not.toContain('SPICE models when requested');
+  const spiceSkill = (await run(page, 'read_skill_reference', { path: 'references/spice-models.md' })).data.content;
+  expect(spiceSkill).toContain('SPICE models when requested');
   expect(skill).toContain('Digital logic');
   expect(skill).toContain('search_bundled_symbols BEFORE the online search_symbols');
   expect(requested).toEqual([]); // The runtime catalog does not eagerly load SQLite.

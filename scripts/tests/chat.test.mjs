@@ -346,6 +346,51 @@ test('session executes tools serially, returns failures to the model and continu
   assert.deepEqual(executed, ['read_drawing', 'render_drawing']);
   assert.equal(session.messages.at(-1).text, 'Done');
 });
+
+test('repeated unchanged read rounds are stopped before the tool limit', async () => {
+  let requests = 0;
+  const session = new ChatSession('skill', toolSpecs, async () => ({ data: { revision: 'same' } }));
+  const name = 'drawing_context';
+  await assert.rejects(session.send('Continue the edit', [], {
+    async complete(_messages, system) {
+      requests++;
+      if (requests >= 3) assert.match(system, /Do not repeat unchanged checks/);
+      return { role: 'assistant', calls: [{ id: String(requests), name, arguments: { parts: true } }] };
+    },
+  }, new AbortController().signal, () => {}), /repeated tool checks/);
+  assert.equal(requests, 4);
+  assert.equal(session.messages[0].status, 'error');
+  assert.equal(session.messages.filter(({ role }) => role === 'tool').length, 4);
+});
+
+test('the progress deadline aborts a stuck provider and records a visible failure', async () => {
+  const originalTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  let tick;
+  const timer = {};
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms !== 300_000) return originalTimeout(callback, ms, ...args);
+    tick = callback;
+    return timer;
+  };
+  globalThis.clearTimeout = (id) => {
+    if (id !== timer) originalClearTimeout(id);
+  };
+  try {
+    const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+    await assert.rejects(session.send('Continue', [], {
+      complete(_messages, _system, _tools, signal) {
+        tick();
+        signal.throwIfAborted();
+      },
+    }, new AbortController().signal, () => {}), /five minutes without/);
+    assert.equal(session.messages[0].status, 'error');
+    assert.match(session.messages[0].progress.at(-1).text, /five minutes without/);
+  } finally {
+    globalThis.setTimeout = originalTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
 test('Stop answers pending tool calls without executing mutations, and conversation can resume', async () => {
   const abort = new AbortController();
   let executions = 0;
@@ -1204,6 +1249,8 @@ test('a continued transcript preserves the discussion and tool evidence without 
     { role: 'user', text: 'Review this schematic', attachments: [{ name: 'photo.png', mime: 'image/png', data: '' }] },
     { role: 'assistant', calls: [call], native: { signature: 'old-provider-state' } },
     { role: 'tool', call, result: { data: { value: '4.7k' } } },
+    { role: 'tool', call: { id: 'check', name: 'read_skill_reference', arguments: {} },
+      result: { data: { content: 'obsolete format reference '.repeat(1000) } } },
     { role: 'assistant', calls: [{ ...call, id: 'interrupted-call' }] },
     { role: 'assistant', text: 'R1 is 4.7k.' },
   ];
@@ -2233,6 +2280,22 @@ test('runtime instructions inject bundled library names and search priority in b
     assert.match(prompt, /custom-bundle/);
     assert.match(prompt, library ? /CURRENT EDITOR MODE: LIBRARY/ : /CURRENT EDITOR MODE: DRAWING/);
   }
+});
+
+test('live editor guidance directs validated component IDs straight to placement or library addition', () => {
+  const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
+  for (const name of ['editor-common.md', 'editor-drawing.md', 'editor-library.md']) {
+    const source = fs.readFileSync(new URL('../../src/chat/skill/' + name, import.meta.url), 'utf8');
+    assert.equal(resources['references/' + name], source.replace(/\r\n/g, '\n'));
+  }
+  const prompt = editorChatSystem({ library: false, webSearch: false });
+  assert.match(prompt, /successful tool receipt is enough to proceed/);
+  assert.match(prompt, /Read `references\/file-format.md` only when composing or patching raw XML/);
+  assert.match(prompt, /use its componentId next/);
+  assert.doesNotMatch(prompt, /create_ic_symbol\(includeDefinition: true\)/);
+  const create = toolSpecs.find(({ name }) => name === 'create_ic_symbol');
+  assert.match(create.description, /use the returned componentId immediately/);
+  assert.ok(!toolSpecs.find(({ name }) => name === 'place_component').parameters.required.includes('baseRevision'));
 });
 
 test('runtime instructions prompt proactive circuit memory only in project mode', () => {

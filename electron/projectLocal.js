@@ -145,15 +145,19 @@ export function projectMemory(root, { operation, note, query = '', offset = 0, i
       }
     });
   }
-  if (operation === 'chat-forget') {
-    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid memory ID.');
+  if (operation === 'chat-forget' || operation === 'chat-clear-memories') {
+    const clear = operation === 'chat-clear-memories';
+    if (!clear && (!Number.isSafeInteger(id) || id < 1)) throw new Error('Invalid memory ID.');
     return withDatabase(root, true, (db) => {
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.prepare('DELETE FROM memory_search WHERE rowid = ?').run(id);
-        const { changes } = db.prepare('DELETE FROM memories WHERE id = ?').run(id);
+        const { changes } = clear
+          ? db.prepare('DELETE FROM memories').run()
+          : db.prepare('DELETE FROM memories WHERE id = ?').run(id);
+        if (clear) db.exec('DELETE FROM memory_search');
+        else db.prepare('DELETE FROM memory_search WHERE rowid = ?').run(id);
         db.exec('COMMIT');
-        return { removed: changes > 0 };
+        return { removed: clear ? changes : changes > 0 };
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

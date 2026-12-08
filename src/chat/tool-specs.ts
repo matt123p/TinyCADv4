@@ -116,10 +116,10 @@ export const projectToolSpecs = [
   }, ['path']),
 ];
 export const toolSpecs: ToolSpec[] = [
-  spec('drawing_context', 'Get the current editing target, revision and sheet list without parsing XML. Set parts=true to include references, or give a reference to read just that component’s pin locations. Use edit receipts to continue a series of edits.', {
+  spec('drawing_context', 'Look up missing target, sheet, revision or pin information. Reuse the active editor reference and edit receipts when they already answer the question. Use reference for one component’s pin locations, or parts=true only for an inventory.', {
     sheet, parts: { type: 'boolean' }, reference: str('Exact part reference.', 64),
   }),
-  spec('place_from_library', 'Place one or more library search results directly in one undoable edit. Pass each componentId straight from search_bundled_symbols or search_symbols. No get_symbol or metadata confirmation round trip is needed. Returns revision and pin hotspots.', {
+  spec('place_from_library', 'Place one or more searched or generated components in one undoable edit. Pass componentIds directly from search, create_ic_symbol or store_component. Use the current sheet and omit baseRevision if it is unknown. Returns applied, revision, references and pin hotspots for wiring.', {
     baseRevision, components: array(obj(placement, ['componentId']), 64, 1),
   }, ['components']),
   spec('wire_connections', 'Auto-route a batch of connections on a schematic sheet using the native obstacle-aware wire router. Name endpoints by reference and physical pin number, or exact XML coordinates. Use power:"0" instead of to for a native SPICE ground marker. Returns one undoable edit and the new revision.', {
@@ -214,7 +214,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'get_symbol',
-    'Fetch a symbol identified by search_bundled_symbols or search_symbols. Returns a reusable componentId, source metadata, validation and preview. Use componentId with place_component; XML is returned only with includeDefinition=true. Never invent IDs.',
+    'Inspect the pin mapping or package of a library candidate. Returns a reusable componentId, metadata and validation. Request format for a preview or includeDefinition=true to edit the artwork. Place a suitable search result directly when inspection is unnecessary.',
     {
       componentId: str(
         'Handle returned by bundled/online search or a creation tool',
@@ -223,13 +223,13 @@ export const toolSpecs: ToolSpec[] = [
       includeDefinition: { type: 'boolean' },
       symbolId: int(1, 2147483647),
       nameId: int(1, 2147483647),
-      pixels: int(64, 1024),
+      ...preview,
     },
     [],
   ),
   spec(
     'create_ic_symbol',
-    'After library search finds no suitable part, generate a compact IC starting point with verified physical pin mapping. Set includeDefinition=true to refine the artwork. Validate and preview the refined XML, then use store_component and place or add the resulting componentId.',
+    'Create, validate and retain a compact IC using verified package pins. On success, use the returned componentId immediately with place_from_library or add_library_components. Request includeDefinition only to modify artwork or format only for a preview.',
     {
       includeDefinition: { type: 'boolean' },
       reference: str('Reference prefix, e.g. U?', 32),
@@ -301,7 +301,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'store_component',
-    'Validate custom symbol artwork once and retain it by componentId. Use place_component or add_library_components next; do not repeat XML.',
+    'Validate and retain standalone XML artwork that you authored or changed. Generated and library componentIds are already retained. Place or add the returned componentId next.',
     {
       name: str('Component name', 128),
       definition,
@@ -312,7 +312,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'place_component',
-    'Place a search/generated componentId directly into the open circuit. Fetches/embeds library artwork internally and returns reference and pin hotspots. Defaults to a unique reference and an unused position when omitted. Supply x/y for the intended functional block. Atomic and undoable; never creates a download.',
+    'Place one retained library or generated component in the current schematic and return its reference, revision and pins. Omit baseRevision if unknown. Omit x/y to use an unused position. Use place_from_library to place a batch.',
     {
       componentId: str(
         'Exact componentId returned by search/get/create/store',
@@ -334,7 +334,7 @@ export const toolSpecs: ToolSpec[] = [
         64,
       ),
     },
-    ['componentId', 'baseRevision'],
+    ['componentId'],
   ),
   spec(
     'auto_layout',
@@ -463,7 +463,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_skill_reference',
-    'Read the bundled TinyCAD skill, XML format, hidden-pin rules, MCP operation reference or examples. Read file-format before generating XML. Tools are local equivalents of MCP.',
+    'Look up a specific built-in reference when a missing detail blocks the next action. Read file-format only when authoring or patching raw XML. Direct placement and wiring tools do not require XML or a reference read.',
     {
       path: choice(
         'SKILL.md',

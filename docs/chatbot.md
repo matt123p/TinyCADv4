@@ -66,10 +66,16 @@ Project memory shares the local SQLite database. The assistant can save lasting
 circuit facts and design decisions during a reply. If it skips that step,
 TinyCAD uses the connected model to review the completed turn in the background
 for facts worth saving. Open **Project memory** in the chat header to see saved
-notes. You can also ask the assistant to remember, recall, or forget a specific
+notes. Delete an individual note or choose **Delete all memories** to clear the
+project's notes. You can also ask the assistant to remember, recall, or forget a specific
 detail. TinyCAD adds `/.tc/`
 to the project's `.gitignore` when it creates local data. Commit the shared
 `.tcproject` settings and the ignore rule with the project.
+
+Project chats save completed tool results as the turn runs. Continuing a chat
+uses the discussion and recent useful tool receipts. The full transcript stays
+in chat history. A turn stops after repeated unchanged checks or five minutes
+without a visible reply or completed edit.
 
 Long conversations compact automatically. TinyCAD uses OpenAI's Responses API
 compaction where available and uses a model-generated summary with providers that

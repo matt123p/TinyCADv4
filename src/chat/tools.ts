@@ -482,12 +482,6 @@ export function createEditorTools(
                 '\n' +
                 resources['references/editor-common.md'] +
                 '\n' +
-                resources['references/spice-models.md'] +
-                '\n' +
-                resources['references/simulation.md'] +
-                '\n' +
-                resources['references/symbol-information.md'] +
-                '\n' +
                 resources[
                   library
                     ? 'references/editor-library.md'
@@ -646,7 +640,7 @@ export function createEditorTools(
           ...compact(asset),
           validation,
           ...(args.includeDefinition ? { definition: asset.definition } : {}),
-          ...(validation.valid
+          ...(validation.valid && (args.format !== undefined || args.pixels !== undefined)
             ? await native(
                 'render_component',
                 {
@@ -655,10 +649,10 @@ export function createEditorTools(
                 },
                 signal,
               )
-            : {
+            : !validation.valid ? {
                 guidance:
                   'Request includeDefinition=true and repair this legacy artwork before placing it.',
-              }),
+              } : {}),
         },
         args,
         signal,
@@ -667,9 +661,9 @@ export function createEditorTools(
     if (name === 'create_ic_symbol' || name === 'store_component') {
       const data =
         name === 'create_ic_symbol'
-          ? await native(name, args, signal)
+          ? await native(name, { ...args, preview: args.format !== undefined || args.pixels !== undefined }, signal)
           : { definition: args.definition };
-      const validation = await native(
+      const validation = data.validation ?? await native(
         'validate_component',
         { definition: data.definition },
         signal,
@@ -681,7 +675,7 @@ export function createEditorTools(
         description: args.description,
         definition: data.definition,
       });
-      const { definition, ...rest } = data;
+      const { definition, validation: _validation, ...rest } = data;
       return renderResult(
         {
           ...rest,

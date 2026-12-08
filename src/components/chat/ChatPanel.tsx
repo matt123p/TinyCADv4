@@ -495,6 +495,12 @@ export const ChatPanel: React.FC<{
     memoryWork.current = pending.then(() => {}, () => {});
     return pending;
   };
+  const removeMemory = (id?: number) => queueMemory(async () => {
+    if (id === undefined) await projectRequest({ operation: 'chat-clear-memories', project: projectId });
+    else await projectRequest({ operation: 'chat-forget', project: projectId, id });
+    setMemoryStatus(undefined);
+    setMemoryRevision((revision) => revision + 1);
+  });
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (
@@ -654,6 +660,8 @@ export const ChatPanel: React.FC<{
       const activeSession = session.current;
       const startOfTurn = activeSession.messages.length;
       const id = (chatId.current ??= crypto.getRandomValues(new Uint32Array(4)).join('-'));
+      let checkpoint: SavedChat | undefined;
+      let checkpointQueued = false;
       const persist = (next: ChatMessage[]) => {
         const chat = chatTranscript(id, next);
         if (!projectId) {
@@ -661,12 +669,17 @@ export const ChatPanel: React.FC<{
           return;
         }
         setHistory((previous) => [chat, ...previous.filter((item) => item.id !== id)]);
+        checkpoint = chat;
+        if (checkpointQueued) return;
+        checkpointQueued = true;
         projectHistoryWork.current = projectHistoryWork.current.then(async () => {
-          await saveProjectChatHistory(projectId, chat);
+          const pending = checkpoint;
+          checkpointQueued = false;
+          await saveProjectChatHistory(projectId, pending);
           setHistoryError('');
         }).catch(() => setHistoryError(uiText("Could not save project chat history.")));
       };
-      let savedPrompt = false;
+      let savedLength = startOfTurn;
       try {
         await activeSession.send(
           prompt,
@@ -675,15 +688,15 @@ export const ChatPanel: React.FC<{
           abort.signal,
           (next) => {
             setMessages(next);
-            if (!savedPrompt) {
-              savedPrompt = true;
+            if (next.length > savedLength && (projectId || savedLength === startOfTurn)) {
+              savedLength = next.length;
               persist(next);
             }
           },
           context,
         );
       } finally {
-        if (savedPrompt)
+        if (savedLength > startOfTurn)
           persist(activeSession.messages);
       }
       const turn = activeSession.messages.slice(startOfTurn);
@@ -868,7 +881,7 @@ export const ChatPanel: React.FC<{
             />
           ))}
         {showMemory && projectId ? (
-          <ProjectMemoryView key={memoryRevision} project={projectId} />
+          <ProjectMemoryView key={memoryRevision} project={projectId} remove={removeMemory} />
         ) : showHistory ? (
           <section
             key={viewedChat?.id ?? 'history'}

@@ -52,8 +52,13 @@ export function nativeTool(name: string, args: any): any {
   }
   if (name === 'create_ic_symbol') {
     const result = createIc(args.name, args.pins);
-    validated(result.definition, false);
-    return { ...result, svg: renderTinyCadSymbolSvg(result.definition) };
+    const validation = validateXml(result.definition, false);
+    if (!validation.valid) throw new Error(JSON.stringify(validation));
+    return {
+      ...result,
+      validation,
+      ...(args.preview === false ? {} : { svg: renderTinyCadSymbolSvg(result.definition) }),
+    };
   }
   if (name === 'auto_tidy_drawing') {
     validated(definition, true);

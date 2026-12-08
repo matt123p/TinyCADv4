@@ -1387,8 +1387,6 @@ export default function ProjectWorkspace({
       <p className="project-error" role="alert">{uiText(error)}</p>
     ) : restoring ? (
       <p role="status">{uiText("Restoring project tabs…")}</p>
-    ) : saveAllAction?.disabled ? (
-      <p role="status">{uiText("Wait for the open files to finish saving.")}</p>
     ) : unresolvedLink ? (
       <p className="project-error" role="status">
         {unresolvedLink.hierarchicalFile} · {unresolvedLink._hierarchicalError}

@@ -198,7 +198,7 @@ export function createProjectFiles({
   const handleProjectLibraries = createProjectLibraryHandler({ dialog, store, openedRoots, within, ...projectSettings });
   const scanHierarchy = createHierarchyIndex({ readFile, ...projectSettings });
   async function handle(window, request, event) {
-    if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'project-local-preference'].includes(request.operation)) {
+    if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'chat-clear-memories', 'project-local-preference'].includes(request.operation)) {
       const { project, operation } = request;
       if (!openedRoots.has(project)) throw new Error('Open a project folder first.');
       if (operation === 'chat-history') return projectChatHistory(project);
