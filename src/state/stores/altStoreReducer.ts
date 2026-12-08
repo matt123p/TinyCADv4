@@ -15,7 +15,7 @@ import { tclib, tclibLibraryEntry, tclibSymbol } from '../../model/tclib';
 import { LibraryActionTypes, StandardLibraryNavigation } from '../actions/libraryActions';
 import { TSheet } from '../../components/svg/Sheet';
 import { FindActionTypes } from '../actions/findActions';
-import { store } from '../../startup';
+import { dispatchAfterEditorUpdate } from '../editorEffects';
 import { Coordinate } from '../../model/dsnItem';
 import { ContextMenuList } from '../../manipulators/updateInterfaces';
 import { FileIdType } from '../../io/files';
@@ -516,11 +516,7 @@ export function AltStoreReducer(
       break;
 
     case MenuActionTypes.MenuDefaultCommand:
-      setTimeout(() => {
-        store.dispatch(
-          actionCommand((state.toolbarDefaults as any)[action.context].command),
-        );
-      });
+      dispatchAfterEditorUpdate(actionCommand((state.toolbarDefaults as any)[action.context].command));
       break;
 
     case MenuActionTypes.MenuSetContextMenu:

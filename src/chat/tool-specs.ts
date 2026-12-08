@@ -36,7 +36,7 @@ const symbolInformation = array(obj({
   name: choice(...SYMBOL_INFORMATION_NAMES),
   value: str('Attribute value. Use an empty string only to request a blank field.', 1024),
 }, ['name', 'value']), SYMBOL_INFORMATION_NAMES.length, 1);
-const placedSymbol = { sheet, reference: str('Exact placed component reference. Omit to use the one selected component.', 64) };
+const placedSymbol = { sheet, reference: str('Exact placed reference or ID-based alias from read_drawing. Omit to use the one selected component.', 100) };
 const spiceCatalogId = {
   modelId: str('Exact model ID from search_spice_models', 80),
   packId: str('Exact catalog pack ID', 64),
@@ -70,7 +70,7 @@ const placement = {
   attributes: array(obj({ name: str('', 128), value: str('', 1024) }, ['name', 'value']), 64),
 };
 const endpoint = obj({
-  reference: str('Part reference, e.g. R1.', 64), pin: str('Physical pin number, e.g. 2.', 32),
+  reference: str('Part reference or ID-based alias from read_drawing, e.g. R1 or R_ID12.', 100), pin: str('Physical pin number, e.g. 2.', 32),
   x: { type: 'number', minimum: -10000, maximum: 10000 },
   y: { type: 'number', minimum: -10000, maximum: 10000 },
 });
@@ -117,7 +117,7 @@ export const projectToolSpecs = [
 ];
 export const toolSpecs: ToolSpec[] = [
   spec('drawing_context', 'Look up missing target, sheet, revision or pin information. Reuse the active editor reference and edit receipts when they already answer the question. Use reference for one component’s pin locations, or parts=true only for an inventory.', {
-    sheet, parts: { type: 'boolean' }, reference: str('Exact part reference.', 64),
+    sheet, parts: { type: 'boolean' }, reference: str('Exact part reference or ID-based alias from read_drawing.', 100),
   }),
   spec('place_from_library', 'Place one or more searched or generated components in one undoable edit. Pass componentIds directly from search, create_ic_symbol or store_component. Use the current sheet and omit baseRevision if it is unknown. Returns applied, revision, references and pin hotspots for wiring.', {
     baseRevision, components: array(obj(placement, ['componentId']), 64, 1),
@@ -399,7 +399,7 @@ export const toolSpecs: ToolSpec[] = [
       sheet: int(1, 10000),
       area: obj(Object.fromEntries(['left', 'top', 'right', 'bottom'].map((key) =>
         [key, { type: 'number', minimum: -1_000_000, maximum: 1_000_000 }])), ['left', 'top', 'right', 'bottom']),
-      reference: str('Exact part reference on the chosen sheet.', 100),
+      reference: str('Exact part reference or ID-based alias on the chosen sheet.', 100),
       net: str('Exact case-sensitive net name or numeric net ID from a previous summary. Names take precedence.', 100),
       limit: { ...int(1, 128), description: 'Rows per table, defaults to 64.' },
       partOffset: { ...int(0, 1_000_000), description: 'Next offset from the components table.' },
@@ -409,7 +409,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_netlist',
-    'Generate current circuit connectivity directly from TinyCAD: sheets, reference designators, physical pins, labels and electrical types. Omit definition for current circuit.',
+    'Generate circuit connectivity with sheets, references or ID-based aliases, physical pins, labels and electrical types. Omit definition to read the live editor and get its item IDs.',
     { definition },
   ),
   spec(

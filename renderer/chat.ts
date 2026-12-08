@@ -12,6 +12,7 @@ import { ioXML } from '../src/io/ioXml';
 import { NetlistGenerator } from '../src/io/netlists/netlistGenerator';
 import { makeNetForDrawing } from '../src/web-worker/netlist';
 import { resetServerIds } from './serverGlobalId';
+import { drawingPlacements, placedReferences } from '../src/chat/placed-references';
 
 function validated(
   definition: string,
@@ -69,9 +70,11 @@ export function nativeTool(name: string, args: any): any {
   }
   if (name === 'read_netlist') {
     const xml = validated(definition, true);
+    resetServerIds();
     const drawing = new ioXML().from_dsn(xml);
     const nets = new NetlistGenerator();
     makeNetForDrawing(drawing, nets);
+    const references = placedReferences(drawingPlacements(drawing));
     return {
       nets: Object.entries(nets.nets).map(([id, nodes]) => ({
         id,
@@ -80,7 +83,8 @@ export function nativeTool(name: string, args: any): any {
           .map(([label]) => label),
         nodes: nodes.map((n) => ({
           sheet: n.sheet,
-          reference: n.reference,
+          itemId: n.symbol?._id ?? n.hierarchicalPort?.symbolId,
+          reference: references.get(n.symbol?._id ?? n.hierarchicalPort?.symbolId) ?? n.reference,
           pin: n.pin,
           label: n.label,
           position: n.a,

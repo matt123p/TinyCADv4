@@ -195,6 +195,9 @@ Its tables list placed references, names, values, positions, and net connections
 without symbol artwork. Narrow the view by sheet, rectangular area, component
 reference, or net. A reference lookup also gives pin names and hotspots. Use
 the table offsets to request more rows and `format: "xml"` for exact XML edits.
+For unannotated or duplicate references, the live tools expose a unique alias
+such as `R_ID12`. Use the alias to look up pins or route wires. The schematic
+keeps its original reference, and aliases can change when the file is reopened.
 
 The runtime system prompt and `read_skill_reference` (`SKILL.md`) include the
 available bundled library names, IDs and descriptions. The assistant searches

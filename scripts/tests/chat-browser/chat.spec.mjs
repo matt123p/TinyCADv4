@@ -408,6 +408,8 @@ test('project chat keeps its original schematic when the user switches tabs and 
       }
       if (request.operation === 'chat-transcript') return conversations.get(request.chatId);
       if (request.operation === 'chat-recall') return { memories: [] };
+      if (request.operation === 'chat-remember') return { id: 1 };
+      if (request.operation === 'chat-project-brief') return { brief: '' };
       if (request.operation === 'list')
         return [...files.values()].map(({ name, id }) => ({ name, id, folder: false }));
       if (request.operation === 'project-library-config')
@@ -435,11 +437,15 @@ test('project chat keeps its original schematic when the user switches tabs and 
     ['place_spice_control', { control: 'current', reference: 'IEXIST1', x: 50, y: 40 }],
     ['create_project_design', { path: 'New.dsn' }],
     ['place_spice_control', { control: 'voltage', reference: 'VNEW1', x: 50, y: 40 }],
+    ['remember_project_note', { note: 'The new design has a voltage source.' }],
   ];
+  const reviewFailure = page.waitForEvent('console', {
+    predicate: (message) => message.text().includes('[project-memory] Could not review the completed turn'),
+  });
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
     const { messages } = route.request().postDataJSON();
     if (messages[0].content.startsWith('Review this completed TinyCAD project turn'))
-      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '[]' } }] } });
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'A non-JSON reply.' } }] } });
     if (++requestCount === 1) {
       await waitForSwitch;
       return route.fulfill({ json: { choices: [{ finish_reason: 'tool_calls',
@@ -455,7 +461,7 @@ test('project chat keeps its original schematic when the user switches tabs and 
       return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Continued the project conversation.' } }] } });
     }
     const results = messages.filter((item) => item.role === 'tool');
-    expect(results).toHaveLength(5);
+    expect(results).toHaveLength(6);
     expect(results.every((item) => !JSON.parse(item.content).error)).toBe(true);
     await route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Design edits completed.' } }] } });
   });
@@ -468,6 +474,9 @@ test('project chat keeps its original schematic when the user switches tabs and 
   await expect.poll(() => page.evaluate(() => window.chatTest.projectTabs().visible)).toBe('Visible.dsn');
   unblock();
   await expect(page.getByText('Design edits completed.', { exact: true })).toBeVisible();
+  await reviewFailure;
+  await expect(page.getByText('Saved to project memory.')).toBeVisible();
+  await expect(page.getByText('Could not update project memory.')).toHaveCount(0);
   await expect(page.locator('.chat-reasoning summary')).toHaveText('Thinking');
   const { visible, tabs } = await page.evaluate(() => window.chatTest.projectTabs());
   expect(visible).toBe('Visible.dsn');
@@ -3162,8 +3171,35 @@ test('bundled library search injects the catalog and places original SPICE symbo
   const pageTwo = (await run(page, 'read_drawing', { limit: 1, partOffset: 1, connectionOffset: 1 })).data;
   expect(pageTwo.components.rows.map((row) => row[1])).toEqual(['R2']);
   expect(pageTwo.connectivity.rows).toEqual(overview.connectivity.rows.slice(1, 2));
+  const connectedXml = (await snapshot(page)).xml;
   await page.evaluate(() => window.chatTest.undo());
   await page.evaluate(() => window.chatTest.undo());
   expect((await snapshot(page)).xml).toBe(before.xml);
+  await page.evaluate((xml) => window.chatTest.load(xml), connectedXml.replace(/value="R[12]"/g, 'value="R?"'));
+  const unannotated = (await run(page, 'read_drawing')).data;
+  const [first, second] = unannotated.components.rows.map(([id, reference]) => {
+    expect(reference).toBe('R_ID' + id);
+    return reference;
+  });
+  expect(first).not.toBe(second);
+  const detailed = (await run(page, 'read_netlist')).data;
+  expect(detailed.nets.some(({ nodes }) =>
+    nodes.some(({ reference }) => reference === first) && nodes.some(({ reference }) => reference === second))).toBe(true);
+  const focused = (await run(page, 'read_drawing', { reference: second })).data;
+  expect(focused.components.rows.map(([, reference]) => reference)).toEqual([second]);
+  expect(focused.pins.rows).toHaveLength(2);
+  const lookup = (await run(page, 'drawing_context', { reference: first })).data;
+  const startupWarnings = [];
+  page.on('console', (message) => {
+    if (message.text().includes('already been passed to createRoot')) startupWarnings.push(message.text());
+  });
+  await page.evaluate(([a, b]) =>
+    window.chatTest.clickSchematic((a.x + b.x) * 2.5, (a.y + b.y) * 2.5), lookup.pins);
+  await expect.poll(() => page.evaluate(() => window.chatTest.bottomPanel())).toBe('symbol');
+  expect(startupWarnings).toEqual([]);
+  const edit = await run(page, 'wire_connections', {
+    connections: [{ from: { reference: first, pin: lookup.pins[0].number }, power: 'VCC' }],
+  });
+  expect(edit.data.applied).toBe(true);
   expect(online).toBe(0);
 });

@@ -17,7 +17,8 @@ import { bindSpiceModel, catalogModelPack, changeSpiceModel, inspectSpiceModel, 
 import { spiceDefinitionText } from '../simulation/spiceModelDefinitions';
 import { validateSpiceText } from '../simulation/deck';
 import { wireConnections, placedPins, placeSpiceControl } from './circuit-tools';
-import { summarizeSchematic } from './schematic-summary';
+import { readSchematicNetlist, summarizeSchematic } from './schematic-summary';
+import { drawingPlacements, matchPlacedReference, placedReferences } from './placed-references';
 import { toolSpecs, checkArguments } from './tool-specs';
 import { ToolExecutor, ToolResult } from './types';
 import { nativeCall } from './native-client';
@@ -99,15 +100,18 @@ export function createEditorTools(
   function placedSymbolTarget(reference?: string, sheetNumber?: number) {
     const state = present();
     if (state.editLibrary || state.editSymbol) throw new Error('Open a circuit drawing to find a placed symbol.');
-    const matches = state.drawing.sheets.flatMap((sheet, index) => {
+    const references = placedReferences(drawingPlacements(state.drawing));
+    const candidates = state.drawing.sheets.flatMap((sheet, index) => {
       if (sheet.kind === 'simulation' || (sheetNumber !== undefined && index !== sheetNumber - 1)) return [];
       if (!reference && index !== state.view.selected_sheet) return [];
-      return sheet.items.filter((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol && (reference
-        ? symbolField(item, 'Ref')?.toLowerCase() === reference.toLowerCase()
-        : state.view._selected_array.includes(item._id)
-      )).map((symbol) => ({ sheet, sheetNumber: index + 1, symbol, reference: symbolField(symbol, 'Ref') }));
+      return sheet.items.filter((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol)
+        .map((symbol) => ({ sheet, sheetNumber: index + 1, symbol, reference: references.get(symbol._id) }));
     });
-    if (matches.length !== 1) throw new Error(matches.length ? 'Specify one unambiguous placed symbol and sheet.' : 'No matching placed symbol was found.');
+    const named = reference && new Set(matchPlacedReference(candidates.map(({ symbol }) => symbol), reference, references));
+    const matches = candidates.filter(({ symbol }) => named ? named.has(symbol) : state.view._selected_array.includes(symbol._id));
+    if (matches.length !== 1) throw new Error(matches.length || reference?.includes('?')
+      ? 'Specify one unambiguous placed symbol. Use its ID-based alias from read_drawing.'
+      : 'No matching placed symbol was found.');
     return matches[0];
   }
   const revision = () => {
@@ -344,11 +348,12 @@ export function createEditorTools(
       const sheet = args.sheet ?? activeSheet;
       const items = drawing.sheets[sheet - 1]?.items ?? [];
       const symbols = items.filter((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol);
+      const references = args.parts ? placedReferences(drawingPlacements(drawing)) : undefined;
       return { data: {
         revision: revision(), mode: state.editLibrary ? 'library' : 'circuit', activeSheet,
         name: state.editLibrary?.name ?? editor.altStore.file.name,
         sheets: drawing.sheets.map((item, index) => ({ sheet: index + 1, name: item.name, kind: item.kind ?? 'schematic' })),
-        ...(args.parts ? { parts: symbols.slice(0, 100).map((item) => ({ reference: symbolField(item, 'Ref'), name: symbolField(item, 'Name') })),
+        ...(references ? { parts: symbols.slice(0, 100).map((item) => ({ reference: references.get(item._id), itemId: item._id, name: symbolField(item, 'Name') })),
           partCount: symbols.length } : {}),
         ...(args.reference ? { reference: args.reference, pins: placedPins(placedSymbolTarget(args.reference, sheet).symbol) } : {}),
       } };
@@ -492,6 +497,8 @@ export function createEditorTools(
         },
       };
     }
+    if (name === 'read_netlist' && args.definition === undefined && !present().editLibrary && !present().editSymbol)
+      return { data: readSchematicNetlist(present().drawing) };
     if (name === 'read_drawing' && args.format !== 'xml' && !present().editLibrary && !present().editSymbol) {
       const state = present();
       return { data: {

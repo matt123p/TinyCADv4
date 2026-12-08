@@ -70,7 +70,7 @@ import { BomAttributeName } from '../model/dsnBomEntry';
 import { tclibLibraryEntry, TextDisplayMethod } from '../model/tclib';
 import { ReplaceSymbolScope } from '../state/actions/symbolActions';
 import md5 from 'md5';
-import { store } from '../startup';
+import { dispatchAfterEditorUpdate } from '../state/editorEffects';
 import { imageClip, imageClipFields, imagePixelSize, setImageProperties } from '../model/imageProperties';
 import {
   actionMenuSetContextMenu,
@@ -1419,9 +1419,7 @@ export class updateView {
       items = updater_item.getContextMenu(items, p);
     }
 
-    setTimeout(() => {
-      store.dispatch(actionMenuSetContextMenu(target, items));
-    }, 0);
+    dispatchAfterEditorUpdate(actionMenuSetContextMenu(target, items));
 
     return update(view, {
       cursor: { $set: 'auto' },
@@ -1683,16 +1681,12 @@ export class updateView {
       item.text.find((field) => field.description === 'Name')?.value ||
       '';
 
-    setTimeout(() => {
-      store.dispatch(
-        actionSelectDialog('replace_symbol', {
-          sourceUid: item._symbol?.uid,
-          targetSymbolId: item._id,
-          targetSheetIndex: view.selected_sheet,
-          initialSearch: currentName,
-        }),
-      );
-    }, 0);
+    dispatchAfterEditorUpdate(actionSelectDialog('replace_symbol', {
+      sourceUid: item._symbol?.uid,
+      targetSymbolId: item._id,
+      targetSheetIndex: view.selected_sheet,
+      initialSearch: currentName,
+    }));
 
     return { view, sheet };
   }

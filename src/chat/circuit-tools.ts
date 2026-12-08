@@ -7,6 +7,7 @@ import { updateView } from '../manipulators/updateView';
 import { get_global_id } from '../util/global_id';
 import { createControl, updateControl } from '../simulation/controlSymbols';
 import { defaultSource, SourceConfig } from '../simulation/controls';
+import { drawingPlacements, drawingReference as reference, matchPlacedReference, placedReferences } from './placed-references';
 
 export function placedPins(symbol: dsnSymbol) {
   return new updateSymbol(symbol).active_points().map(([x, y, pin]) => ({
@@ -23,18 +24,17 @@ function circuitSheet(drawing: dsnDrawing, index: number) {
 const replaceSheet = (drawing: dsnDrawing, index: number, sheet: dsnSheet) => ({
   ...drawing, sheets: drawing.sheets.map((entry, i) => i === index - 1 ? sheet : entry),
 });
-const reference = (symbol: dsnSymbol) => symbol.text.find((field) => field.description === 'Ref')?.value;
 type Endpoint = { reference?: string; pin?: string; x?: number; y?: number };
 type Connection = { from: Endpoint; to?: Endpoint; power?: string };
 const scale = 5;
 
-function endpoint(sheet: dsnSheet, end: Endpoint): Coordinate {
+function endpoint(sheet: dsnSheet, end: Endpoint, references: Map<number, string>): Coordinate {
   if (end.reference !== undefined && end.pin !== undefined && end.x === undefined && end.y === undefined) {
-    const pins = sheet.items.flatMap((item) =>
-      item.NodeName === DocItemTypes.Symbol && reference(item)?.toLowerCase() === end.reference.toLowerCase()
-        ? placedPins(item).filter(({ number }) => number === end.pin) : []);
+    const symbols = sheet.items.filter((item): item is dsnSymbol => item.NodeName === DocItemTypes.Symbol);
+    const parts = matchPlacedReference(symbols, end.reference, references);
+    const pins = parts.length === 1 ? placedPins(parts[0]).filter(({ number }) => number === end.pin) : [];
     if (pins.length === 1) return [pins[0].x * scale, pins[0].y * scale];
-    throw new Error(`Expected one pin ${end.pin} on ${end.reference}.`);
+    throw new Error(`Expected one pin ${end.pin} on ${end.reference}. Use the reference or ID-based alias from read_drawing.`);
   }
   if (end.reference === undefined && end.pin === undefined && Number.isFinite(end.x) && Number.isFinite(end.y))
     return [end.x * scale, end.y * scale];
@@ -43,11 +43,12 @@ function endpoint(sheet: dsnSheet, end: Endpoint): Coordinate {
 
 export function wireConnections(drawing: dsnDrawing, index: number, connections: Connection[]) {
   const original = circuitSheet(drawing, index);
+  const references = placedReferences(drawingPlacements(drawing));
   let sheet = original;
   let segments = 0;
   const paths: Record<string, unknown>[] = [];
   for (const { from, to, power } of connections) {
-    const start = endpoint(sheet, from);
+    const start = endpoint(sheet, from, references);
     let items: DocItem[];
     if (power !== undefined && !to) {
       const text = power.trim();
@@ -64,7 +65,7 @@ export function wireConnections(drawing: dsnDrawing, index: number, connections:
       items = [mark];
       paths.push({ from, power: text });
     } else if (to && power === undefined) {
-      const end = endpoint(sheet, to);
+      const end = endpoint(sheet, to, references);
       if (start[0] === end[0] && start[1] === end[1]) {
         paths.push({ from, to, segments: 0 });
         continue;

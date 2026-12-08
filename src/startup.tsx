@@ -23,6 +23,7 @@ import i18n from './i18n';
 import { loadDrawingFonts } from './util/measureText';
 import { initializeGoogleAnalytics } from './io/analytics';
 import { drawingAnalytics } from './state/drawingAnalytics';
+import { registerEditorDispatch } from './state/editorEffects';
 
 const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next => action => {
   const previous = getState().docStore.present.drawing.documentId;
@@ -46,6 +47,7 @@ export const store = createStore(
   // window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__()
   applyMiddleware(ReduxThunk, simulationLifecycle, drawingAnalytics),
 );
+registerEditorDispatch(store.dispatch);
 
 const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   const run = () => {

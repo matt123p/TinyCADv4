@@ -4,6 +4,7 @@ import { ioXML } from '../../../src/io/ioXml';
 import {
   actionSetDocument,
   actionEditLibrary,
+  actionEditorEvent,
 } from '../../../src/state/dispatcher/AppDispatcher';
 import { XMLBuilder } from '../../../src/util/xmlbuilder';
 import { ActionCreators } from 'redux-undo';
@@ -20,6 +21,11 @@ const execute = createEditorTools(store, (file) => {
   });
 });
 (window as any).chatTest = {
+  clickSchematic(x: number, y: number) {
+    for (const event of ['mousemove', 'lbuttondown', 'lbuttonup'])
+      store.dispatch(actionEditorEvent(event, [x, y], [0, 0], [x, y], { x, y }, 0));
+  },
+  bottomPanel: () => store.getState().altStore.bottomPanel,
   openProject: activateProjectFolder,
   projectTabs() {
     const state = store.getState();

@@ -36,7 +36,7 @@ export function makeNetForSheet(
 ) {
   // Here is some temporary data for this function
   let Powers: { [key: string]: any } = {};
-  let Connected: { [key: string]: any } = {};
+  const connectedPowerPins = new Set<string | number>();
 
   let netlist = null;
 
@@ -93,8 +93,10 @@ export function makeNetForSheet(
           }
 
           /// Has this symbol had it's power connected?
-          if (!(myRefDes in Connected)) {
-            Connected[myRefDes] = true;
+          // Unannotated placements do not identify a shared multi-unit package.
+          const packageKey = myRefDes && !myRefDes.includes('?') ? myRefDes : ObjPtr._id;
+          if (!connectedPowerPins.has(packageKey)) {
+            connectedPowerPins.add(packageKey);
 
             let power_pins = update_ap.power_pins();
             for (let k = 0; k < power_pins.length; ++k) {

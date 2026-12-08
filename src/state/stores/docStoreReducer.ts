@@ -32,15 +32,7 @@ import { tclib, tclibLibraryEntry } from '../../model/tclib';
 import { updateLibrary } from '../../manipulators/updateLibrary';
 import { DocItemTypes } from '../../model/dsnItem';
 import { AppUiActionTypes } from '../actions/appActions';
-
-// Lazy import to avoid circular dependency
-let storeModule: typeof import('../../startup') | null = null;
-const getStore = () => {
-  if (!storeModule) {
-    storeModule = require('../../startup');
-  }
-  return storeModule.store;
-};
+import { dispatchAfterEditorUpdate } from '../editorEffects';
 
 export interface docStore {
   hierarchyRevision?: number;
@@ -1439,14 +1431,8 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
   if (view && sheet && prev_selected_array !== view._selected_array) {
     const symbol = update_view.getSelectedSymbol(view, sheet);
     if (symbol && action.type !== FindActionTypes.SetFindSelection) {
-      setTimeout(() => {
-        // Switch to the symbol panel - bottom panel for normal mode, side panel for edit symbol mode
-        if (state.editSymbol) {
-          getStore().dispatch(actionSelectPanel(Panels.SymbolPanel));
-        } else {
-          getStore().dispatch(actionSelectBottomPanel(BottomPanels.SymbolPanel));
-        }
-      });
+      dispatchAfterEditorUpdate(state.editSymbol ? actionSelectPanel(Panels.SymbolPanel)
+        : actionSelectBottomPanel(BottomPanels.SymbolPanel));
     }
   }
 

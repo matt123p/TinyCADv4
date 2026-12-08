@@ -175,6 +175,8 @@ export const ChatPanel: React.FC<{
   const [memoryRevision, setMemoryRevision] = useState(0);
   const [memoryStatus, setMemoryStatus] = useState<'saved' | 'failed'>();
   const memoryWork = useRef(Promise.resolve());
+  const memoryReviewWork = useRef(Promise.resolve());
+  const memoryGeneration = useRef(0);
   const memoryLifetime = useRef<AbortController>();
   const [viewedChatId, setViewedChatId] = useState<string>();
   const [loadedChat, setLoadedChat] = useState<SavedChat>();
@@ -499,6 +501,7 @@ export const ChatPanel: React.FC<{
   const removeMemory = (id?: number) => queueMemory(async () => {
     if (id === undefined) await projectRequest({ operation: 'chat-clear-memories', project: projectId });
     else await projectRequest({ operation: 'chat-forget', project: projectId, id });
+    memoryGeneration.current++;
     setMemoryStatus(undefined);
     setMemoryRevision((revision) => revision + 1);
   });
@@ -614,6 +617,7 @@ export const ChatPanel: React.FC<{
                   const data = name === 'remember_project_note'
                     ? await projectRequest({ operation: 'chat-remember', project, note: args.note as string })
                     : await projectRequest({ operation: 'chat-forget', project, id: args.id as number });
+                  if (name === 'forget_project_note') memoryGeneration.current++;
                   setMemoryRevision((revision) => revision + 1);
                   setMemoryStatus(name === 'remember_project_note' ? 'saved' : undefined);
                   return { data };
@@ -709,45 +713,70 @@ export const ChatPanel: React.FC<{
       const lifetime = memoryLifetime.current?.signal;
       if (projectId && lifetime && shouldReviewProjectTurn(turn)) {
         const target = turnContext.current.target?.name;
-        void queueMemory(async () => {
-          const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
+        const collectNotes = shouldCollectProjectNotes(turn);
+        const generation = memoryGeneration.current;
+        const review = async () => {
+          const signal = AbortSignal.any([lifetime, AbortSignal.timeout(60_000)]);
+          const reportFailure = (stage: string, error: unknown) => {
+            if (!lifetime.aborted) console.warn(`[project-memory] ${stage}`, error);
+          };
+          if (generation !== memoryGeneration.current) return;
           signal.throwIfAborted();
-          const [memory, storedBrief] = await Promise.all([
-            shouldCollectProjectNotes(turn)
+          const [memory, storedBrief] = await Promise.allSettled([
+            collectNotes
               ? projectRequest({ operation: 'chat-recall', project: projectId })
               : undefined,
             projectRequest({ operation: 'chat-project-brief', project: projectId }),
           ]);
+          if (memory.status === 'rejected') reportFailure('Could not read saved notes', memory.reason);
+          if (storedBrief.status === 'rejected') reportFailure('Could not read the project brief', storedBrief.reason);
+          if (storedBrief.status === 'rejected' && !collectNotes) return;
           signal.throwIfAborted();
           const reviewer = connect({
             ...settings, maxTokens: 2048,
             thinkingLevel: settings.provider === 'openai' ? 'low' : 'default',
           });
-          const previousBrief = storedBrief?.brief ?? '';
-          const result = await reviewProjectTurn(turn, target, memory?.memories.map(({ note }) => note) ?? [],
+          const previousBrief = storedBrief.status === 'fulfilled' ? storedBrief.value?.brief ?? '' : '';
+          const notes = memory.status === 'fulfilled' ? memory.value?.memories.map(({ note }) => note) ?? [] : [];
+          const result = await reviewProjectTurn(turn, target, notes,
             previousBrief, reviewer, signal);
-          let saved = false;
-          try {
-            if (result.brief !== undefined) {
-              signal.throwIfAborted();
-              const stored = await projectRequest({
-                operation: 'chat-project-brief', project: projectId, brief: result.brief, previousBrief,
-              });
-              saved = stored.brief === result.brief;
+          await queueMemory(async () => {
+            if (generation !== memoryGeneration.current) return;
+            signal.throwIfAborted();
+            let saved = false;
+            let failed = false;
+            if (result.brief !== undefined && storedBrief.status === 'fulfilled') {
+              try {
+                const stored = await projectRequest({
+                  operation: 'chat-project-brief', project: projectId, brief: result.brief, previousBrief,
+                });
+                saved = stored.brief === result.brief;
+              } catch (error) {
+                failed = true;
+                reportFailure('Could not write the project brief', error);
+              }
             }
             for (const note of result.notes) {
               signal.throwIfAborted();
-              await projectRequest({ operation: 'chat-remember', project: projectId, note });
-              saved = true;
+              try {
+                await projectRequest({ operation: 'chat-remember', project: projectId, note });
+                saved = true;
+              } catch (error) {
+                failed = true;
+                reportFailure('Could not write a project note', error);
+              }
             }
-          } finally {
             if (saved && !lifetime.aborted) {
               setMemoryRevision((revision) => revision + 1);
               setMemoryStatus('saved');
             }
-          }
-        }).catch(() => {
-          if (!lifetime.aborted) setMemoryStatus('failed');
+            if (failed && !lifetime.aborted && collectNotes)
+              setMemoryStatus((status) => status === 'saved' ? status : 'failed');
+          });
+        };
+        memoryReviewWork.current = memoryReviewWork.current.then(review).catch((error) => {
+          if (!lifetime.aborted)
+            console.warn('[project-memory] Could not review the completed turn', error);
         });
       }
     } catch (e) {

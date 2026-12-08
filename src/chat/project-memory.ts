@@ -57,17 +57,18 @@ export async function reviewProjectTurn(
   const output = reply.text?.trim();
   const json = output?.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1] ?? output;
   const payload = JSON.parse(json || 'null') as { notes?: unknown; brief?: unknown } | unknown[];
-  const notes = Array.isArray(payload) ? payload : payload?.notes;
-  if (!Array.isArray(notes) || notes.length > 3 || notes.some((note) => typeof note !== 'string'))
+  if (payload !== null && typeof payload !== 'object')
     throw new Error('Invalid project memory review.');
+  const notes = Array.isArray(payload) ? payload : payload?.notes;
   const known = new Set(savedNotes);
   const revisedBrief = !Array.isArray(payload) && typeof payload?.brief === 'string'
     ? payload.brief.replace(/\s+/g, ' ').trim()
     : undefined;
   return {
-    notes: collectNotes ? [...new Set(notes.map((note: string) => note.trim()))].filter(
+    notes: collectNotes && Array.isArray(notes) ? [...new Set(notes.flatMap((note) =>
+      typeof note === 'string' ? [note.trim()] : []))].filter(
       (note) => note && note.length <= 500 && !known.has(note) && !credentials.test(note),
-    ) : [],
+    ).slice(0, 3) : [],
     ...(revisedBrief && revisedBrief !== brief && revisedBrief.length <= MAX_PROJECT_BRIEF_CHARS &&
       !credentials.test(revisedBrief) ? { brief: revisedBrief } : {}),
   };
