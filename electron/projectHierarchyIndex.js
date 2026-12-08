@@ -165,7 +165,7 @@ export function createHierarchyIndex({
     } catch {
       cacheUnavailable = true;
     }
-    const marker = await projectSettings(project, maxEntries).catch(() => undefined);
+    const marker = await projectSettings(project).catch(() => undefined);
     const legacy = marker?.settings[section];
     const cached = cachedDrawings(previous ?? legacy);
     const drawings = [];
@@ -269,9 +269,9 @@ export function createHierarchyIndex({
         writeProjectLocal(project, section, result);
       if (legacy !== undefined)
         await updateProjectSettings(project, section,
-          (current) => current !== undefined ? removeProjectSetting : undefined, maxEntries);
+          (current) => current !== undefined ? removeProjectSetting : undefined);
       else if (drawings.length && marker && !marker.bytes)
-        await ensureProjectSettings(project, maxEntries);
+        await ensureProjectSettings(project);
     } catch {
       cacheUnavailable = true;
     }

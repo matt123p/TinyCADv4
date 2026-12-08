@@ -145,7 +145,7 @@ try {
       const project = provider === 'google' ? '/Circuit' : storage.storagePath(provider, '/Circuit');
       const folderName = provider === 'google' ? 'output' : 'Generated';
       const folder = '/Circuit/' + folderName;
-      const marker = '/Circuit/Circuit.tcproject';
+      const marker = '/Circuit/.tcproject';
       const filename = 'Main.vhdl';
       const id = folder + '/' + filename;
       const version = 'original-revision';
@@ -162,7 +162,7 @@ try {
           switch (input.operation) {
             case 'list':
               if (input.folder === '/Circuit') return [
-                { id: marker, name: 'Circuit.tcproject', folder: false },
+                { id: marker, name: '.tcproject', folder: false },
                 ...(folderExists ? [{ id: folder, name: folderName, folder: true }] : []),
               ];
               assert.equal(input.folder, folder);

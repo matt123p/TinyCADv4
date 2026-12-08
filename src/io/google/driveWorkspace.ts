@@ -9,7 +9,9 @@ import {
   isProjectFile,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  normalizeProjectBrief,
   parseProjectSettings,
+  PROJECT_FILE_NAME,
   validWorkspaceName,
   isWorkspaceProjectId,
 } from '../../../shared/projectFiles';
@@ -467,14 +469,13 @@ export class DriveWorkspace {
     if (items.length > 1 || items[0]?.unsupported)
       throw new Error(i18n.t('browserStorage.oneProjectSettingsFile'));
     const marker = items[0];
-    const name = marker?.name ?? (nameOf(project) || 'Project') + '.tcproject';
     const entry = marker ? await this.item(marker.id) : undefined;
     const snapshot = entry
       ? await this.read(entry, MAX_PROJECT_SETTINGS_BYTES)
       : undefined;
     return {
       marker,
-      name,
+      name: PROJECT_FILE_NAME,
       snapshot,
       settings: snapshot ? parseProjectSettings(snapshot.data) : {},
     };
@@ -570,6 +571,8 @@ export class DriveWorkspace {
         'rename',
         'trash',
         'save-project-library-config',
+        'chat-project-brief',
+        'chat-clear-memories',
         'delete-project-folder',
       ].includes(request.operation)
     )
@@ -645,6 +648,27 @@ export class DriveWorkspace {
         );
       case 'scan-project-hierarchy':
         return this.scan(request.project);
+      case 'chat-project-brief':
+      case 'chat-clear-memories': {
+        const { marker, name, snapshot, settings } = await this.projectSettings(request.project);
+        const current = normalizeProjectBrief(settings.projectBrief);
+        const clear = request.operation === 'chat-clear-memories';
+        if (!clear && request.brief === undefined) return { brief: current };
+        const next = clear ? undefined : normalizeProjectBrief(request.brief);
+        if (!clear && !next) throw new Error('Invalid project brief.');
+        if (!clear && request.previousBrief !== undefined && request.previousBrief !== current)
+          return { brief: current };
+        if (settings.projectBrief !== next) {
+          settings.projectBrief = next;
+          const data = encodeProjectSettings(settings);
+          if (data.length > MAX_PROJECT_SETTINGS_BYTES)
+            throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
+          await this.write({
+            operation: 'write', id: marker?.id, folder: request.project, name, version: snapshot?.version, data,
+          });
+        }
+        return clear ? { removed: 0 } : { brief: next };
+      }
       case 'project-library-config':
         return this.projectLibraryConfig(request.project);
       case 'save-project-library-config':

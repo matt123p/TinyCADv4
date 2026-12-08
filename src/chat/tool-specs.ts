@@ -1,5 +1,6 @@
 import { ToolSpec } from './types';
 import { SYMBOL_INFORMATION_NAMES } from '../model/symbolInformation';
+import { MAX_PROJECT_BRIEF_CHARS } from '../../shared/projectFiles';
 const str = (description = '', maxLength = 1048576) => ({
   type: 'string',
   description,
@@ -86,6 +87,9 @@ const analysis = obj({
 export const projectToolSpecs = [
   spec('open_project_design', 'Open an existing schematic as the AI editing target. The path starts at the project root. Reuses unsaved edits when the design is already open.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
   spec('create_project_design', 'Create a blank schematic and make it the AI editing target. Choose a new project-relative .dsn or .dzn filename in an existing folder.', { path: str('Project-relative .dsn or .dzn path.', 4096) }, ['path']),
+  spec('save_project_brief', 'Write the shared project brief to the root .tcproject file when the project purpose, concept, goal, or stable design approach becomes known or changes. Preserve relevant facts from the current brief and replace it with one short paragraph. Omit secrets and task history.', {
+    brief: str('Complete updated project brief.', MAX_PROJECT_BRIEF_CHARS),
+  }, ['brief']),
   spec('remember_project_note', 'Save one durable project fact as soon as you establish it, even without a user request. Include the relevant circuit or design identifier and record confirmed choices, constraints, or findings. Do not store credentials or transient information.', {
     note: str('A concise, self-contained project note.', 2000),
   }, ['note']),

@@ -18,18 +18,15 @@ export function ProjectMemoryView({ project, remove }: {
     let active = true;
     setPage(undefined);
     setFailed(false);
-    void Promise.all([
+    void Promise.allSettled([
       projectRequest({ operation: 'chat-recall', project, offset }),
-      projectRequest({ operation: 'chat-project-brief', project }).catch((): undefined => undefined),
+      projectRequest({ operation: 'chat-project-brief', project }),
     ]).then(([result, projectBrief]) => {
-        if (active) {
-          setPage(result);
-          setBrief(projectBrief?.brief ?? '');
-        }
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+      if (!active) return;
+      setPage(result.status === 'fulfilled' ? result.value : undefined);
+      setBrief(projectBrief.status === 'fulfilled' ? projectBrief.value?.brief ?? '' : '');
+      setFailed(result.status === 'rejected' || projectBrief.status === 'rejected');
+    });
     return () => { active = false; };
   }, [offset, project]);
   const deleteMemory = async (id?: number) => {
@@ -46,8 +43,8 @@ export function ProjectMemoryView({ project, remove }: {
   };
   return (
     <section className="chat-transcript" aria-label={uiText('Project memory')} aria-busy={deleting || (!page && !failed)}>
-      {failed ? <p role="status">{uiText('Could not load project memory.')}</p>
-        : brief || page?.memories.length ? (
+      {failed && <p role="status">{uiText('Could not load project memory.')}</p>}
+      {brief || page?.memories.length ? (
           <>
             <div className="chat-history-actions">
               <button type="button" disabled={deleting} onClick={() => void deleteMemory()}>
@@ -66,7 +63,7 @@ export function ProjectMemoryView({ project, remove }: {
               ))}
             </ul>}
           </>
-        ) : page && <p>{uiText('No project memories yet.')}</p>}
+        ) : page && !failed && <p>{uiText('No project memories yet.')}</p>}
       {deleteFailed && <p role="alert">{uiText('Could not update project memory.')}</p>}
       {(offset > 0 || page?.nextOffset !== undefined) && (
         <div className="chat-history-actions">

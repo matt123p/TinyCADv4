@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createWorkspaceServer } from '../../server/workspace.mjs';
-import { readProjectLocal, writeProjectLocal } from '../../electron/projectLocal.js';
 import {
   loadExampleSources,
   repositoryExampleSources,
@@ -126,7 +125,7 @@ test('workspace persists projects, protects versions and resolves linked drawing
   );
   const marker = await call({
     operation: 'read',
-    id: folder + '/My Project.tcproject',
+    id: folder + '/.tcproject',
   });
   assert.equal(marker.status, 200);
   const projectSettings = JSON.parse(marker.value.data);
@@ -528,21 +527,24 @@ test('workspace lists, reads, and searches project references within the open pr
   const otherBrief = 'Another board.';
   assert.deepEqual((await getBrief(project)).value, { brief: '' });
   const root = path.join(workspace, project);
-  const marker = path.join(root, 'Example.tcproject');
+  const marker = path.join(root, '.tcproject');
+  await fs.writeFile(path.join(root, 'Example.tcproject'), JSON.stringify({ projectBrief: 'Old prefixed file' }));
+  assert.deepEqual((await getBrief(project)).value, { brief: '' });
   await fs.writeFile(marker, JSON.stringify({ otherSetting: { keep: true } }));
-  const legacy = 'Older local project brief.';
-  writeProjectLocal(root, 'project-brief', legacy);
-  assert.deepEqual((await getBrief(project)).value, { brief: legacy });
-  assert.equal(readProjectLocal(root, 'project-brief'), null);
-  assert.deepEqual(JSON.parse(await fs.readFile(marker, 'utf8')), {
-    otherSetting: { keep: true }, projectBrief: legacy,
-  });
   assert.deepEqual((await saveBrief(project, brief)).value, { brief });
+  assert.deepEqual(JSON.parse(await fs.readFile(marker, 'utf8')), {
+    otherSetting: { keep: true }, projectBrief: brief,
+  });
+  assert.deepEqual((await request(url, { operation: 'list', folder: project })).value
+    .filter(({ folder }) => !folder).map(({ name }) => name), ['.tcproject']);
   assert.equal((await saveBrief(project, 'x'.repeat(601))).status, 400);
-  const stale = await request(url, { operation: 'chat-project-brief', project, brief: 'Stale', previousBrief: legacy });
+  const stale = await request(url, { operation: 'chat-project-brief', project, brief: 'Stale', previousBrief: '' });
   assert.deepEqual(stale.value, { brief });
   assert.deepEqual((await getBrief(project)).value, { brief });
   assert.deepEqual((await saveBrief(other, otherBrief)).value, { brief: otherBrief });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(workspace, other, '.tcproject'), 'utf8')), {
+    projectBrief: otherBrief,
+  });
   assert.deepEqual((await request(url, { operation: 'chat-clear-memories', project })).value, { removed: 10 });
   assert.deepEqual((await getBrief(project)).value, { brief: '' });
   assert.deepEqual(JSON.parse(await fs.readFile(marker, 'utf8')), { otherSetting: { keep: true } });

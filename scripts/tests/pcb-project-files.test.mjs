@@ -35,7 +35,7 @@ test('VHDL export writes to the configured Electron project folder', async (t) =
   const saved = () => saveProjectVhdl(project, 'Circuit.dsn', () => 'entity Circuit is end;', () => true);
   assert.equal(await saved(), true);
   assert.equal(await readFile(path.join(project, 'output', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
-  await writeFile(path.join(project, 'Project.tcproject'), '{"vhdlOutputFolder":"With Spaces"}');
+  await writeFile(path.join(project, '.tcproject'), '{"vhdlOutputFolder":"With Spaces"}');
   assert.equal(await saved(), true);
   assert.equal(await readFile(path.join(project, 'With Spaces', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
 });
@@ -159,7 +159,7 @@ test('project custom libraries are saved only on edits and reopen with relative 
   const libraries = path.join(project, 'Libraries');
   const internal = path.join(libraries, 'Local.tclib');
   const external = path.join(area, 'Shared.tclib');
-  const marker = path.join(project, 'Project.tcproject');
+  const marker = path.join(project, '.tcproject');
   await mkdir(libraries, { recursive: true });
   await Promise.all([writeFile(internal, ''), writeFile(external, '')]);
   const mainFrame = {};
@@ -225,7 +225,7 @@ test('remembers export destinations per drawing and format in the project settin
   const folder = path.join(area, 'Project');
   const other = path.join(folder, 'Other');
   await mkdir(other, { recursive: true });
-  const marker = path.join(folder, 'Settings.tcproject');
+  const marker = path.join(folder, '.tcproject');
   const libraries = { version: 1, libraries: [], libraryFolders: [] };
   await writeFile(marker, JSON.stringify({ libraries }));
   const drawingId = path.join(folder, 'Circuit.dsn');
@@ -403,7 +403,7 @@ test('Electron project storage preserves existing files and rejects writes based
 
   const file = {
     operation: 'write',
-    name: 'Amp.tcproject',
+    name: '.tcproject',
     folder: root,
     data: new Uint8Array([1, 2, 3]),
   };
@@ -427,7 +427,7 @@ test('Electron project storage preserves existing files and rejects writes based
     from: root,
     id: created.id,
     folder: boardFolder,
-    name: 'Amp copy.tcproject',
+    name: '.tcproject',
   });
   assert.deepEqual(await request({ operation: 'read', id: moved.id }), {
     data: update.data,
@@ -449,7 +449,7 @@ test('opens only a queued desktop project and rejects stale launch tickets', asy
   const external = path.join(area, 'External');
   await mkdir(documents);
   await mkdir(external);
-  const marker = path.join(external, 'LED.tcproject');
+  const marker = path.join(external, '.tcproject');
   const neighbor = path.join(area, 'Private.txt');
   await writeFile(marker, 'settings revision 1');
   await writeFile(neighbor, 'outside');

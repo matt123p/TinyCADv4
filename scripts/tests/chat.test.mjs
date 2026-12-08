@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { loadComponent } from './load-component.mjs';
+import * as projectFiles from '../../shared/projectFiles.js';
 const thinkingModule = loadComponent('src/chat/thinking.ts', {});
 const errors = loadComponent('src/chat/errors.ts', {});
 const compaction = loadComponent('src/chat/compaction.ts', {});
@@ -30,7 +31,7 @@ const bomModel = loadComponent('src/model/dsnBomEntry.ts', {});
 const symbolInformation = loadComponent('src/model/symbolInformation.ts', { './dsnBomEntry': bomModel });
 const { toolSpecs, checkArguments } = loadComponent(
   'src/chat/tool-specs.ts',
-  { '../model/symbolInformation': symbolInformation },
+  { '../model/symbolInformation': symbolInformation, '../../shared/projectFiles': projectFiles },
 );
 const context = vm.createContext({ console, TextEncoder });
 vm.runInContext(
@@ -2330,6 +2331,7 @@ test('runtime instructions prompt proactive circuit memory only in project mode'
   const context = { library: false, webSearch: false, projectBrief: 'A connector test fixture.' };
   const prompt = editorChatSystem({ ...context, project: true });
   assert.match(prompt, /call remember_project_note before your final reply/);
+  assert.match(prompt, /Call save_project_brief before your final reply/);
   assert.match(prompt, /supply rails and named nets, and verified simulation findings/);
   assert.match(prompt, /use forget_project_note on any superseded note/);
   assert.match(prompt, /A connector test fixture/);
@@ -2338,7 +2340,7 @@ test('runtime instructions prompt proactive circuit memory only in project mode'
 
 test('automatic memory review updates the project brief and collects new notes where needed', async () => {
   const { projectMemoryReview, reviewProjectTurn, shouldReviewProjectTurn } = loadComponent('src/chat/project-memory.ts', {
-    '../../shared/projectFiles': { MAX_PROJECT_BRIEF_CHARS: 600 },
+    '../../shared/projectFiles': projectFiles,
   });
   const tool = (name, data, error = false) => ({
     role: 'tool', call: { name, arguments: {} }, result: { data, error },

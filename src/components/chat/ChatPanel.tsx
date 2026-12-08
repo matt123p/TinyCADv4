@@ -25,7 +25,7 @@ import {
 import { ModelPicker } from './ModelPicker';
 import { ChatTranscript } from './ChatTranscript';
 import { ProjectMemoryView } from './ProjectMemoryView';
-import { reviewProjectTurn, shouldCollectProjectNotes, shouldReviewProjectTurn } from '../../chat/project-memory';
+import { draftProjectBrief, reviewProjectTurn, shouldCollectProjectBrief, shouldCollectProjectNotes, shouldReviewProjectTurn } from '../../chat/project-memory';
 import { thinkingLevels } from '../../chat/thinking';
 import {
   CHAT_OUTPUT_TOKENS,
@@ -607,10 +607,26 @@ export const ChatPanel: React.FC<{
                 turnContext.current.referenceView = false;
                 return { data: { target: args.path, ...(await execute('drawing_context', {}, signal)).data as object } };
               }
-              if (name === 'remember_project_note' || name === 'recall_project_notes' || name === 'forget_project_note') {
+              if (name === 'save_project_brief' || name === 'remember_project_note' || name === 'recall_project_notes' || name === 'forget_project_note') {
                 return queueMemory(async () => {
                   signal.throwIfAborted();
                   const project = scope.root.id;
+                  if (name === 'save_project_brief') {
+                    const brief = draftProjectBrief(args.brief);
+                    if (!brief) throw new Error('Provide a short project brief with no credentials.');
+                    const context = turnContext.current;
+                    const previousBrief = context.projectBrief ??
+                      (await projectRequest({ operation: 'chat-project-brief', project })).brief;
+                    const stored = await projectRequest({
+                      operation: 'chat-project-brief', project, brief, previousBrief,
+                    });
+                    context.projectBrief = stored.brief;
+                    if (stored.brief !== brief)
+                      return { error: true, data: { error: 'The project brief changed. Revise the current brief.', brief: stored.brief } };
+                    setMemoryRevision((revision) => revision + 1);
+                    setMemoryStatus('saved');
+                    return { data: { saved: true, brief: stored.brief } };
+                  }
                   if (name === 'recall_project_notes') {
                     return { data: await projectRequest({ operation: 'chat-recall', project, query: args.query as string }) };
                   }
@@ -714,6 +730,7 @@ export const ChatPanel: React.FC<{
       if (projectId && lifetime && shouldReviewProjectTurn(turn)) {
         const target = turnContext.current.target?.name;
         const collectNotes = shouldCollectProjectNotes(turn);
+        const collectBrief = shouldCollectProjectBrief(turn);
         const generation = memoryGeneration.current;
         const review = async () => {
           const signal = AbortSignal.any([lifetime, AbortSignal.timeout(60_000)]);
@@ -726,7 +743,7 @@ export const ChatPanel: React.FC<{
             collectNotes
               ? projectRequest({ operation: 'chat-recall', project: projectId })
               : undefined,
-            projectRequest({ operation: 'chat-project-brief', project: projectId }),
+            collectBrief ? projectRequest({ operation: 'chat-project-brief', project: projectId }) : undefined,
           ]);
           if (memory.status === 'rejected') reportFailure('Could not read saved notes', memory.reason);
           if (storedBrief.status === 'rejected') reportFailure('Could not read the project brief', storedBrief.reason);

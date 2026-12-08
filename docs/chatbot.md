@@ -66,8 +66,9 @@ Project memory notes are stored in the local SQLite database. The assistant can
 save lasting circuit facts and design decisions during a reply. TinyCAD reviews completed turns
 in the background for lasting discoveries, including the project's purpose, goals,
 and design approach. It keeps those project-wide facts in the shared `projectBrief`
-field in the `.tcproject` settings file. The brief stays within 600 characters,
-updates when TinyCAD learns something new, and is supplied to new project chats.
+field in the project root's `.tcproject` file. The assistant can save it directly
+before replying. The brief stays within 600 characters, updates when the assistant
+learns something new about the project, and is supplied to new project chats.
 Open **Project memory** in the chat header to see the brief and notes. Delete
 an individual note or choose **Delete all memories** to clear the brief and notes.
 You can also ask the assistant to remember, recall, or forget a specific

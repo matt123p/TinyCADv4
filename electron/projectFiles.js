@@ -7,16 +7,17 @@ import { createDesignExportHandler } from './designExports.js';
 import { createProjectSettings, removeProjectSetting } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
-import { projectChatHistory, projectMemory, readLegacyProjectBrief, removeLegacyProjectBrief, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
+import { projectChatHistory, projectMemory, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
 import { searchProjectFiles } from './projectSearch.js';
 import { installProjectExample } from './bundledExamples.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
 import {
   MAX_PROJECT_FILE_BYTES,
-  MAX_PROJECT_BRIEF_CHARS,
   MAX_PROJECT_SETTINGS_BYTES,
+  PROJECT_FILE_NAME,
   isProjectFile,
   isProjectLocalDirectory,
+  normalizeProjectBrief,
   projectRelativePath,
   validProjectName,
 } from '../shared/projectFiles.js';
@@ -160,22 +161,13 @@ export function createProjectFiles({
   async function launchMarker(filename) {
     const parent = await fs.realpath(path.dirname(filename));
     const name = path.basename(filename);
-    const marker = path.join(parent, name);
-    const entries = await fs.readdir(parent, { withFileTypes: true });
-    const markers = entries.filter(
-      (entry) => !entry.isDirectory() && isProjectFile(entry.name),
-    );
-    if (
-      markers.length !== 1 ||
-      !markers[0].isFile() ||
-      (await fs.realpath(marker)) !== path.join(parent, markers[0].name)
-    )
-      throw new Error('A project folder needs exactly one root settings file.');
-    const id = path.join(parent, markers[0].name);
+    const id = path.join(parent, PROJECT_FILE_NAME);
+    if (name !== PROJECT_FILE_NAME || !(await fs.lstat(id)).isFile() || await fs.realpath(id) !== id)
+      throw new Error('Choose the root .tcproject settings file.');
     const data = await readFile(id, MAX_PROJECT_SETTINGS_BYTES);
     return {
       root: { id: parent, name: path.basename(parent) || parent },
-      marker: { id, name: markers[0].name },
+      marker: { id, name: PROJECT_FILE_NAME },
       data: new Uint8Array(data),
       version: hash(data),
     };
@@ -196,29 +188,20 @@ export function createProjectFiles({
   }
   const projectSettings = createProjectSettings({ readFile, pendingWrites, linkNewFile });
   const briefSection = 'projectBrief';
-  const validBrief = (value) => typeof value === 'string' && value.trim().length > 0 &&
-    value.length <= MAX_PROJECT_BRIEF_CHARS;
   async function projectBrief(project, { brief, previousBrief }) {
-    if (brief !== undefined && !validBrief(brief)) throw new Error('Invalid project brief.');
     if (brief === undefined) {
       const saved = await projectSettings.readProjectSettings(project, briefSection);
-      if (saved !== undefined) return { brief: validBrief(saved) ? saved.trim() : '' };
-      if (!validBrief(readLegacyProjectBrief(project))) return { brief: '' };
+      return { brief: normalizeProjectBrief(saved) };
     }
+    const next = normalizeProjectBrief(brief);
+    if (!next) throw new Error('Invalid project brief.');
     let result = '';
-    let persisted = false;
     await projectSettings.updateProjectSettings(project, briefSection, (saved) => {
-      const legacy = saved === undefined ? readLegacyProjectBrief(project) : undefined;
-      result = validBrief(saved) ? saved.trim() : validBrief(legacy) ? legacy.trim() : '';
-      persisted = saved !== undefined;
-      if (brief !== undefined && previousBrief !== undefined && previousBrief !== result) return;
-      const next = brief?.trim() ?? result;
+      result = normalizeProjectBrief(saved);
+      if (previousBrief !== undefined && previousBrief !== result) return;
       result = next;
-      if (!next || next === saved) return;
-      persisted = true;
-      return next;
+      return result === saved ? undefined : result;
     });
-    if (persisted) removeLegacyProjectBrief(project);
     return { brief: result };
   }
   const handleDesignExport = createDesignExportHandler({ dialog, store, openedRoots, ...projectSettings });
@@ -233,10 +216,8 @@ export function createProjectFiles({
       if (operation === 'save-chat-history') return saveProjectChat(project, request.data, request.importing === true);
       if (operation === 'chat-project-brief') return projectBrief(project, request);
       if (operation === 'chat-clear-memories') {
-        await projectSettings.updateProjectSettings(project, briefSection, (saved) => {
-          removeLegacyProjectBrief(project);
-          return saved === undefined ? undefined : removeProjectSetting;
-        });
+        await projectSettings.updateProjectSettings(project, briefSection,
+          (saved) => saved === undefined ? undefined : removeProjectSetting);
       }
       if (operation === 'project-local-preference') {
         if (!['tabs', 'expanded-folders'].includes(request.key))
@@ -657,9 +638,8 @@ export function createProjectFiles({
         .filter((item) =>
           request.tree
             ? !temporaryProjectFile.test(item.name)
-            : !item.name.startsWith('.') &&
-              (item.isDirectory() ||
-                (item.isFile() && isProjectFile(item.name))),
+            : (item.isDirectory() && !item.name.startsWith('.')) ||
+              (item.isFile() && isProjectFile(item.name)),
         )
         .map((item) => ({
           id: path.join(parent, item.name),

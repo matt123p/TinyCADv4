@@ -69,7 +69,7 @@ test('VHDL exports all Nibbles schematics, links every design, and simulates the
   const project = await tempDirectory(t);
   const { saveProjectVhdl, events } = await localProject(t, project);
   const outputFolder = 'Generated HDL';
-  await writeFile(path.join(project, 'Nibbles.tcproject'), JSON.stringify({ vhdlOutputFolder: outputFolder }));
+  await writeFile(path.join(project, '.tcproject'), JSON.stringify({ vhdlOutputFolder: outputFolder }));
   const drawings = (await readdir(example)).filter((name) => name.endsWith('.dsn')).sort();
   assert.equal(drawings.length, 14);
   const artifacts = path.join(project, 'generated.json');
@@ -142,7 +142,7 @@ test('VHDL links and simulates two independent instances of the same schematic',
 test('VHDL export validates project settings and rejects path and file collisions', async (t) => {
   const project = await tempDirectory(t);
   const { saveProjectVhdl, events } = await localProject(t, project);
-  const settings = path.join(project, 'Settings.tcproject');
+  const settings = path.join(project, '.tcproject');
   const save = () => saveProjectVhdl(project, 'Circuit.dzn', () => 'generated', () => true);
 
   for (const value of [null, [], 42, '', '..', '../outside', 'nested/path', 'nested\\path', '.git']) {
@@ -156,11 +156,7 @@ test('VHDL export validates project settings and rejects path and file collision
   await writeFile(settings, ' '.repeat(projectFiles.MAX_PROJECT_SETTINGS_BYTES + 1));
   await assert.rejects(save, /projectFileTooLarge/);
   await writeFile(settings, '{}');
-  const duplicate = path.join(project, 'Other.tcproject');
-  await writeFile(duplicate, '{}');
-  await assert.rejects(save, /oneProjectSettingsFile/);
-  await rm(duplicate);
-  assert.deepEqual(await readdir(project), ['Settings.tcproject']);
+  assert.deepEqual(await readdir(project), ['.tcproject']);
 
   const output = path.join(project, 'output');
   await writeFile(output, 'existing file');

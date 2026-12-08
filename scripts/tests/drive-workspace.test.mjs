@@ -12,7 +12,9 @@ import {
   isWorkspaceProjectId,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  normalizeProjectBrief,
   parseProjectSettings,
+  PROJECT_FILE_NAME,
   validWorkspaceName,
 } from '../../shared/projectFiles.js';
 
@@ -37,7 +39,9 @@ const { DriveWorkspace } = loadComponent('src/io/google/driveWorkspace.ts', {
     isWorkspaceProjectId,
     MAX_PROJECT_FILE_BYTES,
     MAX_PROJECT_SETTINGS_BYTES,
+    normalizeProjectBrief,
     parseProjectSettings,
+    PROJECT_FILE_NAME,
     validWorkspaceName,
   },
   '../libraryConfig': loadComponent('src/io/libraryConfig.ts', {}),
@@ -273,7 +277,7 @@ test('Drive stores project libraries in JSON and preserves the other settings', 
   const read = { operation: 'project-library-config', project: folder };
   assert.equal((await storage.request(read)).saved, false);
   await storage.request(save);
-  const id = '/Unit/Unit.tcproject';
+  const id = '/Unit/.tcproject';
   const marker = drive.get(await storage.driveId(id));
   assert.deepEqual(marker.parents, [project.id]);
   assert.equal(marker.mimeType, 'application/json');
@@ -290,11 +294,21 @@ test('Drive stores project libraries in JSON and preserves the other settings', 
     operation: 'write',
     id,
     folder,
-    name: 'Unit.tcproject',
+    name: '.tcproject',
     version: await storage.request({ operation: 'fingerprint', id }),
     data: Buffer.from(JSON.stringify({ ...settings, exports })),
   });
   await storage.request({ ...save, config: { ...save.config, libraries: [] } });
+  assert.deepEqual(JSON.parse(marker.data.toString()), {
+    libraries: { ...settings.libraries, libraries: [] },
+    exports,
+  });
+  const brief = { operation: 'chat-project-brief', project: folder };
+  assert.deepEqual(await storage.request(brief), { brief: '' });
+  await storage.request({ ...brief, brief: 'Test fixture', previousBrief: '' });
+  assert.equal(JSON.parse(marker.data.toString()).projectBrief, 'Test fixture');
+  assert.deepEqual(await storage.request({ ...brief, brief: 'Stale', previousBrief: '' }), { brief: 'Test fixture' });
+  await storage.request({ operation: 'chat-clear-memories', project: folder });
   assert.deepEqual(JSON.parse(marker.data.toString()), {
     libraries: { ...settings.libraries, libraries: [] },
     exports,

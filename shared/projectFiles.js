@@ -1,10 +1,15 @@
-export const PROJECT_FILE_EXTENSION = '.tcproject';
+export const PROJECT_FILE_NAME = '.tcproject';
 export const MAX_PROJECT_SETTINGS_BYTES = 4 * 1024 * 1024;
 export const MAX_PROJECT_FILE_BYTES = 256 * 1024 * 1024;
 export const MAX_PROJECT_CHAT_BYTES = 16 * 1024 * 1024;
 export const MAX_PROJECT_BRIEF_CHARS = 600;
 export const PROJECT_LOCAL_DIRECTORY = '.tc';
 export const isProjectLocalDirectory = (name) => name.toLowerCase() === PROJECT_LOCAL_DIRECTORY;
+
+export function normalizeProjectBrief(value) {
+  if (typeof value !== 'string' || value.length > MAX_PROJECT_BRIEF_CHARS) return '';
+  return value.replace(/\s+/g, ' ').trim();
+}
 
 export function parseProjectSettings(data) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
@@ -19,16 +24,7 @@ export function encodeProjectSettings(settings) {
 }
 
 export function isProjectFile(name) {
-  return (
-    typeof name === 'string' &&
-    name.toLowerCase().endsWith(PROJECT_FILE_EXTENSION)
-  );
-}
-
-export function projectFileTitle(name) {
-  return isProjectFile(name)
-    ? name.slice(0, -PROJECT_FILE_EXTENSION.length)
-    : name;
+  return typeof name === 'string' && name.split(/[\\/]/).at(-1) === PROJECT_FILE_NAME;
 }
 
 export function validProjectName(name) {

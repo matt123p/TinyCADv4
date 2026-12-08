@@ -17,7 +17,7 @@ Open the example as a project. TinyCAD starts with **DataPath.dsn**. Open **Cont
 
 3. Open `Simulate.vcd` in a waveform viewer such as GTKWave. Start with `Simulate_CPU.clock` and `Simulate_CPU.data`, then expand `CPU0` to see the datapath and control signals.
 
-The project includes the handwritten CPU wrapper, testbench, memory, control logic, and primitives. To change the generated-file destination, edit `vhdlOutputFolder` in `Nibbles.tcproject` and use a folder name directly under the project root. Update the GHDL command to match.
+The project includes the handwritten CPU wrapper, testbench, memory, control logic, and primitives. To change the generated-file destination, edit `vhdlOutputFolder` in `.tcproject` and use a folder name directly under the project root. Update the GHDL command to match.
 
 ## Symbols in this project
 

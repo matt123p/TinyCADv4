@@ -25,7 +25,7 @@
             "files": [
               "projects/stereo-transistor-amplifier/Mono amplifier.dsn",
               "projects/stereo-transistor-amplifier/Power supply.dsn",
-              "projects/stereo-transistor-amplifier/Stereo transistor amplifier.tcproject",
+              "projects/stereo-transistor-amplifier/.tcproject",
               "projects/stereo-transistor-amplifier/README.md"
             ]
           }
@@ -75,7 +75,7 @@
               "projects/nibbles/MUX4to1_4.vhd",
               "projects/nibbles/MuxBit.vhd",
               "projects/nibbles/NAND2.vhd",
-              "projects/nibbles/Nibbles.tcproject",
+              "projects/nibbles/.tcproject",
               "projects/nibbles/NOR2.vhd",
               "projects/nibbles/NOR4Bus.dsn",
               "projects/nibbles/NOT1.vhd",

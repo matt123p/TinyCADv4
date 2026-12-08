@@ -528,7 +528,7 @@ try {
       assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhdl')));
     }
   }
-  assert.deepEqual(JSON.parse(await readFile(path.join(processor.id, 'Nibbles.tcproject'), 'utf8')), {
+  assert.deepEqual(JSON.parse(await readFile(path.join(processor.id, '.tcproject'), 'utf8')), {
     vhdlOutputFolder: 'output',
   });
 

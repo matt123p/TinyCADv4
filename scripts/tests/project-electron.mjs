@@ -62,7 +62,7 @@ const sourceFixtures = [
 
 try {
   await mkdir(project);
-  const marker = path.join(project, 'Circuit.tcproject');
+  const marker = path.join(project, '.tcproject');
   const pdf = new PDFDocument();
   const pdfOutput = pdf.pipe(createWriteStream(path.join(project, 'Datasheet.pdf')));
   pdf.text('Project PDF preview').addPage().text('Second page').end();
@@ -788,7 +788,7 @@ try {
   desktop = undefined;
   page = await launch(marker);
   await expect(
-    files().getByRole('button', { name: 'Circuit.tcproject' }),
+    files().getByRole('button', { name: '.tcproject' }),
   ).toBeVisible();
   await desktop.close();
   desktop = undefined;

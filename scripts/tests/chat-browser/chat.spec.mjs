@@ -204,7 +204,7 @@ test('project chat sends the visible tab and reads linked references through pro
       if (request.operation === 'chat-history') return [...history.values()].reverse();
       if (request.operation === 'chat-recall') return { memories };
       if (request.operation === 'chat-project-brief') {
-        if (request.brief !== undefined) brief = request.brief;
+        if (request.brief !== undefined && request.previousBrief === brief) brief = request.brief;
         return { brief };
       }
       if (request.operation === 'chat-remember') {
@@ -244,6 +244,7 @@ test('project chat sends the visible tab and reads linked references through pro
   const memoryReviews = [];
   const projectNote = 'Board connector J1 pin 2 is ground.';
   const projectBrief = 'The board is a test fixture for connector pin mapping.';
+  const revisedBrief = 'The board is a test fixture for connector pin mapping and power pin verification.';
   const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON();
@@ -272,7 +273,10 @@ test('project chat sends the visible tab and reads linked references through pro
         tool('project-image', 'read_project_file', { path: 'Docs/Pinout.png' }),
         tool('project-pdf', 'read_project_file', { path: 'Docs/Datasheet.pdf', attach: true, pages: '2' }),
       ],
-      4: tool('pdf', 'read_project_file', { path: 'Datasheet.pdf', page: 2, image: true }),
+      4: [
+        tool('pdf', 'read_project_file', { path: 'Datasheet.pdf', page: 2, image: true }),
+        tool('save-brief', 'save_project_brief', { brief: revisedBrief }),
+      ],
       6: tool('create', 'create_ic_symbol', {
         name: 'Datasheet part',
         pins: [
@@ -352,7 +356,7 @@ test('project chat sends the visible tab and reads linked references through pro
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await files.getByRole('button', { name: 'Datasheet.pdf' }).click();
   await expect.poll(() => page.evaluate(() => window.testMenuState)).toEqual({ project: true, editor: 'pdf' });
-  await prompt.fill('What pins are shown on this page?');
+  await prompt.fill('What pins are shown on this page? The fixture also verifies power pins.');
   await prompt.press('Enter');
   await expect(page.getByText('Datasheet read.', { exact: true })).toBeVisible();
   expect(requests[3].messages[0].content).toContain(projectBrief);
@@ -362,6 +366,10 @@ test('project chat sends the visible tab and reads linked references through pro
   expect(active.content[1].image_url.url).toMatch(/^data:image\/png;base64,/);
   expect(requests[4].messages.find((message) => message.tool_call_id === 'pdf').content)
     .toContain('Pin 1 VCC, pin 2 GND');
+  const briefReceipt = requests[4].messages.find((message) => message.tool_call_id === 'save-brief');
+  expect(JSON.parse(briefReceipt.content)).toEqual({ saved: true, brief: revisedBrief });
+  expect(requests[4].messages[0].content).toContain(revisedBrief);
+  await expect.poll(() => memoryReviews.find(({ user }) => user.includes('verifies power pins'))?.collectBrief).toBe(false);
 
   const drawing = page.getByLabel('Open files').getByRole('button', { name: /^Close .*\.d[sz]n$/i });
   if (await drawing.count()) await drawing.click();
@@ -372,6 +380,7 @@ test('project chat sends the visible tab and reads linked references through pro
   expect(requests[5].messages.filter((message) => message.role === 'user').at(-1).content[0].text)
     .toContain('"editingTarget":null');
   await page.getByRole('button', { name: 'Project memory', exact: true }).click();
+  await expect(memoryView.getByText(revisedBrief, { exact: true })).toBeVisible();
   const existing = memoryView.getByRole('listitem').filter({ hasText: 'Existing project note.' });
   await existing.getByRole('button', { name: 'Delete memory', exact: true }).click();
   await expect(existing).toHaveCount(0);

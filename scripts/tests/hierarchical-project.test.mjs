@@ -32,7 +32,7 @@ test('project hierarchy scan indexes DSN and DZN, observes nested ignores and re
     writeFile(path.join(root, 'Ignored', 'Excluded.dsn'), xml('X2')),
     writeFile(path.join(root, 'Ignore.ignore.dsn'), xml('X3')),
   ]);
-  const marker = path.join(root, path.basename(root) + '.tcproject');
+  const marker = path.join(root, '.tcproject');
   await writeFile(marker, JSON.stringify({ vhdlOutputFolder: 'HDL', hierarchy: { version: 1 } }));
   const read = [];
   const settings = createProjectSettings({
