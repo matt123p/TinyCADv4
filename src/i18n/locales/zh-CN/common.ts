@@ -1,8 +1,8 @@
 const common = {
   ui: {
       "continueSavedChat": "继续聊天",
-      "projectChatHistoryLoadFailed": "无法加载项目的聊天记录。",
-      "projectChatHistorySaveFailed": "无法保存项目的聊天记录。",
+      "projectChatHistoryLoadFailed": "无法加载聊天记录。",
+      "projectChatHistorySaveFailed": "无法保存聊天记录。",
       "platformAction3": "在文件管理器中打开",
       "platformAction2": "在文件资源管理器中打开",
       "platformAction1": "在访达中打开",

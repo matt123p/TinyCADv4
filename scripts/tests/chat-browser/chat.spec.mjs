@@ -201,6 +201,9 @@ test('project chat sends the visible tab and reads linked references through pro
     window.electronAPI.onProjectFoldersChanged = () => () => {};
     window.electronAPI.setEditorMenuState = (state) => { window.testMenuState = state; };
     window.electronAPI.projectFiles = async (request) => {
+      if (request.operation === 'app-chat-history' || request.operation === 'app-chat-transcript' ||
+          request.operation === 'save-app-chat-history')
+        throw new Error('Project chat must use only project history storage.');
       if (request.operation === 'chat-history') return [...history.values()].reverse();
       if (request.operation === 'chat-recall') return { memories };
       if (request.operation === 'chat-project-brief') {
@@ -1054,6 +1057,32 @@ test('chat renders Markdown safely and sends the selected model and thinking eff
 
 test('chat history survives reload and arrow keys recall editable prompts', async ({ page }) => {
   let requests = 0;
+  await page.evaluate(async () => {
+    const key = 'tinycad.chat.history.v1:';
+    const local = {
+      id: 'legacy-standalone', messages: [{ role: 'user', text: 'Imported desktop conversation' }],
+    };
+    localStorage.setItem(key, JSON.stringify([local]));
+    const chat = {
+      ...local, messages: [{ ...local.messages[0],
+        attachments: [{ name: 'old.png', mime: 'image/png', data: 'aGVsbG8=' }] }],
+    };
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('tinycad.chat.history', 1);
+      open.onerror = () => reject(open.error);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore('chats');
+        open.result.createObjectStore('overview');
+      };
+      open.onsuccess = () => {
+        const transaction = open.result.transaction(['chats', 'overview'], 'readwrite');
+        transaction.onabort = () => reject(transaction.error);
+        transaction.oncomplete = () => { open.result.close(); resolve(); };
+        transaction.objectStore('chats').put(chat, [key, local.id]);
+        transaction.objectStore('overview').put({ ...local, overview: true }, [key, local.id]);
+      };
+    });
+  });
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-6.1-sol' }] } }),
   );
@@ -1062,7 +1091,9 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
     const content = request.messages.filter(({ role }) => role === 'user').at(-1).content;
     const prompt = (typeof content === 'string' ? content : content[0].text).split('\n')[0];
     if (prompt === 'Continue with R2') {
-      expect(request.messages.some(({ role, content }) => role === 'user' && content[0].text === 'Explain R1')).toBe(true);
+      const earlier = request.messages.find(({ role, content }) =>
+        role === 'user' && content[0].text.split('\n')[0] === 'Explain R1');
+      expect(earlier.content[0].text).toContain('TinyCAD active editor reference');
       expect(request.messages.some(({ role, content }) => role === 'assistant' && content === 'Reply to Explain R1')).toBe(true);
     }
     requests++;
@@ -1091,8 +1122,13 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
   const history = page.getByRole('button', { name: 'Chat history', exact: true });
   await history.click();
   await expect(page.getByRole('region', { name: 'Chat history' }).getByRole('button')).toHaveText([
-    'Explain C1', 'Explain R1',
+    'Explain C1', 'Explain R1', 'Imported desktop conversation',
   ]);
+  expect(await page.evaluate(() => localStorage.getItem('tinycad.chat.history.v1:'))).toBeNull();
+  const imported = await page.evaluate(() => window.electronAPI.projectFiles({
+    operation: 'app-chat-transcript', chatId: 'legacy-standalone',
+  }));
+  expect(imported.messages[0].attachments[0].data).toBe('aGVsbG8=');
   await page.getByRole('button', { name: 'Explain R1', exact: true }).click();
   await expect(page.getByText('Reply to Explain R1', { exact: true })).toBeVisible();
   await history.click();
@@ -1145,9 +1181,14 @@ test('chat history survives reload and arrow keys recall editable prompts', asyn
   await message.press('Enter');
   await expect(page.getByText('Reply to Continue with R2', { exact: true })).toBeVisible();
   await expect(page.getByText('Reply to Explain R1', { exact: true })).toBeVisible();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tinycad.chat.history.v1:')));
-  expect(saved.filter(({ messages }) => messages[0].text === 'Explain R1')).toHaveLength(1);
-  expect(saved.find(({ messages }) => messages[0].text === 'Explain R1').messages.at(-1).text).toBe('Reply to Continue with R2');
+  await expect.poll(() => page.evaluate(async () => {
+    const saved = await window.electronAPI.projectFiles({ operation: 'app-chat-history' });
+    const threads = saved.filter(({ messages }) => messages[0].text === 'Explain R1');
+    return Promise.all(threads.map(async ({ id }) => {
+      const chat = await window.electronAPI.projectFiles({ operation: 'app-chat-transcript', chatId: id });
+      return chat.messages.at(-1).text;
+    }));
+  })).toEqual(['Reply to Continue with R2']);
 });
 
 test('create then insert a symbol preserves the current circuit and supports wiring, editing and Undo', async ({
@@ -3125,7 +3166,7 @@ test('bundled library search injects the catalog and places original SPICE symbo
   expect(skill).toContain('search_bundled_symbols BEFORE the online search_symbols');
   expect(requested).toEqual([]); // The runtime catalog does not eagerly load SQLite.
   const before = await snapshot(page);
-  const all = (await run(page, 'search_bundled_symbols', { query: 'resistor' })).data;
+  const { data: all, retainedComponents } = await run(page, 'search_bundled_symbols', { query: 'resistor' });
   expect(all.complete).toBe(true);
   expect(all.searchedLibraries.sort()).toEqual(['digital', 'spice']);
   const resistor = all.symbols.find(symbol => symbol.name === 'Resistor');
@@ -3138,6 +3179,9 @@ test('bundled library search injects the catalog and places original SPICE symbo
   const batch = (await run(page, 'search_bundled_symbols', { queries: ['Resistor', 'Capacitor'], libraryId: 'spice' })).data;
   expect(requested).toEqual(['spice']);
   expect(batch.results.map(({ symbols }) => symbols[0].name)).toEqual(['Resistor', 'Capacitor']);
+  expect(retainedComponents.some(({ componentId, definition }) =>
+    componentId === resistor.componentId && definition.includes('<TinyCAD'))).toBe(true);
+  await page.evaluate((components) => window.chatTest.restoreToolContext(components), retainedComponents);
   const read = (await run(page, 'drawing_context')).data;
   const placed = (await run(page, 'place_from_library', { baseRevision: read.revision, components: [
     { componentId: resistor.componentId, reference: 'R1', x: 40, y: 60 },

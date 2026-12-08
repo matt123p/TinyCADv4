@@ -1,8 +1,8 @@
 const common = {
   ui: {
       "continueSavedChat": "Chat fortsetzen",
-      "projectChatHistoryLoadFailed": "Der Chatverlauf des Projekts konnte nicht geladen werden.",
-      "projectChatHistorySaveFailed": "Der Chatverlauf des Projekts konnte nicht gespeichert werden.",
+      "projectChatHistoryLoadFailed": "Der Chatverlauf konnte nicht geladen werden.",
+      "projectChatHistorySaveFailed": "Der Chatverlauf konnte nicht gespeichert werden.",
       "platformAction3": "Im Dateimanager öffnen",
       "platformAction2": "Im Datei-Explorer öffnen",
       "platformAction1": "Im Finder öffnen",

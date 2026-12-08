@@ -1,8 +1,8 @@
 const common = {
   ui: {
       "continueSavedChat": "チャットを続ける",
-      "projectChatHistoryLoadFailed": "プロジェクトのチャット履歴を読み込めませんでした。",
-      "projectChatHistorySaveFailed": "プロジェクトのチャット履歴を保存できませんでした。",
+      "projectChatHistoryLoadFailed": "チャット履歴を読み込めませんでした。",
+      "projectChatHistorySaveFailed": "チャット履歴を保存できませんでした。",
       "platformAction3": "ファイルマネージャーで開く",
       "platformAction2": "エクスプローラーで開く",
       "platformAction1": "Finderで開く",

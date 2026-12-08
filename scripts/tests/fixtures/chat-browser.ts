@@ -1,5 +1,5 @@
 import { store } from '../../../src/startup';
-import { createEditorTools } from '../../../src/chat/tools';
+import { createEditorTools, type ChatArtifact } from '../../../src/chat/tools';
 import { ioXML } from '../../../src/io/ioXml';
 import {
   actionSetDocument,
@@ -13,14 +13,18 @@ import { readAttachments } from '../../../src/chat/attachments';
 import { activateProjectFolder } from '../../../src/io/projects';
 import { openSchematicTabs } from '../../../src/state/schematicTabs';
 const downloads: unknown[] = [];
-const execute = createEditorTools(store, (file) => {
+const download = (file: ChatArtifact) => {
   downloads.push({
     name: file.name,
     bytes: file.blob.size,
     type: file.blob.type,
   });
-});
+};
+let execute = createEditorTools(store, download);
 (window as any).chatTest = {
+  restoreToolContext(components: Parameters<typeof createEditorTools>[4]) {
+    execute = createEditorTools(store, download, undefined, undefined, components);
+  },
   clickSchematic(x: number, y: number) {
     for (const event of ['mousemove', 'lbuttondown', 'lbuttonup'])
       store.dispatch(actionEditorEvent(event, [x, y], [0, 0], [x, y], { x, y }, 0));

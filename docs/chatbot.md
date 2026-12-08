@@ -51,13 +51,13 @@ without storing credentials. Popups support Escape and contain keyboard focus.
 The header's **pencil in a box** starts a new chat and clears the draft/attachments.
 The **Chat history** button opens past conversations with replies, tool arguments
 and results, activity, and any reasoning the provider exposed.
-Project conversations and available token counts are saved in `.tc/project.sqlite`. Older transcripts
-migrate from the app or browser profile on first use. Standalone history keeps the
-latest 20 conversations in the profile, subject to browser storage limits.
-Archived attachment names identify the files used in a conversation.
+Project conversations are saved in `.tc/project.sqlite`. On TinyCAD Desktop,
+single-file conversations are saved in `chat-history.sqlite` in Electron's
+per-user app data folder. Existing desktop single-file history is imported on
+first use. Browser single-file history uses IndexedDB.
 Open a saved conversation and select **Continue chat** to send a follow-up in
-the same thread. The assistant uses the saved discussion and tool results as
-context. Reattach any file you want it to inspect again.
+the same thread. The assistant uses the saved discussion, tool results, and
+available original attachments as context.
 Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow**
 from the last line to move toward the original draft. The arrows move the caret
 normally within multiline and wrapped prompts.
@@ -76,9 +76,12 @@ detail. TinyCAD adds `/.tc/`
 to the project's `.gitignore` when it creates local data. Commit the shared
 `.tcproject` settings and the ignore rule with the project.
 
-Project chats save completed tool results as the turn runs. Continuing a chat
-uses the discussion and recent useful tool receipts. The full transcript stays
-in chat history. A turn stops after repeated unchanged checks or five minutes
+TinyCAD saves the complete chat record as the turn runs, including tool results,
+attachments and previews, editor references, web activity, and retained symbols.
+Continuing a chat restores the saved context. When a model needs
+compaction to fit its context window, it can retrieve exact records and original
+files from the full transcript with `read_chat_history`. A turn stops after
+repeated unchanged checks or 10 minutes
 without a visible reply or completed edit.
 
 Long conversations compact automatically. TinyCAD uses OpenAI's Responses API

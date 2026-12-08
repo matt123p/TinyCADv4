@@ -490,8 +490,10 @@ test('workspace lists, reads, and searches project references within the open pr
   assert.equal((await request(url, { operation: 'chat-create-design', project, relative: 'Docs/New.dsn' }, 'overwrite')).status, 409);
   assert.equal((await request(url, { operation: 'chat-create-design', project, relative: '../Outside.dsn' }, design)).status, 400);
   const chat = { id: 'design-chat', messages: [
-    { role: 'user', text: 'Where is ground?' },
-    { role: 'assistant', reasoning: 'Check the design.', calls: [{ id: 'lookup', name: 'read_netlist', arguments: {} }], usage: { inputTokens: 18 } },
+    { role: 'user', text: 'Where is ground?', editorContext: { data: { target: 'Board.dsn' } },
+      attachments: [{ name: 'schematic.png', mime: 'image/png', data: 'aGVsbG8=' }] },
+    { role: 'assistant', reasoning: 'Check the design.', calls: [{ id: 'lookup', name: 'read_netlist', arguments: {} }],
+      native: { responses: [{ type: 'reasoning', encrypted_content: 'opaque' }] }, usage: { inputTokens: 18 } },
     { role: 'tool', call: { id: 'lookup', name: 'read_netlist', arguments: {} }, result: { data: { ground: '0' } } },
     { role: 'assistant', text: 'Ground is net 0.' },
   ] };

@@ -451,6 +451,7 @@ function createWindow({ openAbout = false } = {}) {
     registerProjectFiles({
       ipcMain, getWindow: () => mainWindow, dialog, shell, store,
       documents: app.getPath('documents'), onRecentProjectsChanged: () => refreshMenu(),
+      userData: app.getPath('userData'),
       exampleSources,
       onForgetRecentDrawing: removeRecentFile,
       openLibrary: spawnNewWindow,

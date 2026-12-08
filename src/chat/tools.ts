@@ -78,12 +78,14 @@ export function createEditorTools(
   artifact: (file: ChatArtifact) => void,
   native = nativeCall,
   send = fetchOnlineLibrary,
+  restored: StoredComponent[] = [],
 ): ToolExecutor {
   const revisions = new WeakMap<
     object,
     { library: object; symbol: object; value: string }[]
   >();
-  const components = new Map<string, StoredComponent>();
+  const components = new Map(restored.map((component) => [component.componentId, { ...component }]));
+  const updatedComponents = new Set<string>();
   const retain = (
     component: Omit<StoredComponent, 'componentId'>,
   ): StoredComponent => {
@@ -91,6 +93,7 @@ export function createEditorTools(
       throw new Error('Component session is full. Start a new chat.');
     const saved = { ...component, componentId: crypto.randomUUID() };
     components.set(saved.componentId, saved);
+    updatedComponents.add(saved.componentId);
     return saved;
   };
   let nextRevision = 1;
@@ -267,6 +270,7 @@ export function createEditorTools(
       children(root).find((n) => n.nodeName === 'SYMBOL'),
     );
     asset.definition = definition;
+    updatedComponents.add(asset.componentId);
     asset.reference =
       fields
         .find((n) => n.getAttribute('description') === 'Ref')
@@ -334,7 +338,7 @@ export function createEditorTools(
     const asset = await resolveComponent(args.componentId, signal);
     return { symbol: componentTarget(asset), componentId: asset.componentId };
   };
-  return async (name, input, signal) => {
+  const execute: ToolExecutor = async (name, input, signal) => {
     const spec = toolSpecs.find((t) => t.name === name);
     if (!spec) throw new Error(`Unknown tool ${name}.`);
     checkArguments(input, spec.parameters);
@@ -1019,5 +1023,18 @@ export function createEditorTools(
     )
       args.definition ??= currentXml();
     return renderResult(await native(name, args, signal), args, signal);
+  };
+  return async (name, input, signal) => {
+    let result;
+    try {
+      result = await execute(name, input, signal);
+    } catch (error) {
+      if (!updatedComponents.size) throw error;
+      result = { error: true, data: { error: error instanceof Error ? error.message : 'Tool failed' } };
+    }
+    if (!updatedComponents.size) return result;
+    const retainedComponents = [...updatedComponents].map((id) => ({ ...components.get(id)! }));
+    updatedComponents.clear();
+    return { ...result, retainedComponents };
   };
 }

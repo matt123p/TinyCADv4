@@ -365,7 +365,10 @@ export async function readChatGPTResponse(
           ? 'Searched the web'
           : 'Searching the web'
       }${detail ? ` · ${detail}` : ''}`;
-      progress?.({ kind: 'web-search', text: draft });
+      progress?.({
+        kind: 'web-search', text: draft,
+        ...(event.type === 'response.output_item.done' ? { data: event.item } : {}),
+      });
     }
     if (event.type === 'response.output_text.delta') text += event.delta;
     if (event.type === 'response.reasoning_summary_text.delta')

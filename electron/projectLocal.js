@@ -36,20 +36,26 @@ function withDatabase(root, write, action) {
     ignoreLocalDirectory(root);
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   }
+  return withLocalDatabase(filename, write, true, action);
+}
+
+function withLocalDatabase(filename, write, project, action) {
+  if (!regularFile(filename) && !write) return;
   for (const suffix of ['-journal', '-wal', '-shm']) regularFile(filename + suffix);
   const db = new DatabaseSync(filename, { readOnly: !write });
   try {
     db.exec('PRAGMA busy_timeout = 2000');
     if (write && db.prepare('PRAGMA user_version').get().user_version === 0) db.exec(`
       BEGIN IMMEDIATE;
-      CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS chats (
         id TEXT PRIMARY KEY, updated INTEGER NOT NULL, messages TEXT NOT NULL
       );
+      ${project ? `
+      CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS memories (
         id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL
       );
-      CREATE VIRTUAL TABLE IF NOT EXISTS memory_search USING fts5(note);
+      CREATE VIRTUAL TABLE IF NOT EXISTS memory_search USING fts5(note);` : ''}
       PRAGMA user_version = 1;
       COMMIT;
     `);
@@ -72,16 +78,16 @@ export function writeProjectLocal(root, key, value) {
 }
 
 
-export function projectChatHistory(root, chatId) {
+function readChatHistory(database, chatId) {
   if (chatId !== undefined) {
     if (typeof chatId !== 'string' || !chatId || chatId.length > 128)
       throw new Error('Invalid project chat ID.');
-    return withDatabase(root, false, (db) => {
+    return database(false, (db) => {
       const row = db.prepare('SELECT messages FROM chats WHERE id = ?').get(chatId);
       return row ? { id: chatId, messages: JSON.parse(row.messages) } : null;
     }) ?? null;
   }
-  return withDatabase(root, false, (db) => db.prepare(`
+  return database(false, (db) => db.prepare(`
     SELECT id, (SELECT json_group_array(json_object(
       'role', 'user', 'text', json_extract(value, '$.text'),
       'activityStarted', json_extract(value, '$.activityStarted')
@@ -90,7 +96,7 @@ export function projectChatHistory(root, chatId) {
   `).all().map(({ id, prompts }) => ({ id, messages: JSON.parse(prompts), overview: true }))) ?? [];
 }
 
-export function saveProjectChat(root, data, importing) {
+function saveChat(database, data, importing) {
   if (!(data instanceof Uint8Array) || data.byteLength > MAX_PROJECT_CHAT_BYTES)
     throw new Error('Invalid or oversized project chat history.');
   let chat;
@@ -107,7 +113,7 @@ export function saveProjectChat(root, data, importing) {
         (message.activityStarted !== undefined && !Number.isSafeInteger(message.activityStarted))))
     throw new Error('Invalid project chat history.');
   const { id, messages } = chat;
-  withDatabase(root, true, (db) => {
+  database(true, (db) => {
     const upsert = db.prepare(importing
       ? 'INSERT OR IGNORE INTO chats VALUES (?, ?, ?)'
       : 'INSERT INTO chats VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET updated = excluded.updated, messages = excluded.messages');
@@ -124,6 +130,34 @@ export function saveProjectChat(root, data, importing) {
     }
   });
   return null;
+}
+
+export function projectChatHistory(root, chatId) {
+  return readChatHistory((write, action) => withDatabase(root, write, action), chatId);
+}
+
+export function saveProjectChat(root, data, importing) {
+  return saveChat((write, action) => withDatabase(root, write, action), data, importing);
+}
+
+export function appChatHistory(directory, request) {
+  const filename = path.join(directory, 'chat-history.sqlite');
+  const database = (write, action) => {
+    if (write) {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      if (!regularFile(filename)) {
+        try {
+          fs.closeSync(fs.openSync(filename, 'wx', 0o600));
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+        }
+      }
+    }
+    return withLocalDatabase(filename, write, false, action);
+  };
+  return request.operation === 'save-app-chat-history'
+    ? saveChat(database, request.data, request.importing)
+    : readChatHistory(database, request.operation === 'app-chat-transcript' ? request.chatId : undefined);
 }
 
 export function projectMemory(root, { operation, note, query = '', offset = 0, id }) {

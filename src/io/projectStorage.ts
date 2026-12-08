@@ -102,6 +102,9 @@ export type ProjectStorageRequest =
   | { operation: 'chat-history'; project: string }
   | { operation: 'chat-transcript'; project: string; chatId: string }
   | { operation: 'save-chat-history'; project: string; data: Uint8Array; importing?: boolean }
+  | { operation: 'app-chat-history' }
+  | { operation: 'app-chat-transcript'; chatId: string }
+  | { operation: 'save-app-chat-history'; data: Uint8Array; importing?: boolean }
   | { operation: 'chat-remember'; project: string; note: string }
   | { operation: 'chat-recall'; project: string; query?: string; offset?: number }
   | { operation: 'chat-forget'; project: string; id: number }
@@ -196,6 +199,9 @@ export interface ProjectStorageResult {
   'chat-history': SavedChat[];
   'chat-transcript': SavedChat | null;
   'save-chat-history': null;
+  'app-chat-history': SavedChat[];
+  'app-chat-transcript': SavedChat | null;
+  'save-app-chat-history': null;
   'chat-remember': { id: number };
   'chat-recall': { memories: { id: number; note: string }[]; nextOffset?: number };
   'chat-forget': { removed: boolean };

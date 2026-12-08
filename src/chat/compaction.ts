@@ -28,7 +28,8 @@ export async function summarizeChat(
 ) {
   let summary = prior;
   const excerpts = history.map((message) => {
-    const files = [...(message.attachments ?? []), ...(message.result?.attachments ?? [])];
+    const files = [...(message.attachments ?? []), ...(message.editorContext?.attachments ?? []),
+      ...(message.result?.attachments ?? []), ...(message.result?.images ?? [])];
     return JSON.stringify({
       role: message.role,
       text: excerpt(message.text ?? '', 2200),

@@ -7,7 +7,7 @@ import { createDesignExportHandler } from './designExports.js';
 import { createProjectSettings, removeProjectSetting } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
-import { projectChatHistory, projectMemory, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
+import { appChatHistory, projectChatHistory, projectMemory, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
 import { searchProjectFiles } from './projectSearch.js';
 import { installProjectExample } from './bundledExamples.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
@@ -37,6 +37,7 @@ export function createProjectFiles({
   shell,
   store,
   documents,
+  userData,
   takeProjectOpen,
   onRecentProjectsChanged,
   onForgetRecentDrawing,
@@ -208,6 +209,10 @@ export function createProjectFiles({
   const handleProjectLibraries = createProjectLibraryHandler({ dialog, store, openedRoots, within, ...projectSettings });
   const scanHierarchy = createHierarchyIndex({ readFile, ...projectSettings });
   async function handle(window, request, event) {
+    if (['app-chat-history', 'app-chat-transcript', 'save-app-chat-history'].includes(request.operation)) {
+      if (!userData) throw new Error('Desktop chat history is unavailable.');
+      return appChatHistory(userData, request);
+    }
     if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'chat-clear-memories', 'chat-project-brief', 'project-local-preference'].includes(request.operation)) {
       const { project, operation } = request;
       if (!openedRoots.has(project)) throw new Error('Open a project folder first.');

@@ -1,10 +1,76 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { loadComponent } from './load-component.mjs';
 import * as projectFiles from '../../shared/projectFiles.js';
 import { recentProjectFolders, registerProjectFiles } from '../../electron/projectFiles.js';
+
+test('desktop single-file chat history uses the app data SQLite database independently of projects', async (t) => {
+  const tmp = path.resolve('.tmp');
+  await mkdir(tmp, { recursive: true });
+  const directory = await mkdtemp(path.join(tmp, 'desktop-chat-history-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const userData = path.join(directory, 'Profile');
+  const project = path.join(directory, 'Project');
+  await mkdir(project);
+  const mainFrame = {};
+  const webContents = { mainFrame };
+  let handle;
+  const options = {
+    ipcMain: { handle: (_, callback) => { handle = callback; } },
+    getWindow: () => ({ webContents }),
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [project] }) },
+    store: { get: (_, fallback) => fallback, set() {} },
+    documents: directory, userData,
+  };
+  registerProjectFiles(options);
+  const request = (payload) => handle({ sender: webContents, senderFrame: mainFrame }, payload);
+  const encode = (chat) => new TextEncoder().encode(JSON.stringify(chat));
+  const chat = { id: 'same-id', messages: [
+    { role: 'user', text: 'Check this reference', attachments: [{ name: 'reference.png', mime: 'image/png', data: 'aGVsbG8=' }] },
+    { role: 'assistant', text: 'Saved response.' },
+  ] };
+  assert.deepEqual(await request({ operation: 'app-chat-history' }), []);
+  await request({ operation: 'save-app-chat-history', data: encode(chat) });
+  await request({ operation: 'save-app-chat-history', data: encode({
+    ...chat, messages: [{ role: 'user', text: 'Older import' }],
+  }), importing: true });
+  registerProjectFiles(options);
+  assert.deepEqual(await request({ operation: 'app-chat-transcript', chatId: chat.id }), chat);
+  assert.deepEqual(await request({ operation: 'app-chat-history' }), [{
+    id: chat.id, overview: true,
+    messages: [{ role: 'user', text: 'Check this reference', activityStarted: null }],
+  }]);
+  const database = new DatabaseSync(path.join(userData, 'chat-history.sqlite'), { readOnly: true });
+  try {
+    assert.deepEqual(database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all()
+      .map(({ name }) => name), ['chats']);
+  } finally {
+    database.close();
+  }
+  await assert.rejects(readFile(path.join(userData, '.gitignore')), { code: 'ENOENT' });
+  await request({ operation: 'choose-project-folder' });
+  assert.deepEqual(await request({ operation: 'chat-history', project }), []);
+  const projectChat = { ...chat, messages: [{ role: 'user', text: 'Project chat' }] };
+  await request({ operation: 'save-chat-history', project, data: encode(projectChat) });
+  assert.deepEqual(await request({ operation: 'chat-transcript', project, chatId: chat.id }), projectChat);
+  assert.deepEqual(await request({ operation: 'app-chat-transcript', chatId: chat.id }), chat);
+
+  const note = 'R1 is the input resistor.';
+  const brief = 'A circuit for checking the input stage.';
+  await request({ operation: 'chat-remember', project, note });
+  await request({ operation: 'chat-project-brief', project, brief });
+  const projectDatabase = path.join(project, '.tc', 'project.sqlite');
+  const contents = await readFile(projectDatabase);
+  await request({ operation: 'save-app-chat-history', data: encode({ ...chat, id: 'another-standalone-chat' }) });
+  assert.deepEqual(await readFile(projectDatabase), contents);
+  assert.deepEqual(await request({ operation: 'chat-transcript', project, chatId: chat.id }), projectChat);
+  assert.deepEqual((await request({ operation: 'chat-recall', project })).memories.map((entry) => entry.note), [note]);
+  assert.deepEqual(await request({ operation: 'chat-project-brief', project }), { brief });
+  assert.equal(await readFile(path.join(project, '.gitignore'), 'utf8'), '/.tc/\n');
+});
 
 test('VHDL export writes to the configured Electron project folder', async (t) => {
   const tmp = path.resolve('.tmp');

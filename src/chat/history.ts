@@ -7,8 +7,6 @@ export interface SavedChat {
   overview?: boolean;
 }
 
-const historyLimit = 20;
-
 export function loadChatHistory(key: string): SavedChat[] | undefined {
   try {
     const history = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -29,18 +27,12 @@ export function loadChatHistory(key: string): SavedChat[] | undefined {
 }
 
 export function chatTranscript(id: string, messages: ChatMessage[]): SavedChat {
-  // Save the visible conversation and provenance. Provider continuation
-  // state and binary attachments belong to the live session.
-  const attachments = (files: ChatMessage['attachments']) => files?.map(({ name, mime }) => ({ name, mime, data: '' }));
   return {
     id,
-    messages: messages.map(({ role, text, calls, call, result, activityStarted,
-      lastActivity, status, progress, reasoning, webSearches, usage, attachments: files }) => ({
-      role, text, calls, call, activityStarted, lastActivity,
-      status: status === 'working' ? 'stopped' : status, progress,
-      reasoning, webSearches, usage, attachments: attachments(files),
-      result: result && { data: result.data, error: result.error,
-        attachments: attachments(result.attachments ?? result.images) },
+    messages: messages.map((message) => ({
+      ...message,
+      status: message.status === 'working' ? 'stopped' : message.status,
+      progress: message.progress?.slice(),
     })),
   };
 }
@@ -62,17 +54,98 @@ export async function loadProjectChatHistory(project: string, legacyKey: string)
   return projectRequest({ operation: 'chat-history', project });
 }
 
-export function saveChatHistory(key: string, history: SavedChat[], chat: SavedChat): SavedChat[] {
-  const saved = loadChatHistory(key) ?? [];
-  const known = new Set(saved.map((entry) => entry.id));
-  const previous = [...saved, ...history.filter((entry) => !known.has(entry.id))];
-  const next = [chat, ...previous.filter((entry) => entry.id !== chat.id)].slice(0, historyLimit);
+export function saveAppChatHistory(chat: SavedChat, importing = false) {
+  return projectRequest({
+    operation: 'save-app-chat-history', importing,
+    data: new TextEncoder().encode(JSON.stringify(chat)),
+  });
+}
+
+export async function loadAppChatHistory(legacyKey: string) {
+  let stored: SavedChat[];
   try {
-    localStorage.setItem(key, JSON.stringify(next));
+    stored = await loadLocalChatHistory(legacyKey);
   } catch {
-    // Keep history available in the panel if storage is full or disabled.
+    stored = loadChatHistory(legacyKey) ?? [];
   }
-  return next;
+  for (const entry of stored) {
+    const chat = entry.overview ? await loadLocalChatTranscript(legacyKey, entry.id) : entry;
+    if (!chat) throw new Error('The previous desktop chat is unavailable.');
+    await saveAppChatHistory(chat, true);
+  }
+  const imported = stored.filter(({ overview }) => overview);
+  if (imported.length) {
+    try {
+      const db = await openLocalChatDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction([localChatStore, localChatIndex], 'readwrite');
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject(transaction.error);
+        for (const { id } of imported) {
+          transaction.objectStore(localChatStore).delete([legacyKey, id]);
+          transaction.objectStore(localChatIndex).delete([legacyKey, id]);
+        }
+      });
+    } catch { /* The SQLite import already succeeded. Retrying it is safe. */ }
+  }
+  if (stored.length) {
+    try { localStorage.removeItem(legacyKey); } catch { /* Import is safe to repeat. */ }
+  }
+  return projectRequest({ operation: 'app-chat-history' });
+}
+
+const localChatStore = 'chats';
+const localChatIndex = 'overview';
+let localDatabase: Promise<IDBDatabase>;
+function openLocalChatDatabase() {
+  return (localDatabase ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('tinycad.chat.history', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(localChatStore);
+      request.result.createObjectStore(localChatIndex);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }));
+}
+
+export async function loadLocalChatHistory(key: string): Promise<SavedChat[]> {
+  const db = await openLocalChatDatabase();
+  const stored = await new Promise<SavedChat[]>((resolve, reject) => {
+    const request = db.transaction(localChatIndex).objectStore(localChatIndex)
+      .getAll(IDBKeyRange.bound([key], [key, []]));
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const ids = new Set(stored.map(({ id }) => id));
+  const legacy = (loadChatHistory(key) ?? []).filter(({ id }) => !ids.has(id));
+  return [...stored, ...legacy].sort((a, b) =>
+    (b.messages.findLast(({ role }) => role === 'user')?.activityStarted ?? 0) -
+    (a.messages.findLast(({ role }) => role === 'user')?.activityStarted ?? 0));
+}
+
+export async function loadLocalChatTranscript(key: string, id: string): Promise<SavedChat | undefined> {
+  const db = await openLocalChatDatabase();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(localChatStore).objectStore(localChatStore).get([key, id]);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function saveLocalChatHistory(key: string, chat: SavedChat) {
+  const db = await openLocalChatDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction([localChatStore, localChatIndex], 'readwrite');
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.objectStore(localChatStore).put(chat, [key, chat.id]);
+    transaction.objectStore(localChatIndex).put({
+      id: chat.id, overview: true,
+      messages: chat.messages.filter(({ role }) => role === 'user')
+        .map(({ role, text, activityStarted }) => ({ role, text, activityStarted })),
+    }, [key, chat.id]);
+  });
 }
 
 export function previousPrompts(history: SavedChat[]): string[] {

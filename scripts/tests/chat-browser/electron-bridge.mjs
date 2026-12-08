@@ -21,6 +21,21 @@ export async function installElectronBridge(page) {
       setMenuMode() {},
       openExternal: async url => { window.open(url, '_blank'); },
       chatSecret: async () => ({ result: { secure: false } }),
+      async projectFiles(request) {
+        const key = 'test:electron:app-chat-history';
+        const chats = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+        if (request.operation === 'app-chat-history')
+          return chats.map(({ id, messages }) => ({ id, overview: true,
+            messages: messages.filter(({ role }) => role === 'user') }));
+        if (request.operation === 'app-chat-transcript')
+          return chats.find(({ id }) => id === request.chatId) ?? null;
+        if (request.operation === 'save-app-chat-history') {
+          const chat = JSON.parse(new TextDecoder().decode(request.data));
+          if (!request.importing || !chats.some(({ id }) => id === chat.id))
+            sessionStorage.setItem(key, JSON.stringify([chat, ...chats.filter(({ id }) => id !== chat.id)]));
+          return null;
+        }
+      },
       async chatgptAccount(operation, args) {
         const session = operation === 'session';
         const response = await fetch('/api/chat/chatgpt/account', {

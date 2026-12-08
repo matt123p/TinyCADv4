@@ -35,14 +35,18 @@ import {
 } from '../../chat/models';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'react-redux';
-import { ChatSession } from '../../chat/session';
+import { ChatSession, chatHistoryTool } from '../../chat/session';
 import {
   loadChatHistory,
   type SavedChat,
   loadProjectChatHistory,
   chatTranscript,
   previousPrompts,
-  saveChatHistory,
+  saveLocalChatHistory,
+  loadLocalChatHistory,
+  loadLocalChatTranscript,
+  loadAppChatHistory,
+  saveAppChatHistory,
   saveProjectChatHistory,
 } from '../../chat/history';
 import { isOnPromptEdge } from './promptCaret';
@@ -166,8 +170,9 @@ export const ChatPanel: React.FC<{
   const [restoring, setRestoring] = useState(hasChatSecretStorage);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const projectId = project?.root.id;
+  const appHistory = process.env.TARGET_SYSTEM === 'electron' && !projectId;
   const historyKey = `tinycad.chat.history.v1:${project?.root.id ?? ''}`;
-  const [history, setHistory] = useState(() => projectId ? [] : loadChatHistory(historyKey) ?? []);
+  const [history, setHistory] = useState<SavedChat[]>([]);
   const [historyError, setHistoryError] = useState('');
   const projectHistoryWork = useRef(Promise.resolve());
   const [showHistory, setShowHistory] = useState(false);
@@ -216,47 +221,47 @@ export const ChatPanel: React.FC<{
     promptSelection.current = undefined;
   }, [input]);
   useEffect(() => {
-    if (projectId) {
-      if (!open) return;
-      let mounted = true;
-      projectHistoryWork.current = projectHistoryWork.current.then(async () => {
-        const stored = await loadProjectChatHistory(projectId, historyKey);
-        if (!Array.isArray(stored)) throw new Error('Invalid project chat history.');
-        if (mounted) {
-          const active = chatId.current && session.current
-            ? chatTranscript(chatId.current, session.current.messages)
-            : undefined;
-          setHistory(active?.messages.length
-            ? [active, ...stored.filter(({ id }) => id !== active.id)]
-            : stored);
-          setHistoryError('');
-        }
-      }).catch(() => {
-        if (mounted) setHistoryError(uiText("Could not load project chat history."));
-      });
-      return () => { mounted = false; };
-    }
-    const syncHistory = (event: StorageEvent) => {
-      if (event.key !== historyKey) return;
-      const stored = loadChatHistory(historyKey);
-      if (stored) setHistory(stored);
-    };
-    window.addEventListener('storage', syncHistory);
-    return () => window.removeEventListener('storage', syncHistory);
-  }, [historyKey, open, projectId, showHistory]);
+    if (!open) return;
+    let mounted = true;
+    projectHistoryWork.current = projectHistoryWork.current.then(async () => {
+      const stored = projectId ? await loadProjectChatHistory(projectId, historyKey)
+        : appHistory ? await loadAppChatHistory(historyKey)
+        : await loadLocalChatHistory(historyKey);
+      if (!Array.isArray(stored)) throw new Error('Invalid chat history.');
+      if (mounted) {
+        const active = chatId.current && session.current
+          ? chatTranscript(chatId.current, session.current.messages)
+          : undefined;
+        setHistory(active?.messages.length
+          ? [active, ...stored.filter(({ id }) => id !== active.id)]
+          : stored);
+        setHistoryError('');
+      }
+    }).catch(() => {
+      if (mounted) {
+        setHistory((previous) => previous.length ? previous : loadChatHistory(historyKey) ?? []);
+        setHistoryError(uiText("Could not load chat history."));
+      }
+    });
+    return () => { mounted = false; };
+  }, [historyKey, open, projectId, appHistory, showHistory]);
   useEffect(() => {
-    if (!showHistory || !projectId || !viewedChatId || !viewedEntry?.overview) return;
+    if (!showHistory || !viewedChatId || !viewedEntry?.overview) return;
     let active = true;
-    void projectRequest({ operation: 'chat-transcript', project: projectId, chatId: viewedChatId })
+    const transcript = projectId
+      ? projectRequest({ operation: 'chat-transcript', project: projectId, chatId: viewedChatId })
+      : appHistory ? projectRequest({ operation: 'app-chat-transcript', chatId: viewedChatId })
+      : loadLocalChatTranscript(historyKey, viewedChatId);
+    void transcript
       .then((chat) => {
         if (!active) return;
         if (!chat?.messages.length || chat.id !== viewedChatId) throw new Error('Conversation unavailable.');
         setLoadedChat(chat);
       }).catch(() => {
-        if (active) setHistoryError(uiText("Could not load project chat history."));
+        if (active) setHistoryError(uiText("Could not load chat history."));
       });
     return () => { active = false; };
-  }, [showHistory, projectId, viewedChatId, viewedEntry?.overview]);
+  }, [showHistory, projectId, appHistory, historyKey, viewedChatId, viewedEntry?.overview]);
   useEffect(() => {
     const lifetime = new AbortController();
     memoryLifetime.current = lifetime;
@@ -574,7 +579,7 @@ export const ChatPanel: React.FC<{
             ...previous,
             { name: file.name, url, image: file.blob.type === 'image/png' },
           ]);
-        });
+        }, undefined, undefined, messages.flatMap(({ result }) => result?.retainedComponents ?? []));
         session.current = new ChatSession(
           () =>
             editorChatSystem({
@@ -586,7 +591,7 @@ export const ChatPanel: React.FC<{
               bundledLibraries:
                 bundledLibraries.getSnapshot().catalog?.libraries,
             }),
-          project ? [...toolSpecs, ...projectToolSpecs] : toolSpecs,
+          [...toolSpecs, chatHistoryTool, ...(project ? projectToolSpecs : [])],
           async (name, args, signal) => {
             const current = store.getState();
             const { project: scope } = turnContext.current;
@@ -690,10 +695,6 @@ export const ChatPanel: React.FC<{
       let checkpointQueued = false;
       const persist = (next: ChatMessage[]) => {
         const chat = chatTranscript(id, next);
-        if (!projectId) {
-          setHistory((previous) => saveChatHistory(historyKey, previous, chat));
-          return;
-        }
         setHistory((previous) => [chat, ...previous.filter((item) => item.id !== id)]);
         checkpoint = chat;
         if (checkpointQueued) return;
@@ -701,11 +702,14 @@ export const ChatPanel: React.FC<{
         projectHistoryWork.current = projectHistoryWork.current.then(async () => {
           const pending = checkpoint;
           checkpointQueued = false;
-          await saveProjectChatHistory(projectId, pending);
+          if (projectId) await saveProjectChatHistory(projectId, pending);
+          else if (appHistory) await saveAppChatHistory(pending);
+          else await saveLocalChatHistory(historyKey, pending);
           setHistoryError('');
-        }).catch(() => setHistoryError(uiText("Could not save project chat history.")));
+        }).catch(() => setHistoryError(uiText("Could not save chat history.")));
       };
       let savedLength = startOfTurn;
+      let savedAt = 0;
       try {
         await activeSession.send(
           prompt,
@@ -714,8 +718,9 @@ export const ChatPanel: React.FC<{
           abort.signal,
           (next) => {
             setMessages(next);
-            if (next.length > savedLength && (projectId || savedLength === startOfTurn)) {
+            if (next.length > savedLength || Date.now() - savedAt >= 5000) {
               savedLength = next.length;
+              savedAt = Date.now();
               persist(next);
             }
           },

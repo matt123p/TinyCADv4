@@ -1,8 +1,8 @@
 const common = {
   ui: {
       "continueSavedChat": "Continue chat",
-      "projectChatHistoryLoadFailed": "Could not load project chat history.",
-      "projectChatHistorySaveFailed": "Could not save project chat history.",
+      "projectChatHistoryLoadFailed": "Could not load chat history.",
+      "projectChatHistorySaveFailed": "Could not save chat history.",
       "chatHistory": "Chat history",
       "backToChatHistory": "Back to chat history",
       "noChatHistoryYet": "No chat history yet.",
