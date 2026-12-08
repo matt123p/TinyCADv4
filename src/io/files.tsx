@@ -59,7 +59,7 @@ import { pickWebFile } from './workspace/browserWorkspace';
 import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
 import { connectStorage, connectedStorage, providerOf, providerPath, storagePath, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
-import { wkrGenerateNetlist } from '../web-worker/worker';
+import { wkrGenerateNetlist, wkrGenerateNetlistForSave } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
 import { bindDrawingExports, designExportSource, driveExportLocation, isLocalDesignExport, rememberDriveExport, saveDesignExport } from './designExports';
 import type { DesktopDesignExport, DesignExportFormat } from './designExports';
@@ -390,8 +390,14 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
 }
 
 export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, saveAs = false, project?: string) {
-  const netlist = await wkrGenerateNetlist(drawing, !!project);
-  const updated = new updateDrawing().updateNetlistHints(drawing, netlist);
+  let updated = drawing;
+  try {
+    const netlist = await wkrGenerateNetlistForSave(drawing);
+    updated = new updateDrawing().updateNetlistHints(drawing, netlist);
+  } catch (error) {
+    // Net hints retain node numbering. The drawing can be saved with its existing hints.
+    console.warn('Saving with existing netlist hints.', error);
+  }
   const projectSave = supportsProjects && file.projectVersion && !saveAs;
   let bytes = await encodeDrawing(updated, projectSave ? (/\.dzn$/i.test(file.name) ? 'zip-v1' : 'xml') : undefined);
   if (project) {
@@ -446,7 +452,7 @@ async function internalfileSave(
     dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
     rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
-      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
+      void bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
         dispatch(actionSelectDialog('io_failure', { message: i18n.t('browserStorage.exportLocationNotSaved') })),
       );
     }
@@ -454,9 +460,10 @@ async function internalfileSave(
       window.dispatchEvent(new Event(projectFilesChanged));
     return true;
   } catch (error) {
-    dispatch(actionSetSaveInProgress(false, null));
     if (error && !(error instanceof DOMException && error.name === 'AbortError')) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
     return false;
+  } finally {
+    if (getState().altStore.saveInProgress) dispatch(actionSetSaveInProgress(false, null));
   }
 }
 

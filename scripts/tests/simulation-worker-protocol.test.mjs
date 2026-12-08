@@ -32,6 +32,64 @@ test('netlist worker ignores unrelated messages and still answers valid requests
   ]);
 });
 
+test('the watchdog terminates a stalled worker and restores the latest drawing without another edit', async () => {
+  const workers = [];
+  const timers = new Map();
+  let nextTimer = 0;
+  const { exports: api } = loadLayoutModule('src/web-worker/worker.ts', {
+    './netlistState': {
+      NetlistWorkerState: class {
+        constructor() { throw Error('A stalled calculation must stay off the editor thread'); }
+      },
+    },
+  }, {
+    Worker: class {
+      constructor() { workers.push(this); }
+      postMessage(request) { this.request = request; }
+      terminate() { this.terminated = true; }
+      reply(data) { this.onmessage({ data: { id: this.request.id, ok: true, data } }); }
+    },
+    setTimeout(callback) { timers.set(++nextTimer, callback); return nextTimer; },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  async function timeout() {
+    assert.equal(timers.size, 1);
+    timers.values().next().value();
+    await Promise.resolve();
+  }
+
+  const ready = api.wkrInitNetlist({ sheets: [{ name: 'Main', items: [] }] });
+  const first = workers[0];
+  first.reply('initial netlist');
+  assert.equal(await ready, 'initial netlist');
+  assert.equal(timers.size, 0);
+
+  const editedSheet = { name: 'Main', items: [{ _id: 7 }] };
+  const edit = api.wkrUpdateNetlistSheets([editedSheet], []);
+  assert.equal(first.request.command, 'netlist-update');
+  await timeout();
+  assert.equal(first.terminated, true);
+  assert.equal(workers.length, 2);
+  const second = workers[1];
+  assert.equal(second.request.command, 'netlist-init');
+  assert.equal(second.request.payload.drawing.sheets[0], editedSheet);
+  first.reply('stale netlist');
+  second.reply('restored netlist');
+  assert.equal(await edit, 'restored netlist');
+  assert.equal(timers.size, 0);
+
+  const stalledAgain = api.wkrGetNetlist();
+  const rejected = assert.rejects(stalledAgain, /timed out/);
+  await timeout();
+  assert.equal(second.terminated, true);
+  assert.equal(workers.length, 3);
+  await timeout();
+  await rejected;
+  assert.equal(workers[2].terminated, true);
+  assert.equal(workers.length, 3, 'an unrecoverable drawing must not cause a restart loop');
+  assert.equal(timers.size, 0);
+});
+
 test('initial netlist publication does not repeatedly initialize a version-zero drawing', async () => {
   const originalSetTimeout = globalThis.setTimeout;
   const originalClearTimeout = globalThis.clearTimeout;

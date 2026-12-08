@@ -668,6 +668,7 @@ export default function ProjectWorkspace({
     )
       throw new Error('A save is already in progress.');
     saveLock.current = true;
+    setError('');
     setSaving(true);
     try {
       const failures: string[] = [];
@@ -703,7 +704,7 @@ export default function ProjectWorkspace({
             const savedKey = schematicFileTabKey({ ...tab.file, id: meta.id, name: meta.name });
             if (savedKey && savedKey !== key) replaceTabKey(key, savedKey);
             if (!tab.file.id && typeof meta.id === 'string') {
-              await bindDrawingExports({
+              void bindDrawingExports({
                 project: root?.id,
                 drawingId: meta.id,
                 draftId: tab.history.present.drawing.documentId || tab.file.name,
@@ -1386,6 +1387,8 @@ export default function ProjectWorkspace({
       <p className="project-error" role="alert">{uiText(error)}</p>
     ) : restoring ? (
       <p role="status">{uiText("Restoring project tabs…")}</p>
+    ) : saveAllAction?.disabled ? (
+      <p role="status">{uiText("Wait for the open files to finish saving.")}</p>
     ) : unresolvedLink ? (
       <p className="project-error" role="status">
         {unresolvedLink.hierarchicalFile} · {unresolvedLink._hierarchicalError}

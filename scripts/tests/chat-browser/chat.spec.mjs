@@ -83,6 +83,80 @@ const run = (page, name, args = {}) =>
   });
 const snapshot = (page) => page.evaluate(() => window.chatTest.snapshot());
 
+test('project save writes unsaved edits and releases the tabs when the netlist worker stalls', async ({ page }) => {
+  await page.evaluate((xml) => {
+    const root = '/project';
+    const files = ['Circuit.dsn', 'Other.dsn'].map((name) => ({
+      name, id: root + '/' + name, folder: root, version: 'initial',
+      data: new TextEncoder().encode(xml),
+    }));
+    window.testProjectWrites = [];
+    window.electronAPI.onProjectFoldersChanged = () => () => {};
+    window.electronAPI.setEditorMenuState = () => {};
+    window.electronAPI.projectFiles = async (request) => {
+      switch (request.operation) {
+        case 'list': return files.map(({ id, name }) => ({ id, name, folder: false }));
+        case 'read': return files.find((file) => file.id === request.id);
+        case 'project-library-config': return { saved: false, config: { libraries: [], libraryFolders: [] } };
+        case 'chat-history': return [];
+        case 'write': {
+          const file = files.find((file) => file.id === request.id);
+          if (!file || file.version !== request.version) throw Error('Wrong save target or revision');
+          window.testProjectWrites.push(new TextDecoder().decode(request.data));
+          file.data = request.data;
+          file.version = 'written';
+          return { ...file };
+        }
+      }
+    };
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (request, ...args) {
+      if (request.command === 'netlist-calculate' && !window.testSaveNetlistStalled) {
+        window.testSaveNetlistStalled = true;
+        return;
+      }
+      return send.call(this, request, ...args);
+    };
+    window.chatTest.openProject({ id: root, name: 'Board' });
+  }, circuit);
+  const files = page.getByRole('region', { name: 'Project Files' });
+  const tabs = page.getByLabel('Open files');
+  const tab = (name) => tabs.getByRole('button', { name: new RegExp('^' + name.replace('.', '\\.') + '(?: •)?$') });
+  await files.getByRole('button', { name: 'Other.dsn' }).dblclick();
+  await expect(tab('Other.dsn')).toHaveAttribute('aria-pressed', 'true');
+  await files.getByRole('button', { name: 'Circuit.dsn' }).dblclick();
+  await expect(tab('Circuit.dsn')).toHaveAttribute('aria-pressed', 'true');
+  const placed = await run(page, 'place_spice_control', {
+    control: 'voltage', reference: 'VKEEP', x: 50, y: 40,
+  });
+  expect(placed.data.applied).toBe(true);
+  await expect(tab('Circuit.dsn')).toContainText('•');
+  await tab('Save All').click();
+  await expect.poll(() => page.evaluate(() => window.testSaveNetlistStalled)).toBe(true);
+  await expect(tab('Other.dsn')).toBeDisabled();
+  await expect(page.getByText('Wait for the open files to finish saving.')).toBeVisible();
+  await expect(tab('Other.dsn')).toBeEnabled({ timeout: 20_000 });
+  await expect(tab('Save All')).toBeEnabled();
+  await expect(tab('Circuit.dsn')).not.toContainText('•');
+  const writes = await page.evaluate(() => window.testProjectWrites);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toContain('VKEEP');
+  await tab('Other.dsn').click();
+  await expect(tab('Other.dsn')).toHaveAttribute('aria-pressed', 'true');
+  await tab('Circuit.dsn').click();
+  const next = await run(page, 'place_spice_control', {
+    control: 'current', reference: 'IRETRY', x: 70, y: 40,
+  });
+  expect(next.data.applied).toBe(true);
+  await expect(tab('Circuit.dsn')).toContainText('•');
+  await tab('Save All').click();
+  await expect(tab('Circuit.dsn')).not.toContainText('•');
+  const retry = await page.evaluate(() => window.testProjectWrites);
+  expect(retry).toHaveLength(2);
+  expect(retry[1]).toContain('VKEEP');
+  expect(retry[1]).toContain('IRETRY');
+});
+
 test('project chat sends the visible tab and reads linked references through project tools', async ({ page }) => {
   const pdf = new PDFDocument({ size: 'A5' });
   const chunks = [];

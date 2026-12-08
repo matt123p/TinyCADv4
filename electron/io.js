@@ -93,7 +93,7 @@ export function saveFile(mainWindow, data, projectMode = false) {
         saveFileInternal(mainWindow, data.id, data.content, projectMode);
     }
     else {
-        dialog.showSaveDialog({
+        dialog.showSaveDialog(mainWindow, {
             filters: [{ name: compressed ? 'TinyCAD compressed drawings' : 'TinyCAD drawings', extensions: [compressed ? 'dzn' : 'dsn'] }],
             defaultPath: path.join(folder, name),
         }).then(result => {
@@ -103,6 +103,9 @@ export function saveFile(mainWindow, data, projectMode = false) {
             else {
                 mainWindow.webContents.send('file-saved', { success: false });
             }
+        }).catch(err => {
+            mainWindow.webContents.send('file-saved', { success: false });
+            error(mainWindow, err);
         });
     }
 }

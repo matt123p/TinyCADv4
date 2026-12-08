@@ -229,7 +229,7 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
       openOptions = options;
       return { canceled: true };
     },
-    showSaveDialog: async (options) => {
+    showSaveDialog: async (_window, options) => {
       saveOptions = options;
       return { filePath: path.join(directory, 'lesson.dzn') };
     },
@@ -309,6 +309,13 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
     io.saveFile(window, { id: original, name: 'lesson.dsn', content: xml }, true);
     assert.equal((await projectSave).success, true);
     assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    globalThis.drawingDialogMock.showSaveDialog = async (owner) => {
+      assert.equal(owner, window);
+      throw new Error('Could not open save dialog');
+    };
+    const failed = new Promise((resolve) => { completed = resolve; });
+    io.saveFile(window, { name: 'unsaved.dsn', content: xml }, true);
+    assert.deepEqual(await failed, { success: false });
   } finally {
     delete globalThis.drawingDialogMock;
     await fs.rm(directory, { recursive: true, force: true });
