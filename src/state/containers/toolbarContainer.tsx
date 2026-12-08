@@ -29,7 +29,9 @@ const mapStateToProps = (state: docDrawing) => {
     selected_sheet: state.docStore.present.view.selected_sheet,
     saveInProgress: state.altStore.saveInProgress,
     saveNeeded:
-      state.docStore.present.drawingVersion !== state.altStore.savedVersion,
+      state.docStore.present.drawingVersion !== state.altStore.savedVersion ||
+      (!state.docStore.present.editLibrary && state.altStore.simulationPanelVisible !==
+        (state.altStore.file.savedSimulationPanelVisible ?? false)),
     editSymbol: state.docStore.present.editSymbol,
     recentFiles: state.altStore.recentFiles,
     hover_point: view.hover_point,

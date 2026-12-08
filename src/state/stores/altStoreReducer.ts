@@ -5,7 +5,6 @@ import {
   BottomPanels,
 } from '../dispatcher/AppDispatcher';
 import update from 'immutability-helper';
-import { hasSimulation } from '../../io/drawingSaveFormat';
 import type { ExampleContent } from '../../../shared/bundledExamples';
 
 import { DocActionTypes } from '../actions/docActions';
@@ -49,6 +48,7 @@ export interface LibraryFolder {
 
 export interface CurrentFile {
   projectVersion?: string;
+  savedSimulationPanelVisible?: boolean;
   id: FileIdType | string;
   name: string;
   folderId?: string;
@@ -270,8 +270,7 @@ export function AltStoreReducer(
 
     // Load a completely new document
     case DocActionTypes.SetDocument: {
-      const showSimulation = hasSimulation(action.doc) ||
-        action.doc.representation === 'zip-v1' || /\.dzn$/i.test(action.filename);
+      const showSimulation = action.doc.settings?.simulationPanelVisible === true;
       return update(state, {
         exampleExplanation: { $set: null },
         exampleExplanationVisible: { $set: false },
@@ -285,6 +284,7 @@ export function AltStoreReducer(
           id: { $set: action.id },
           folderId: { $set: action.folderId },
           projectVersion: { $set: action.projectVersion },
+          savedSimulationPanelVisible: { $set: showSimulation },
         },
         savedVersion: { $set: 1 },
       });
@@ -301,6 +301,7 @@ export function AltStoreReducer(
           id: { $set: action.id },
           folderId: { $set: action.folderId },
           projectVersion: { $set: action.projectVersion },
+          savedSimulationPanelVisible: { $set: action.simulationPanelVisible ?? state.file.savedSimulationPanelVisible },
         },
         savedVersion: { $set: action.drawingVersion },
       });

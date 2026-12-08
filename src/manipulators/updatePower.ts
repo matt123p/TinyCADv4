@@ -15,11 +15,12 @@ import {
   IsInsideResult,
 } from './updateInterfaces';
 import { updatePointTextBase } from './updatePointTextBase';
-import { dsnPower, Coordinate, DocItem } from '../model/dsnItem';
+import { dsnPower, Coordinate, DocItem, DocItemTypes } from '../model/dsnItem';
 import { updateTextData } from './updateTextArea';
 import { IsInsideTextResult } from '../model/textArea';
 import { ViewTracker } from '../model/dsnView';
 import { updateWire } from './updateWire';
+import { powerRotations, segments } from '../layout/geometry';
 
 export class updatePower
   extends updatePointTextBase
@@ -29,8 +30,8 @@ export class updatePower
     super(item);
   }
 
-  post_construction() {
-    return this.updateText(-2, this.item.text);
+  post_construction(): dsnPower {
+    return this.updateText(-2, this.item.text) as dsnPower;
   }
 
   // Get a netlist label name for this power symbol
@@ -227,57 +228,33 @@ export class updatePower
     snap: Snap,
     tracker: ViewTracker,
     items: DocItem[],
+    showFloating = false,
   ) {
-    // Are we close to a magnetic point?
-    let _magnetic = snap.snap_magnetic(p, true, items);
-
-    let r = update(this.item, {
-      _no_show: { $set: true },
-      _magnetic: { $set: _magnetic },
-    });
-
-    return { item: r, display: _magnetic != null };
-  }
-
-  begin_add(p: Coordinate, tracker: ViewTracker, snap: Snap, items: DocItem[]) {
-    // Are we close to a magnetic point?
-    let _magnetic = snap.snap_magnetic(p, true, items);
-    let point = this.item.point;
-    if (_magnetic == null) {
-      // No, so just snap the point normally
-      point = snap.snap(p);
-    } else {
-      point = _magnetic.point;
-
-      // Now we have to split the wire we are joining to
-      if (_magnetic.wire != null) {
-        const update_mag_wire = new updateWire(_magnetic.wire);
-        let dr = update_mag_wire.split_wire(this.item._magnetic.point, items);
-        items = UtilityService.updateDupArray(
-          dr.items,
-          this.item._magnetic.wire,
-          dr.obj,
-        );
+    let magnetic = snap.snap_magnetic(p, false, items, true);
+    const point = magnetic?.point ?? snap.snap(p);
+    const pinExit = magnetic?.pinExit;
+    if (pinExit) {
+      const wireAtPin = snap.snap_magnetic(point, true, items);
+      if (wireAtPin?.point[0] === point[0] && wireAtPin.point[1] === point[1]) {
+        magnetic = wireAtPin;
       }
     }
+    const rotations = magnetic ? powerRotations(point, items.flatMap(item =>
+      item.NodeName === DocItemTypes.Wire ? segments(item) : []), pinExit ? [{ p: point, direction: pinExit }] : []) : [];
+    const rotation = rotations.includes(this.item.rotation) ? this.item.rotation : rotations[0] ?? this.item.rotation;
+    const display = showFloating || magnetic != null;
+    const item = new updatePower({ ...this.item, point, rotation, _no_show: !display, _magnetic: magnetic }).post_construction();
+    return { item, display };
+  }
 
-    const UpdateTextArea = this.create_updateTextArea(
-      this.item,
-      point,
-      this.item.rotation,
-    );
-    let r = update(this.item, {
-      point: { $set: point },
-      _no_show: { $set: null },
-      textData: {
-        $set: UpdateTextArea.create_text_blocks(
-          this.item.textData,
-          this.item.text,
-        ),
-      },
-    });
-
-    return { obj: r, end: true, items: items };
+  begin_add(p: Coordinate, tracker: ViewTracker, snap: Snap, items: DocItem[]): { obj: dsnPower; end: boolean; items: DocItem[] } {
+    const { item } = this.mousemove_add(p, snap, tracker, items, true);
+    const wire = item._magnetic?.wire;
+    if (wire) {
+      const split = new updateWire(wire).split_wire(item.point, items);
+      items = UtilityService.updateDupArray(split.items, wire, split.obj);
+    }
+    return { obj: { ...item, _magnetic: null }, end: true, items };
   }
 
   end_add(tracker: ViewTracker, items: DocItem[]) {

@@ -2,7 +2,7 @@ import type { ChatMessage, ChatTransport } from './types';
 import { MAX_PROJECT_BRIEF_CHARS, normalizeProjectBrief } from '../../shared/projectFiles';
 
 const evidenceTools = new Set([
-  'place_spice_control', 'place_from_library', 'place_component', 'update_part_attributes',
+  'build_circuit', 'place_spice_control', 'place_from_library', 'place_component', 'update_part_attributes',
   'wire_connections', 'configure_simulation', 'run_simulation', 'read_netlist',
   'open_project_design', 'create_project_design',
 ]);

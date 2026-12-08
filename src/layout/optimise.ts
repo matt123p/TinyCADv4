@@ -1,4 +1,5 @@
 import { dsnSheet } from '../model/dsnDrawing';
+import { PointToPointWireRouter } from '../manipulators/pointToPointWireRouter';
 import {
   Coordinate,
   DocItem,
@@ -43,6 +44,7 @@ import {
   movable,
   onSegment,
   pins,
+  powerRotations,
   point,
   rect,
   refresh,
@@ -69,6 +71,7 @@ function quality(m: LayoutMetrics, o: LayoutSettings) {
   // Lexicographic priorities: no amount of saved wire pays for a worse bundle.
   return [
     m.bodyCollisions + m.wireBodyCollisions,
+    m.powerOrientationIssues,
     m.pinExitViolations + m.textCollisions + m.labelOverhangs,
     m.junctionIssues,
     m.bundleDisorder,
@@ -164,14 +167,17 @@ class Search {
     }
     return true;
   }
-  consider(items: DocItem[], forceText = false) {
+  consider(items: DocItem[], forceText = false, repairWires = false) {
     if (!this.available()) return false;
     this.evaluations++;
     const candidate = { ...this.sheet, items };
     const analysis = analysePrepared(candidate, this.o);
     const a = analysis.metrics,
       b = this.analysis.metrics;
-    if (hardKeys.some((k) => a[k] > b[k])) return false;
+    // A verified unjoined crossing can be preferable to a wire through a pin or body.
+    const allowCrossing = repairWires &&
+      (a.wireBodyCollisions < b.wireBodyCollisions || a.pinExitViolations < b.pinExitViolations);
+    if (hardKeys.some((k) => !(allowCrossing && k === 'crossings') && a[k] > b[k])) return false;
     // Extra bends need a concrete clearance, pin-exit or label-support benefit.
     // Attraction, compaction and soft spacing alone cannot justify a dogleg.
     if (
@@ -190,15 +196,18 @@ class Search {
     const hardCodes = new Set([
       'body-overlap',
       'wire-body',
-      'crossing',
+      'wire-pin',
       'wire-overlap',
       'diagonal',
+      'pin-exit',
       'text-wire',
       'text-body',
       'text-overlap',
     ]);
-    const key = (d: LayoutAnalysis['diagnostics'][number]) =>
-      d.code + ':' + [...d.itemIds].sort((a, b) => a - b).join(',');
+    if (!allowCrossing) hardCodes.add('crossing');
+    const key = (d: LayoutAnalysis['diagnostics'][number]) => d.code === 'pin-exit' || d.code === 'wire-pin'
+      ? `${d.code}:${(d.code === 'pin-exit' ? d.itemIds.slice(0, 1) : d.itemIds).join(',')}:${d.message}`
+      : d.code + ':' + [...d.itemIds].sort((a, b) => a - b).join(',');
     const existing = new Set(
       this.analysis.diagnostics.filter((d) => hardCodes.has(d.code)).map(key),
     );
@@ -211,6 +220,7 @@ class Search {
     // Each readability class is protected independently.
     if (
       a.pinExitViolations > b.pinExitViolations ||
+      a.powerOrientationIssues > b.powerOrientationIssues ||
       a.textCollisions > b.textCollisions ||
       a.labelOverhangs > b.labelOverhangs
     )
@@ -234,10 +244,11 @@ class Search {
     this.analysis = analysis;
     return true;
   }
-  replace(replacements: Map<number, DocItem>, textOnly = false) {
+  replace(replacements: Map<number, DocItem>, textOnly = false, repairWires = false) {
     return this.consider(
       this.sheet.items.map((i) => replacements.get(i._id) || i),
       textOnly,
+      repairWires,
     );
   }
 }
@@ -363,8 +374,10 @@ function routeCandidates(
       ]);
   }
   const seen = new Set<string>();
+  const outward = (port: typeof pa, at: Coordinate, next: Coordinate) => !port ||
+    (next[0] - at[0]) * port.direction[0] + (next[1] - at[1]) * port.direction[1] >= -1e-6;
   return routes
-    .filter((r) => r.length >= 2)
+    .filter((r) => r.length >= 2 && outward(pa, a, r[1]) && outward(pb, b, r[r.length - 2]))
     .filter((r) => {
       const key = JSON.stringify(r);
       if (seen.has(key)) return false;
@@ -378,7 +391,7 @@ const pathLength = (ps: Coordinate[]) =>
 
 /** Reattach movable plain labels as part of the same routing proposal. Moving
  * a wire alone would leave its label behind and fail the connectivity gate. */
-function replaceRoute(search: Search, replacements: Map<number, DocItem>) {
+function replaceRoute(search: Search, replacements: Map<number, DocItem>, repairWires = false) {
   if (
     ![...replacements].some(([id, item]) =>
       changed(
@@ -388,7 +401,7 @@ function replaceRoute(search: Search, replacements: Map<number, DocItem>) {
     )
   )
     return;
-  if (search.replace(replacements)) return;
+  if (search.replace(replacements, false, repairWires)) return;
   const changedWires = [...replacements.values()].filter(
     (i): i is dsnWire => i.NodeName === T.Wire,
   );
@@ -417,10 +430,10 @@ function replaceRoute(search: Search, replacements: Map<number, DocItem>) {
           changedWires.some(
             (w) =>
               w._id === id &&
-              wireContains(
+              (repairWires || wireContains(
                 search.sheet.items.find((i) => i._id === id) as dsnWire,
                 l.point,
-              ),
+              )),
           ),
         ),
       )
@@ -439,7 +452,7 @@ function replaceRoute(search: Search, replacements: Map<number, DocItem>) {
       if (candidates[i].length)
         next.set(l._id, candidates[i][choice % candidates[i].length]);
     });
-    if (search.replace(next)) return;
+    if (search.replace(next, false, repairWires)) return;
   }
 }
 
@@ -658,13 +671,59 @@ function routeBundles(search: Search) {
   }
 }
 
-/** Existing collisions need explicit escape moves: attraction/compaction only
- * propose shrinking moves. Move a blocked ground terminal with its lead, or a
- * component to either side of the obstructing span, subject to the same gates. */
+function repairWirePaths(search: Search) {
+  const { o } = search;
+  const problemWires = () => new Set(search.analysis.diagnostics.flatMap(d =>
+    d.code === 'pin-exit' ? d.itemIds.slice(1) :
+      d.code === 'wire-body' || d.code === 'wire-pin' ? d.itemIds.slice(0, 1) : []));
+  let obstructed = problemWires();
+  const ports = symbols(search.sheet).flatMap(pins);
+  for (const path of wirePaths(search.sheet)) {
+    if (!search.available()) return;
+    if (!path.members.some(w => obstructed.has(w._id)) || !path.members.every(w => movable(w, o))) continue;
+    const original = search.sheet;
+    const ids = new Set(path.members.map(w => w._id));
+    const routingSheet = { ...search.sheet, items: search.sheet.items.filter(item =>
+      !ids.has(item._id) && !(item.NodeName === T.Label && item.which === 0 && movable(item, o) &&
+        path.members.some(w => wireContains(w, item.point)))) };
+    const route = new PointToPointWireRouter(routingSheet).route(path.points[0], path.points.at(-1), null, true);
+    const changes = route.length >= 2 && pathReplacements(path, route);
+    if (changes) replaceRoute(search, changes, true);
+    // Preserve the main run where a sideways turn at a pin is the only defect.
+    // This also leaves existing labels on their original lane when possible.
+    if (search.sheet === original && path.points.length >= 3) {
+      for (const reverse of [false, true]) {
+        const [at, next, ...tail] = reverse ? [...path.points].reverse() : path.points;
+        const pin = ports.find(port => port.length && same(port.p, at));
+        if (!pin || (next[0] - at[0]) * pin.direction[0] + (next[1] - at[1]) * pin.direction[1] !== 0) continue;
+        const lead = [at[0] + pin.direction[0] * o.pinLead, at[1] + pin.direction[1] * o.pinLead];
+        const bend = pin.direction[0] ? [lead[0], next[1]] : [next[0], lead[1]];
+        if (bend[0] !== tail[0][0] && bend[1] !== tail[0][1]) continue;
+        const route = [at, lead, bend, ...tail];
+        const members = reverse ? [...path.members].reverse() : path.members;
+        const [first, second] = members;
+        const changes = first.d_points.length === 2 && second
+          ? new Map<number, DocItem>([
+              [first._id, { ...first, d_points: [at, lead, bend] }],
+              [second._id, { ...second, d_points: same(second.d_points[0], next)
+                ? [bend, ...second.d_points.slice(1)] : [...second.d_points.slice(0, -1), bend] }],
+            ])
+          : pathReplacements(path, reverse ? route.reverse() : route);
+        if (changes) replaceRoute(search, changes, true);
+        if (search.sheet !== original) break;
+      }
+    }
+    if (search.sheet !== original) obstructed = problemWires();
+  }
+}
+
+/** Move a blocked ground terminal with its lead, or a component to either side
+ * of an obstructing span, if rerouting the wire cannot clear the obstruction. */
 function repairObstructions(search: Search, allowPlacement: boolean) {
   const { o } = search;
+  repairWirePaths(search);
   const conflicts = search.analysis.diagnostics.filter(
-    (d) => d.code === 'wire-body' || d.code === 'text-body',
+    (d) => d.code === 'wire-body' || d.code === 'wire-pin' || d.code === 'text-body',
   );
   conflictLoop: for (const conflict of conflicts.slice(0, 24)) {
     if (!search.available()) return;
@@ -707,7 +766,7 @@ function repairObstructions(search: Search, allowPlacement: boolean) {
     if (
       !search.analysis.diagnostics.some(
         (d) =>
-          (d.code === 'wire-body' || d.code === 'text-body') &&
+          (d.code === 'wire-body' || d.code === 'wire-pin' || d.code === 'text-body') &&
           d.itemIds[1] === bodyId,
       )
     )
@@ -1660,6 +1719,34 @@ export function optimiseLayout(
       search.analysis = analysePrepared(repaired, o);
     }
   }
+  const orientPower = () => {
+    const segs = wires(search.sheet).flatMap(segments);
+    const ports = symbols(search.sheet).flatMap(pins);
+    for (const item of search.sheet.items) {
+      if (item.NodeName !== T.Power || item._no_show || !movable(item, o)) continue;
+      const preferred = powerRotations(item.point, segs, ports);
+      if (preferred.includes(item.rotation)) continue;
+      for (const rotation of preferred) {
+        if (!search.available()) return;
+        const replacements = new Map([[item._id, refresh({ ...item, rotation })]]);
+        if (search.replace(replacements)) break;
+        const owners = new Set(ports.filter(({ p }) => same(p, item.point)).map(({ id }) => id));
+        // Rotate the marker and move the obstructing symbol text in one proposal.
+        const source = search.sheet;
+        for (const symbol of symbols(source).filter(s => owners.has(s._id) &&
+          (!o.selectedIds || o.selectedIds.includes(s._id)) && !o.lockedIds?.includes(s._id))) {
+          for (const candidate of textCandidates(symbol, o)) {
+            if (!search.available()) return;
+            replacements.set(symbol._id, candidate);
+            if (search.replace(replacements)) break;
+          }
+          replacements.delete(symbol._id);
+          if (search.sheet !== source) break;
+        }
+        if (search.sheet !== source) break;
+      }
+    }
+  };
   const enabled = (phase: NonNullable<LayoutOptions['phases']>[number]) =>
     !o.phases || o.phases.includes(phase);
   let converged = false;
@@ -1671,10 +1758,12 @@ export function optimiseLayout(
         ['symbol-text', () => placeSymbolText(search)],
         ['net-labels', () => placeNetLabels(search)],
         ['routing', () => {
+          orientPower();
           simplifyBacktracks(search);
           repairObstructions(search, enabled('placement'));
           routeBundles(search);
           routeWires(search);
+          orientPower();
           simplifyBacktracks(search);
         }],
         ['placement', () => {
@@ -1689,7 +1778,7 @@ export function optimiseLayout(
       // Spend scarce runtime on actual obstructions before cosmetic label distance.
       const metrics = search.analysis.metrics;
       const priority = (phase: LayoutPhase) => {
-        if (phase === 'routing' && (metrics.wireBodyCollisions || metrics.pinExitViolations || metrics.diagonalSegments)) return 0;
+        if (phase === 'routing' && (metrics.wireBodyCollisions || metrics.pinExitViolations || metrics.powerOrientationIssues || metrics.diagonalSegments)) return 0;
         if (phase === 'placement' && metrics.bodyCollisions) return 1;
         if (phase === 'symbol-text' && metrics.textCollisions) return 2;
         if (phase === 'net-labels' && metrics.labelOverhangs) return 3;
@@ -1707,7 +1796,7 @@ export function optimiseLayout(
         if (enabled(phase) && search.available())
           search.runPhase(phase, pass + 1, o.maxEvaluations - search.evaluations, 1, action);
       };
-      run('routing', () => simplifyBacktracks(search));
+      run('routing', () => { orientPower(); simplifyBacktracks(search); });
       // Give text room first so compaction can reserve its actual footprint.
       run('symbol-text', () => placeSymbolText(search));
       run('net-labels', () => placeNetLabels(search));
@@ -1724,7 +1813,7 @@ export function optimiseLayout(
       run('net-labels', () => placeNetLabels(search));
       run('placement', () => arrangeComponentPatterns(search));
       // Placement and label clearance can add elbows late in the last pass.
-      run('routing', () => simplifyBacktracks(search));
+      run('routing', () => { orientPower(); simplifyBacktracks(search); });
     }
     if (search.sheet === start && !search.phaseProgress.slice(progressStart).some(p => p.budgetExhausted)) {
       converged = true;

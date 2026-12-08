@@ -9,7 +9,9 @@ import {
   expand,
   intersects,
   onSegment,
+  segmentIntersectsRect,
   pins,
+  powerRotations,
   rect,
   same,
   segments,
@@ -49,20 +51,22 @@ export function labelFits(
  * acceptance still computes every layout metric and checks both net partitions. */
 function routeGeometry(sheet: dsnSheet) {
   const segs = wires(sheet).flatMap(segments);
+  const artwork = new Map(symbols(sheet).map(symbol => [symbol._id, symbolArtwork(symbol)]));
   return {
     segs,
     wireRects: segs.map(s => expand(rect(s.a, s.b), 0.01)),
     bodies: sheet.items.flatMap(item => {
-      const r = bodyRect(item);
+      const r = artwork.get(item._id)?.body ?? bodyRect(item);
       return r ? [{ id: item._id, r, inner: expand(r, -0.05), type: item.NodeName }] : [];
     }),
     ports: symbols(sheet).flatMap(pins),
+    pinStems: [...artwork].flatMap(([id, { pinStems }]) => pinStems.map(stem => ({ id, ...stem }))),
     junctions: sheet.items.filter(item => item.NodeName === T.Junction),
   };
 }
 
 function routingAnalysis(
-  { segs, wireRects, bodies, ports, junctions }: ReturnType<typeof routeGeometry>,
+  { segs, wireRects, bodies, ports, junctions, pinStems }: ReturnType<typeof routeGeometry>,
   pinLead: number,
   collectDiagnostics: boolean,
 ) {
@@ -91,6 +95,11 @@ function routingAnalysis(
           'Wire enters a symbol or fixed object envelope.',
         );
       }
+    }
+    for (const stem of pinStems) {
+      if (!intersects(r, stem.bounds) || !segmentIntersectsRect(s.a, s.b, stem.bounds)) continue;
+      m.wireBodyCollisions++;
+      issue('wire-pin', [s.id, stem.id], `Wire crosses the visible stem of pin ${stem.number}.`);
     }
   }
   for (let i = 0; i < segs.length; i++)
@@ -136,15 +145,17 @@ function routingAnalysis(
       }
     }
   for (const p of ports) {
-    const incident = segs.filter((s) => same(s.a, p.p) || same(s.b, p.p));
-    if (!incident.length || !p.length) continue;
+    const incident = segs.filter((s) => onSegment(p.p, s.a, s.b) || same(s.a, p.p) || same(s.b, p.p));
+    if (!incident.length) continue;
     const good = incident.every((s) => {
+      if (!same(s.a, p.p) && !same(s.b, p.p)) return false;
       const q = same(s.a, p.p) ? s.b : s.a,
         dx = q[0] - p.p[0],
         dy = q[1] - p.p[1];
-      return (
+      const dot = dx * p.direction[0] + dy * p.direction[1];
+      return !p.length ? dot >= 0 : (
         dx * p.direction[1] === dy * p.direction[0] &&
-        dx * p.direction[0] + dy * p.direction[1] >= pinLead
+        dot >= pinLead
       );
     });
     if (!good) {
@@ -174,6 +185,7 @@ export function analysePrepared(
     overlaps: 0,
     diagonalSegments: 0,
     pinExitViolations: 0,
+    powerOrientationIssues: 0,
     textCollisions: 0,
     annotationCrowding: 0,
     componentDisorder: 0,
@@ -201,6 +213,14 @@ export function analysePrepared(
   const groups = labelGroups(sheet, paths, ports);
   m.labelAlignment = labelAlignment(sheet, groups);
   const segs = ws.flatMap(segments);
+  for (const item of sheet.items) {
+    if (item.NodeName !== T.Power || item._no_show) continue;
+    const rotations = powerRotations(item.point, segs, ports);
+    if (rotations.length && !rotations.includes(item.rotation)) {
+      m.powerOrientationIssues++;
+      issue('power-orientation', [item._id], 'Rotate the power marker away from the connected wire.');
+    }
+  }
   const wireRects = segs.map(s => expand(rect(s.a, s.b), 0.01));
   const bodies = sheet.items.flatMap((i) => {
     const r = bodyRect(i);
@@ -254,7 +274,12 @@ export function analysePrepared(
         issue('body-overlap', [a.id, b.id], 'Objects overlap.');
       }
     }
-  const routeAnalysis = routingAnalysis({ segs, wireRects, bodies, ports, junctions }, o.pinLead, true);
+  const routingBodies = bodies.map(body => {
+    const painted = artwork.get(body.id)?.body;
+    return painted ? { ...body, r: painted, inner: expand(painted, -0.05) } : body;
+  });
+  const pinStems = [...artwork].flatMap(([id, { pinStems }]) => pinStems.map(stem => ({ id, ...stem })));
+  const routeAnalysis = routingAnalysis({ segs, wireRects, bodies: routingBodies, ports, junctions, pinStems }, o.pinLead, true);
   Object.assign(m, routeAnalysis.metrics);
   diagnostics.push(...routeAnalysis.diagnostics);
   for (const path of paths) {

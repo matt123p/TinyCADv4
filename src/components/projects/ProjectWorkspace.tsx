@@ -683,6 +683,7 @@ export default function ProjectWorkspace({
             const meta = await saveSchematicFile(
               tab.file,
               tab.history.present.drawing,
+              tab.simulationPanelVisible,
               false,
               root?.id,
             );
@@ -695,6 +696,7 @@ export default function ProjectWorkspace({
                   id: meta.id,
                   name: meta.name,
                   projectVersion: meta.version,
+                  savedSimulationPanelVisible: tab.simulationPanelVisible,
                   folderId: meta.version ? meta.folderId ?? tab.file.folderId : tab.file.folderId,
                 },
                 tab.history.present.drawingVersion,

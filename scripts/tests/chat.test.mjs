@@ -31,7 +31,8 @@ const bomModel = loadComponent('src/model/dsnBomEntry.ts', {});
 const symbolInformation = loadComponent('src/model/symbolInformation.ts', { './dsnBomEntry': bomModel });
 const { toolSpecs, checkArguments } = loadComponent(
   'src/chat/tool-specs.ts',
-  { '../model/symbolInformation': symbolInformation, '../../shared/projectFiles': projectFiles },
+  { '../model/symbolInformation': symbolInformation, '../../shared/projectFiles': projectFiles,
+    './placement-zones': loadComponent('src/chat/placement-zones.ts', {}) },
 );
 const context = vm.createContext({ console, TextEncoder });
 vm.runInContext(
@@ -524,11 +525,22 @@ test('native auto-tidy uses the actual optimizer and verifies serialization conn
   assert.match(result.definition, /TinyCADSheets/);
 });
 
+test('auto-layout points power markers away from the incoming wire and across a through wire', () => {
+  const definition = '<TinyCAD><NAME>Main</NAME>' +
+    '<WIRE a="20,20" b="50,20"/><POWER pos="20,20" which="0" direction="3">VCC</POWER>' +
+    '<WIRE a="20,55" b="70,55"/><POWER pos="45,55" which="4" direction="3">0</POWER></TinyCAD>';
+  const result = native('auto_tidy_drawing', { definition, phases: ['routing'], maxPasses: 2 });
+  assert.equal(result.serializationConnectivityPreserved, true);
+  assert.match(result.definition, /<POWER[^>]*pos="20,20"[^>]*direction="2"[^>]*>VCC/);
+  assert.match(result.definition, /<POWER[^>]*pos="45,55"[^>]*direction="[01]"[^>]*>0/);
+});
+
 test('drawing validation accepts persisted SPICE document and simulation sheet identities', () => {
   const setup = loadComponent('src/simulation/contracts.ts', {}).defaultSetup();
   const definition = '<TinyCADSheets><DSNIDENTITY id="document-1"/>' +
     '<TinyCAD id="sheet-1"><NAME>Main</NAME></TinyCAD>' +
     '<SimulationSheet id="simulation-1" name="Transient" version="1">' + JSON.stringify(setup) + '</SimulationSheet>' +
+    '<DSNSETTINGS><SHOW_RULERS>1</SHOW_RULERS><SHOW_SIMULATION_PANEL>0</SHOW_SIMULATION_PANEL></DSNSETTINGS>' +
     '</TinyCADSheets>';
   const result = native('validate_drawing', { definition });
   assert.equal(result.valid, true, JSON.stringify(result));
@@ -2384,7 +2396,7 @@ test('runtime instructions inject bundled library names and search priority in b
 
 test('live editor guidance directs validated component IDs straight to placement or library addition', () => {
   const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
-  for (const name of ['editor-common.md', 'editor-drawing.md', 'editor-library.md']) {
+  for (const name of ['editor-common.md', 'editor-drawing.md', 'editor-library.md', 'simulation.md']) {
     const source = fs.readFileSync(new URL('../../src/chat/skill/' + name, import.meta.url), 'utf8');
     assert.equal(resources['references/' + name], source.replace(/\r\n/g, '\n'));
   }
@@ -2392,6 +2404,8 @@ test('live editor guidance directs validated component IDs straight to placement
   assert.match(prompt, /successful tool receipt is enough to proceed/);
   assert.match(prompt, /Read `references\/file-format.md` only when composing or patching raw XML/);
   assert.match(prompt, /use its componentId next/);
+  for (const tool of ['build_circuit', 'wire_connections', 'auto_layout', 'set_component_values'])
+    assert.match(prompt, new RegExp('`' + tool + '`'));
   assert.doesNotMatch(prompt, /create_ic_symbol\(includeDefinition: true\)/);
   const create = toolSpecs.find(({ name }) => name === 'create_ic_symbol');
   assert.match(create.description, /use the returned componentId immediately/);

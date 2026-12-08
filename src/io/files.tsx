@@ -357,6 +357,10 @@ export function fileSaveAs(dispatch: Dispatch, getState: { (): docDrawing }) {
   return internalfileSave(dispatch, getState, true);
 }
 
+function withSimulationPanelVisibility(drawing: dsnDrawing, simulationPanelVisible: boolean): dsnDrawing {
+  return { ...drawing, settings: { ...drawing.settings, simulationPanelVisible } };
+}
+
 // Save a separate copy without changing the open drawing or its saved version.
 export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { (): docDrawing }) {
   const state = getState();
@@ -371,12 +375,12 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
     if (project) {
       const { hasProjectHierarchy } = await import('./projectHierarchy');
       if (hasProjectHierarchy(copy)) {
-        await saveSchematicFile({ ...file, name: name + '.dsn' }, copy, true, project);
+        await saveSchematicFile({ ...file, name: name + '.dsn' }, copy, state.altStore.simulationPanelVisible, true, project);
         window.dispatchEvent(new Event(projectFilesChanged));
         return;
       }
     }
-    const bytes = await encodeDrawing(copy);
+    const bytes = await encodeDrawing(withSimulationPanelVisibility(copy, state.altStore.simulationPanelVisible));
     const manager = await saveFileManager(file, !file.id, project);
     await manager.saveFile(bytes, {
       ...saveTarget(file, manager, true),
@@ -389,7 +393,10 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
   }
 }
 
-export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, saveAs = false, project?: string) {
+export async function saveSchematicFile(
+  file: CurrentFile, drawing: dsnDrawing, simulationPanelVisible: boolean, saveAs = false, project?: string,
+) {
+  drawing = withSimulationPanelVisibility(drawing, simulationPanelVisible);
   let updated = drawing;
   try {
     const netlist = await wkrGenerateNetlistForSave(drawing);
@@ -447,9 +454,9 @@ async function internalfileSave(
   if (saveInProgress) return false;
   dispatch(actionSetSaveInProgress(true, null));
   try {
-    const meta = await saveSchematicFile(file, present.drawing, saveAs, state.schematicTabs?.projectRoot);
+    const meta = await saveSchematicFile(file, present.drawing, altStore.simulationPanelVisible, saveAs, state.schematicTabs?.projectRoot);
     const folderId = typeof meta.id === 'string' ? meta.folderId ?? file.folderId : null;
-    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
+    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version, altStore.simulationPanelVisible));
     rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
       void bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>

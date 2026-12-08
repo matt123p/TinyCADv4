@@ -10,7 +10,7 @@ For new symbols include every physical terminal exactly once, show pin names and
 
 ## Avoid XML round trips
 
-Library search and `create_ic_symbol` return a reusable componentId. Pass it straight to `place_from_library` or `add_library_components`. Use `get_symbol` only when a candidate needs pin or package inspection. Read `references/file-format.md` only when composing or patching raw XML. Use `store_component` for XML you authored or changed. It validates that XML and returns a new reusable ID.
+Library search and `create_ic_symbol` return a reusable componentId. Pass it straight to `build_circuit`, `place_from_library` or `add_library_components` as appropriate. Use `get_symbol` only when a candidate needs pin or package inspection. Read `references/file-format.md` only when composing or patching raw XML. Use `store_component` for XML you authored or changed. It validates that XML and returns a new reusable ID.
 
 Use `wire_connections` for point-to-point connections and native power markers. When you need to understand an existing schematic, start with `read_drawing` in its default compact format. It shows parts, positions, and net connections. Specify a sheet, area in XML units, exact reference, or net to focus the results. A reference lookup also shows pin hotspots. Reuse this evidence and request more rows only when needed. Open a project schematic with `open_project_design` before inspecting it. Use `read_netlist` for detailed electrical data, or render once when a visual check is relevant. Request `read_drawing(format:"xml")` or full metadata only when an edit requires an exact XML patch or native item IDs. Use `set_drawing` for an intentional whole-document replacement only.
 

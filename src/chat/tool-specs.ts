@@ -1,6 +1,7 @@
 import { ToolSpec } from './types';
 import { SYMBOL_INFORMATION_NAMES } from '../model/symbolInformation';
 import { MAX_PROJECT_BRIEF_CHARS } from '../../shared/projectFiles';
+import { placementZones } from './placement-zones';
 const str = (description = '', maxLength = 1048576) => ({
   type: 'string',
   description,
@@ -64,7 +65,8 @@ const spec = (
 const placement = {
   componentId: str('Component ID returned by a library search or symbol creation.', 128),
   sheet,
-  name: str('Optional instance value or name.', 128),
+  name: str('Optional displayed Name field for this instance.', 128),
+  value: str('Optional instance Value field used by SPICE templates such as $(Value), e.g. 430 or 100n.', 128),
   reference: str('Optional reference such as R1. Otherwise allocated.', 32),
   x: int(-10000, 10000), y: int(-10000, 10000), rotate: int(0, 7),
   customSpice,
@@ -126,11 +128,28 @@ export const toolSpecs: ToolSpec[] = [
   spec('place_from_library', 'Place one or more searched or generated components in one undoable edit. Pass componentIds directly from search, create_ic_symbol or store_component. Use the current sheet and omit baseRevision if it is unknown. Returns applied, revision, references and pin hotspots for wiring.', {
     baseRevision, components: array(obj(placement, ['componentId']), 64, 1),
   }, ['components']),
-  spec('wire_connections', 'Auto-route a batch of connections on a schematic sheet using the native obstacle-aware wire router. Name endpoints by reference and physical pin number, or exact XML coordinates. Use power:"0" instead of to for a native SPICE ground marker. Returns one undoable edit and the new revision.', {
+  spec('build_circuit', 'Place, auto-wire, and run Maximum auto-layout in one undoable edit. Use componentIds from library search, create_ic_symbol, or store_component. Assign each component an explicit reference and a compass position relative to the group. List each net as reference/pin terminals. Supply power for a named supply or SPICE ground (0). The tool spaces symbols using their actual size and preserves existing parts.', {
+    baseRevision, sheet,
+    components: array(obj({
+      componentId: placement.componentId, name: placement.name, value: placement.value, reference: placement.reference,
+      rotate: placement.rotate, customSpice: placement.customSpice,
+      position: choice(...placementZones),
+    }, ['componentId', 'reference', 'position']), 64, 1),
+    nets: array(obj({
+      pins: array(obj({ reference: placement.reference, pin: str('Physical pin number.', 32) }, ['reference', 'pin']), 64, 1),
+      power: str('Name of the native power marker, e.g. 0 or VCC.', 64),
+    }, ['pins']), 64),
+  }, ['components', 'nets']),
+  spec('wire_connections', 'Auto-route a batch of connections on a schematic sheet. The native router leaves pins outward and avoids symbol bodies. Prefer references and physical pin numbers over coordinates or XML wires. Use power:"0" instead of to for a native SPICE ground marker. Returns one undoable edit and the new revision.', {
     baseRevision, sheet, connections: array(obj({
       from: endpoint, to: endpoint, power: str('Supply net name for a native POWER marker.', 64),
     }, ['from']), 64, 1),
   }, ['connections']),
+  spec('set_component_values', 'Change the Value fields on existing schematic parts in one undoable batch. Prefer this tool for resistor, capacitor and other component values. Identify parts by exact reference or ID-based alias, with sheet when needed. Set name only to change the displayed Name as well. Reuse the latest revision or omit baseRevision for known targets. A receipt with applied:false means the requested values were already set.', {
+    baseRevision, parts: array(obj({
+      reference: endpoint.properties.reference, sheet, value: placement.value, name: placement.name,
+    }, ['reference', 'value']), 64, 1),
+  }, ['parts']),
   spec('place_spice_control', 'Place a built-in, editable voltage/current source or probe. Prefer this tool for simulation sources and probes. Uses XML coordinates and returns the assigned reference and pins.', {
     baseRevision, sheet, x: placement.x, y: placement.y, rotate: placement.rotate, reference: placement.reference,
     control: choice('voltage', 'current', 'voltage-probe', 'current-probe', 'differential-probe'),
@@ -324,7 +343,8 @@ export const toolSpecs: ToolSpec[] = [
       ),
       baseRevision,
       sheet,
-      name: str('', 128),
+      name: placement.name,
+      value: placement.value,
       reference: str(
         'Assigned reference, e.g. R1 (optional; otherwise allocated)',
         32,
@@ -342,10 +362,11 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'auto_layout',
-    'Run native auto-layout directly on the current circuit and apply it as one undoable edit. No XML input/output or download is needed. Returns layout quality, progress, connectivity checks and fresh revision. Continue incomplete cleanup using fresh metadata IDs.',
+    'With no arguments, tidy the components placed during this chat and their attached routes in Maximum mode, then clear the pending placement list. Use scope:"sheet" for a whole schematic or selectedIds for explicit items. Returns connectivity checks and the new revision.',
     {
       baseRevision,
       sheet,
+      scope: choice('placed', 'sheet'),
       disturbance: choice('low', 'medium', 'high'),
       phases: array(
         choice(
@@ -364,7 +385,7 @@ export const toolSpecs: ToolSpec[] = [
       maxEvaluations: int(1, 10000),
       seed: int(0, 1000000),
     },
-    ['baseRevision'],
+    [],
   ),
   spec(
     'read_library',
@@ -397,7 +418,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_drawing',
-    'Inspect a schematic as compact tables of components, positions and net connections. Start with the active sheet. Narrow by sheet, area, exact reference (also returns pin locations), or net name/ID. Use table nextOffset values only when needed. Set format:"xml" only for exact XML patching. A library symbol returns XML.',
+    'Inspect a schematic as compact tables of components, positions and net connections. Narrow compact results by sheet, area, exact reference (also returns pins), or net name/ID. Use nextOffset only when needed. Format:"xml" returns the full document for exact XML patching. A library symbol returns XML.',
     {
       format: choice('summary', 'xml'),
       sheet: int(1, 10000),
@@ -453,7 +474,7 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'edit_drawing',
-    'Atomically edit current XML using exact find/replace patches. Each find must occur exactly once; all edits validate before committing. Preserve unrelated sheets, resources and connections. Undo restores the previous document.',
+    'Atomically patch current XML for edits without a direct editor tool. For component values use set_component_values and for wires use wire_connections. Each find must occur exactly once in the current document; all edits validate before committing. Undo restores the previous document.',
     {
       baseRevision,
       edits: array(

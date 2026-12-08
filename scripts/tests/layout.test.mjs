@@ -154,6 +154,99 @@ test('hidden transistor connection points have no rendered stem or inward lead c
   assert.ok(original._symbol.outlines[0].active_points.every(p => p.pin.which === 5 && p.pin.length === 30),
     'the native symbol metadata must stay intact');
 });
+
+test('point-to-point routing avoids backtracking into a hidden transistor pin', async () => {
+  const sheet = await amplifierFixture();
+  const symbol = sheet.items.find(i => i.NodeName === 'symbol' && i.text.some(t => t.value === 'Q2'));
+  const pin = api.pins(symbol).find(({ p, direction }) => {
+    const bounds = api.bodyRect(symbol);
+    return (p[0] - (bounds.x1 + bounds.x2) / 2) * direction[0] +
+      (p[1] - (bounds.y1 + bounds.y2) / 2) * direction[1] > 0;
+  });
+  assert.ok(pin);
+  const [x, y] = pin.p;
+  const [dx, dy] = pin.direction;
+  const farSide = [x - dx * 180, y - dy * 180];
+  const route = new api.PointToPointWireRouter({ ...sheet, items: [symbol] }).route(pin.p, farSide, null, true);
+  assert.ok(route.length >= 3);
+  assert.deepEqual(route.at(-1), farSide);
+  assert.ok((route[1][0] - x) * dx + (route[1][1] - y) * dy >= 0);
+});
+
+function optocouplerSheet() {
+  const xml = new api.XMLBuilder();
+  const side = (x, direction, numbers) => numbers.map((number, index) =>
+    `<PIN pos="${x},${15 + index * 2}" direction="${direction}" number="${number}" length="20" which="0" part="0" show="1"/>`).join('');
+  xml.fromText(`<TinyCAD><NAME>Optocoupler</NAME><DETAILS><GRID spacing="100" snap="1"/></DETAILS>
+    <SYMBOLDEF id="1"><NAME type="0">Optocoupler</NAME><GUID>optocoupler</GUID>
+      <REF type="0">U?</REF><PPP>1</PPP><REF_POINT pos="0,0" power="false" part="1"/>
+      <TinyCAD><RECTANGLE a="20,6" b="56,30" style="1" fill="0"/>
+      ${side(16, 3, [1, 2, 4, 3])}${side(60, 2, [7, 6])}</TinyCAD>
+    </SYMBOLDEF><SYMBOL pos="100,100" id="1" scale_x="1" scale_y="1" rotate="0" part="0" show_power="1">
+      <FIELD pos="0,0" value="U1" description="Ref" type="0" show="0"/>
+    </SYMBOL>
+  </TinyCAD>`);
+  return new api.ioXML().from_dsn(xml).sheets[0];
+}
+
+test('the router keeps an off-grid optocoupler pin and avoids routing through the body', () => {
+  const sheet = optocouplerSheet();
+  const symbol = sheet.items.find(item => item.NodeName === 'symbol');
+  const { p: start } = api.pins(symbol).find(pin => pin.number === '4');
+  assert.ok(start.some(coordinate => coordinate % sheet.details.grid !== 0));
+  const end = [start[0] + 300, start[1]];
+  const route = new api.PointToPointWireRouter(sheet).route(start, end, [start, end], true);
+  assert.deepEqual(route[0], start);
+  assert.deepEqual(route.at(-1), end);
+  assert.equal(route[1][1], start[1]);
+  assert.ok(route[1][0] < start[0]);
+  const routed = { ...sheet, items: [...sheet.items, wire(901, ...route)] };
+  const { metrics } = api.analyseLayout(routed);
+  assert.equal(metrics.diagonalSegments, 0);
+  assert.equal(metrics.wireBodyCollisions, 0);
+});
+
+test('auto-layout reroutes a native wire chain running backwards through an optocoupler pin', () => {
+  const sheet = optocouplerSheet();
+  const symbol = sheet.items.find(item => item.NodeName === 'symbol');
+  const { p: start } = api.pins(symbol).find(pin => pin.number === '4');
+  const elbow = [start[0] + 25, start[1]];
+  const outside = [elbow[0], start[1] + 110];
+  sheet.items.push(wire(901, start, elbow), wire(902, elbow, outside),
+    wire(903, outside, [start[0] - 90, outside[1]]));
+  const result = solve(sheet, { phases: ['routing'] });
+  assert.ok(result.before.metrics.pinExitViolations > 0);
+  assert.ok(result.before.metrics.wireBodyCollisions > 0);
+  assert.equal(result.after.metrics.pinExitViolations, 0);
+  assert.equal(result.after.metrics.wireBodyCollisions, 0);
+  assert.equal(result.connectivityPreserved, true);
+});
+
+test('the router and auto-layout clear a wire crossing an optocoupler pin stem away from its hotspot', () => {
+  const sheet = optocouplerSheet();
+  const symbol = sheet.items.find(item => item.NodeName === 'symbol');
+  const { p } = api.pins(symbol).find(pin => pin.number === '1');
+  const x = p[0] + 10;
+  const start = [x, p[1] - 90], end = [x, p[1] + 110];
+  const outward = wire(900, [p[0] - 30, p[1]], p);
+  const crossing = wire(901, start, end);
+  const cleanSheet = { ...sheet, items: [...sheet.items, outward] };
+  const source = { ...cleanSheet, items: [...cleanSheet.items, crossing] };
+  const before = api.analyseLayout(source);
+  assert.ok(before.diagnostics.some(issue => issue.code === 'wire-pin' && issue.itemIds[0] === crossing._id));
+  assert.ok(!before.diagnostics.some(issue => issue.code === 'wire-body' ||
+    issue.code === 'wire-pin' && issue.itemIds[0] === outward._id));
+
+  const route = new api.PointToPointWireRouter(cleanSheet).route(start, end, [start, end], true);
+  assert.deepEqual(route[0], start);
+  assert.deepEqual(route.at(-1), end);
+  assert.equal(api.analyseLayout({ ...cleanSheet, items: [...cleanSheet.items, wire(901, ...route)] })
+    .metrics.wireBodyCollisions, 0);
+
+  const result = solve(source, { phases: ['routing'], lockedIds: [symbol._id, outward._id] });
+  assert.equal(result.after.metrics.wireBodyCollisions, 0);
+  assert.equal(result.connectivityPreserved, true);
+});
 const font = {
   font_name: 'Arial',
   font_size: 9,
@@ -637,6 +730,39 @@ test('power keep-outs include the full rotated ground artwork', () => {
       api.analyseLayout(sheet(power, crossing)).metrics.wireBodyCollisions > 0,
     );
   }
+});
+
+test('auto-layout rotates a power marker on a resistor pin and moves the obstructing text', () => {
+  const original = symbol(9, 200, 200, { width: 12, height: 30, ports: [[-6, -40, 1], [-6, 0, 3]] });
+  const [top, bottom] = api.pins(original);
+  const power = api.refresh({
+    ...font, NodeName: 'power', _id: 10, point: top.p, which: 0, rotation: 0,
+    text: 'MCU_3V3', textData: null, _magnetic: null, _no_show: false,
+  });
+  const upright = api.refresh({ ...power, rotation: 2 });
+  const [powerText] = api.texts(upright);
+  const fields = api.texts(original);
+  const resistor = api.refresh({ ...original, text: original.text.map((field, index) => {
+    const bounds = fields[index];
+    return bounds ? { ...field, position: [field.position[0] + powerText.x1 + 5 - bounds.x1,
+      field.position[1] + powerText.y1 - 12 * (1 - index) - bounds.y1] } : field;
+  }) });
+  const lead = wire(11, bottom.p, [bottom.p[0], bottom.p[1] + 25]);
+  const input = sheet(resistor, power, lead);
+  const rotatedAlone = sheet(resistor, upright, lead);
+  assert.ok(api.analyseLayout(rotatedAlone).diagnostics.some(issue =>
+    issue.code === 'text-overlap' && issue.itemIds.includes(power._id)));
+
+  const result = solve(input, { phases: ['routing'] });
+  const marker = result.sheet.items.find(item => item._id === power._id);
+  assert.equal(marker.rotation, 2);
+  assert.deepEqual(marker.point, top.p);
+  assert.deepEqual(result.sheet.items[0].point, resistor.point);
+  assert.notDeepEqual(api.texts(result.sheet.items[0]), api.texts(resistor));
+  assert.ok(!result.after.diagnostics.some(issue =>
+    issue.code === 'text-overlap' && issue.itemIds.includes(power._id)));
+  assert.equal(result.after.metrics.powerOrientationIssues, 0);
+  assert.equal(result.connectivityPreserved, true);
 });
 
 test('simulation drawings preserve connectivity and simulation metadata after layout and save/reopen', async () => {

@@ -969,6 +969,19 @@ export class updateSymbol
     return new updateSymbol({ ...this.item, text, _active_points: null }).post_construction();
   }
 
+  setComponentValue(value: string, name?: string) {
+    const text = this.item.text.map(field => {
+      const next = field.description === 'Value' ? value : field.description === 'Name' ? name : undefined;
+      return next === undefined || next === field.value ? field : { ...field, value: next };
+    });
+    if (!text.some(field => field.description === 'Value'))
+      text.push({ description: 'Value', value, position: [0, 0], show: false, display: TextDisplayMethod.ShowValueExtra });
+    if (name !== undefined && !text.some(field => field.description === 'Name'))
+      text.unshift({ description: 'Name', value: name, position: [0, -25], show: true, display: TextDisplayMethod.ShowValue });
+    return text.length === this.item.text.length && text.every((field, index) => field === this.item.text[index])
+      ? this.item : this.withText(text);
+  }
+
   setInformation(information: readonly SymbolInformation[]) {
     const text = [...this.item.text];
     for (const { name, value } of information) {

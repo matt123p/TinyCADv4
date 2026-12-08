@@ -237,10 +237,18 @@ export function renderTinyCadDrawingSvg(
 export function tidyTinyCadDrawing(
   xml: string,
   sheet = 1,
-  options: LayoutOptions = {},
+  options: LayoutOptions & { selectedIndexes?: number[] } = {},
 ) {
   const drawing = parseDrawing(xml),
     source = selectedSheet(drawing, sheet);
+  if (options.selectedIndexes) {
+    const selectedIds = options.selectedIndexes.map((index) => {
+      if (!Number.isInteger(index) || !source.items[index])
+        throw new Error('Unknown layout item index.');
+      return source.items[index]._id;
+    });
+    options = { ...options, selectedIds };
+  }
   if (source.items.length > 256)
     throw new Error(
       'Auto-tidy supports up to 256 items on the selected sheet.',
@@ -333,14 +341,14 @@ export function tidyTinyCadDrawing(
   for (const code of Object.keys(remainingByCode)) {
     if (code.startsWith('text-')) recommended.add('symbol-text');
     if (code.startsWith('label-') || code === 'net-label-position') recommended.add('net-labels');
-    if (['wire-body', 'crossing', 'wire-overlap', 'diagonal', 'pin-exit', 'bundle-disorder'].includes(code)) recommended.add('routing');
+    if (['wire-body', 'wire-pin', 'crossing', 'wire-overlap', 'diagonal', 'pin-exit', 'power-orientation', 'bundle-disorder'].includes(code)) recommended.add('routing');
     if (['body-overlap', 'annotation-crowding', 'component-disorder'].includes(code)) recommended.add('placement');
     if (code.startsWith('junction-')) recommended.add('junctions');
   }
   const converged = result.stopped === 'converged';
   const complete = converged && result.after.diagnostics.length === 0;
   const readabilityKeys = ['bodyCollisions', 'wireBodyCollisions', 'crossings', 'overlaps',
-    'diagonalSegments', 'pinExitViolations', 'textCollisions', 'annotationCrowding',
+    'diagonalSegments', 'pinExitViolations', 'powerOrientationIssues', 'textCollisions', 'annotationCrowding',
     'componentDisorder', 'labelOverhangs', 'junctionIssues', 'bundleDisorder'] as const;
   return {
     definition,

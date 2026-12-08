@@ -64,7 +64,8 @@ export function activeSchematicTabKey(state?: docDrawing) {
 }
 
 export const schematicTabDirty = (tab: SchematicSnapshot) =>
-  tab.history.present.drawingVersion !== tab.savedVersion;
+  tab.history.present.drawingVersion !== tab.savedVersion ||
+  tab.simulationPanelVisible !== (tab.file.savedSimulationPanelVisible ?? false);
 
 export function activeSchematicSnapshot(state: docDrawing): SchematicSnapshot {
   const {

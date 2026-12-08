@@ -293,6 +293,8 @@ export class ioXML {
     }
     const settings = dsn.appendChild('DSNSETTINGS');
     settings.appendChild('SHOW_RULERS', drawing.settings?.showRulers === false ? '0' : '1');
+    if (drawing.settings?.simulationPanelVisible !== undefined)
+      settings.appendChild('SHOW_SIMULATION_PANEL', drawing.settings.simulationPanelVisible ? '1' : '0');
     if (drawing.settings?.bomColumns?.length)
       settings.appendChild('BOM_COLUMNS', drawing.settings.bomColumns.join(','));
     for (const [column, width] of Object.entries(drawing.settings?.bomColumnWidths ?? {})) {
@@ -1615,6 +1617,8 @@ export class ioXML {
       const child = childNodes[i];
       if (child.nodeName === 'SHOW_RULERS') {
         settings.showRulers = this.nodeText(child) !== '0';
+      } else if (child.nodeName === 'SHOW_SIMULATION_PANEL') {
+        settings.simulationPanelVisible = this.nodeText(child) === '1';
       } else if (child.nodeName === 'BOM_COLUMNS') {
         settings.bomColumns = normalizeBomColumns(this.nodeText(child).split(','));
       } else if (child.nodeName === 'BOM_COLUMN_WIDTH') {

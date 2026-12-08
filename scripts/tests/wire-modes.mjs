@@ -148,6 +148,7 @@ const { Toolbar } = loadComponent('src/components/toolbar/toolbar.tsx', {
   '@fluentui/react-components': ui,
   'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { language: 'en' } }) },
   '../../i18n/languages': { normalizeLanguageCode: () => 'en', SUPPORTED_LANGUAGES: [] },
+  '../../io/spiceComponents': { SPICE_COMPONENTS: [] },
   '../../state/actions/appActions': loadComponent('src/state/actions/appActions.ts', {}),
 });
 const descendants = tree => !tree || typeof tree !== 'object' ? []

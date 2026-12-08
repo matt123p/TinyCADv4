@@ -8,8 +8,12 @@ import {
   DocItem,
   MagenticCoordinate,
   DocItemTypes,
+  dsnPin,
+  dsnSymbol,
 } from '../model/dsnItem';
 import { updateAPFactory } from './updateFactory';
+import { symbolPinExit } from './symbolPinExit';
+import { updateSymbol } from './updateSymbol';
 import { updateWire } from './updateWire';
 
 // Constructor
@@ -100,13 +104,15 @@ export class Snap {
     p: Coordinate,
     wires_only: boolean,
     items: DocItem[],
+    includePinExit = false,
   ): MagenticCoordinate {
     // Search all items and find active points
     let snap_p = this.snap(p);
     let active_dist = 10 * 10;
 
     let active_point = null;
-    let active_obj = null;
+    let active_symbol: dsnSymbol | undefined;
+    let active_pin: dsnPin | undefined;
 
     let wire_dist = active_dist;
     let active_wire_point = null;
@@ -114,7 +120,7 @@ export class Snap {
 
     for (let i = 0; i < items.length; ++i) {
       let o = items[i];
-      if (!wires_only) {
+      if (!wires_only || o.NodeName === DocItemTypes.Wire) {
         switch (o.NodeName) {
           case DocItemTypes.Power:
           case DocItemTypes.Symbol:
@@ -128,8 +134,11 @@ export class Snap {
               let distance = d1 * d1 + d2 * d2;
               if (distance < active_dist) {
                 active_dist = distance;
-                active_point = aps[j].slice();
-                active_obj = o;
+                active_point = aps[j].slice(0, 2);
+                if (includePinExit) {
+                  active_symbol = o.NodeName === DocItemTypes.Symbol ? o : undefined;
+                  active_pin = active_symbol ? (aps[j] as [number, number, dsnPin])[2] : undefined;
+                }
               }
             }
             break;
@@ -148,7 +157,10 @@ export class Snap {
 
     // The active point takes priority over clipping to wires
     if (active_point != null) {
-      return { point: active_point, wire: null };
+      const pinExit = active_symbol && active_pin
+        ? symbolPinExit(active_symbol, active_point, active_pin, new updateSymbol(active_symbol).getBoundingRect())
+        : undefined;
+      return { point: active_point, wire: null, pinExit };
     } else if (active_wire_point != null) {
       return { point: active_wire_point, wire: active_wire };
     } else {

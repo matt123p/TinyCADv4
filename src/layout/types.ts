@@ -72,6 +72,7 @@ export interface LayoutMetrics {
   overlaps: number;
   diagonalSegments: number;
   pinExitViolations: number;
+  powerOrientationIssues: number;
   textCollisions: number;
   annotationCrowding: number;
   componentDisorder: number;

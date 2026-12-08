@@ -251,6 +251,7 @@ export function actionSetFileData(
   folderId: string,
   drawingVersion: number,
   projectVersion?: string,
+  simulationPanelVisible?: boolean,
 ) {
   const action: SetFileData = {
     type: DocActionTypes.SetFileData,
@@ -259,6 +260,7 @@ export function actionSetFileData(
     folderId,
     drawingVersion,
     projectVersion,
+    simulationPanelVisible,
   };
   return action;
 }

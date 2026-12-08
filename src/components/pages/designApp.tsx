@@ -131,9 +131,9 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     return () => window.removeEventListener('tinycad:show-charts', show);
   }, [dispatch]);
   useEffect(() => {
-    if (props.simulationSheet || props.selectedSpiceControl)
+    if (props.selectedSpiceControl)
       dispatch({ type: 'simulation/panel', visible: true });
-  }, [dispatch, props.simulationSheet, props.selectedSpiceControl]);
+  }, [dispatch, props.selectedSpiceControl]);
   const styles = useStyles();
   const [chatOpen, setChatOpen] = useState(false);
   const toggleChat = useCallback(() => setChatOpen(previous => !previous), []);

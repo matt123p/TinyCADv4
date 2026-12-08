@@ -579,7 +579,8 @@ export const ChatPanel: React.FC<{
             ...previous,
             { name: file.name, url, image: file.blob.type === 'image/png' },
           ]);
-        }, undefined, undefined, messages.flatMap(({ result }) => result?.retainedComponents ?? []));
+        }, undefined, undefined, messages.flatMap(({ result }) => result?.retainedComponents ?? []),
+        messages.flatMap(({ result }) => result?.placementHistory ?? []));
         session.current = new ChatSession(
           () =>
             editorChatSystem({

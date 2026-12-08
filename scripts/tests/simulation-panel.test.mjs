@@ -2,30 +2,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadComponent } from './load-component.mjs';
 import update from 'immutability-helper';
+import { layoutRuntime } from '../lib/layout-runtime.mjs';
 
-test('simulation panel opens for simulation tools and DZN files and respects Hide / Show', () => {
+test('simulation panel follows the saved drawing preference and respects Hide / Show', () => {
   const { AltStoreReducer } = loadComponent(
     'src/state/stores/altStoreReducer.ts',
     {
       'immutability-helper': update,
       '../actions/docActions': { DocActionTypes: { SetDocument: 'load' } },
-      '../../io/drawingSaveFormat': {
-        hasSimulation: (drawing) => drawing.simulationContent,
-      },
     },
   );
   const blank = AltStoreReducer(undefined, { type: '@@INIT' });
   assert.equal(blank.simulationPanelActivated, false);
   const load = (doc, filename) =>
     AltStoreReducer(blank, { type: 'load', doc, filename });
-  for (const [doc, name] of [
-    [{}, 'circuit.DZN'],
-    [{ representation: 'zip-v1' }, 'circuit'],
-    [{ simulationContent: true }, 'legacy.dsn'],
-  ]) {
-    const state = load(doc, name);
-    assert.equal(state.simulationPanelVisible, true);
-    assert.equal(state.simulationPanelActivated, true);
+  for (const filename of ['circuit.DZN', 'legacy.dsn']) {
+    assert.equal(load({}, filename).simulationPanelVisible, false);
+    for (const visible of [true, false]) {
+      const state = load({ settings: { simulationPanelVisible: visible } }, filename);
+      assert.equal(state.simulationPanelVisible, visible);
+      assert.equal(state.simulationPanelActivated, visible);
+      assert.equal(state.file.savedSimulationPanelVisible, visible);
+    }
   }
   for (const type of [
     'simulation/add',
@@ -50,5 +48,17 @@ test('simulation panel opens for simulation tools and DZN files and respects Hid
       true,
     );
   }
-  assert.equal(load({}, 'ordinary.dsn').simulationPanelVisible, false);
+});
+
+test('DSN and DZN retain the simulation panel setting through a save and reload', async () => {
+  const { blank, encodeDrawing, decodeDrawing } = await layoutRuntime();
+  for (const format of ['xml', 'zip-v1']) {
+    for (const visible of [true, false]) {
+      const drawing = blank();
+      drawing.settings.simulationPanelVisible = visible;
+      const saved = await encodeDrawing(drawing, format);
+      const restored = await decodeDrawing(saved);
+      assert.equal(restored.settings.simulationPanelVisible, visible, format);
+    }
+  }
 });

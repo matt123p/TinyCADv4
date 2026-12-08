@@ -489,6 +489,7 @@ export class updateView {
           magnetic.point,
           canReuseWorkspace ? preview.route : null,
         );
+        if (d_points.length < 2) d_points = [startPoint.slice(0)];
         view.tracker.pointToPointPreview = {
           start: startPoint.slice(0),
           end: magnetic.point.slice(0),
@@ -701,8 +702,7 @@ export class updateView {
   }
 
   click_add(view: dsnView, sheet: dsnSheet, p: Coordinate): viewResult {
-    if (((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol)
-      || (view.menu_command === 'add_spice_ground' && view.add?.NodeName === DocItemTypes.Power)) {
+    if ((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol) {
       const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
       const magnetic = snap.snap_magnetic(p, false, sheet.items);
       if (magnetic?.wire) {
@@ -804,8 +804,7 @@ export class updateView {
     }
     if (view.menu_command === 'add_spice_ground' && view.add?.NodeName === DocItemTypes.Power) {
       const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
-      const point = snap.snap_magnetic(p, false, sheet.items)?.point ?? snap.snap(p);
-      const add = new updatePower({ ...view.add, point, _no_show: false, _magnetic: null }).post_construction();
+      const { item: add } = new updatePower(view.add).mousemove_add(p, snap, view.tracker, sheet.items, true);
       return { sheet, view: { ...view, add, display_add: true, cursor: 'copy' } };
     }
     if ((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol) {

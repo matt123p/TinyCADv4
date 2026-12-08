@@ -1,8 +1,12 @@
 import { dsnSheet } from '../model/dsnDrawing';
 import { Coordinate, DocItem, DocItemTypes, dsnWire } from '../model/dsnItem';
 import { updateAPFactory, updateFactory } from './updateFactory';
+import { updateSymbol } from './updateSymbol';
+import { symbolPinExit } from './symbolPinExit';
+import { clean, pins, symbolArtwork, texts } from '../layout/geometry';
 
 interface ObstacleRect {
+  anchors?: Coordinate[];
   left: number;
   top: number;
   right: number;
@@ -11,13 +15,12 @@ interface ObstacleRect {
   gridTop: number;
   gridRight: number;
   gridBottom: number;
-  blockedRight: number;
-  blockedBottom: number;
 }
 
 interface ConnectionProfile {
   point: Coordinate;
   kind: 'symbol' | 'wire' | 'generic';
+  straightLead?: boolean;
   primaryDirections: number[];
   fallbackDirections: number[];
 }
@@ -62,8 +65,8 @@ interface SearchContext {
 interface RouteSearchCache {
   searchContext: SearchContext;
   portalStepLimit: number;
-  startPortals: Array<Coordinate | null | undefined>;
-  endPortals: Array<Coordinate | null | undefined>;
+  startPortals: Array<Coordinate[] | null | undefined>;
+  endPortals: Array<Coordinate[] | null | undefined>;
   routes: Map<number, Map<number, Coordinate[] | null>>;
 }
 
@@ -157,6 +160,7 @@ const BASE_MAX_PORTAL_STEPS = 80;
 const MAX_NEARBY_WIRE_SEARCH_STEPS = 24;
 const REUSE_DISTANCE = 30;
 const ALL_DIRECTIONS = [0, 1, 2, 3];
+const VISIBLE_PIN = 1 << ALL_DIRECTIONS.length;
 const DIRECTIONS = [
   { dx: 1, dy: 0 },
   { dx: -1, dy: 0 },
@@ -176,7 +180,7 @@ export class PointToPointWireRouter {
     return this.workspace;
   }
 
-  route(start: Coordinate, end: Coordinate, previousRoute?: Coordinate[] | null, strict = false): Coordinate[] {
+  route(start: Coordinate, end: Coordinate, previousRoute?: Coordinate[] | null, exactEndpoints = false): Coordinate[] {
     if (this.samePoint(start, end)) {
       return [[start[0], start[1]], [end[0], end[1]]];
     }
@@ -191,38 +195,38 @@ export class PointToPointWireRouter {
       routes: new Map(),
     };
 
-    const reusedRoute = this.tryReusePreviousRoute(start, end, previousRoute, obstacles);
-    if (reusedRoute) {
-      return reusedRoute;
-    }
-
     const startProfile = this.resolveConnectionProfile(start, end);
     const endProfile = this.resolveConnectionProfile(end, start);
+    const acceptable = (route: Coordinate[]) =>
+      this.allowedPinExit(startProfile, route[1]) &&
+      this.allowedPinExit(endProfile, route[route.length - 2]);
+    const reusedRoute = this.tryReusePreviousRoute(start, end, previousRoute, obstacles);
+    if (reusedRoute && acceptable(reusedRoute) && this.isPolylineClear(reusedRoute, obstacles)) return reusedRoute;
 
     const primaryRoute = this.findRouteForProfiles(startProfile, endProfile, obstacles, grid, false, routeCache);
-    if (primaryRoute) return primaryRoute;
+    if (primaryRoute && acceptable(primaryRoute)) return primaryRoute;
 
     const fallbackRoute = this.findRouteForProfiles(startProfile, endProfile, obstacles, grid, true, routeCache);
-    if (fallbackRoute) return fallbackRoute;
+    if (fallbackRoute && acceptable(fallbackRoute)) return fallbackRoute;
 
     const relaxedRoute = this.findRouteForProfiles(
-      { ...startProfile, primaryDirections: ALL_DIRECTIONS, fallbackDirections: ALL_DIRECTIONS },
-      { ...endProfile, primaryDirections: ALL_DIRECTIONS, fallbackDirections: ALL_DIRECTIONS },
+      startProfile.kind === 'symbol' ? startProfile : { ...startProfile, fallbackDirections: ALL_DIRECTIONS },
+      endProfile.kind === 'symbol' ? endProfile : { ...endProfile, fallbackDirections: ALL_DIRECTIONS },
       obstacles,
       grid,
       true,
       routeCache,
     );
-    if (relaxedRoute) return relaxedRoute;
+    if (relaxedRoute && acceptable(relaxedRoute)) return relaxedRoute;
 
-    if (endProfile.kind === 'wire') {
+    if (!exactEndpoints && endProfile.kind === 'wire') {
       const nearbyWireRoute = this.findNearbyWireRoute(startProfile, end, obstacles, grid, routeCache);
-      if (nearbyWireRoute) return nearbyWireRoute;
+      if (nearbyWireRoute && acceptable(nearbyWireRoute)) return nearbyWireRoute;
     }
 
-    if (startProfile.kind === 'wire') {
+    if (!exactEndpoints && startProfile.kind === 'wire') {
       const nearbyWireStartRoute = this.findNearbyWireStartRoute(start, endProfile, obstacles, grid, routeCache);
-      if (nearbyWireStartRoute) return nearbyWireStartRoute;
+      if (nearbyWireStartRoute && acceptable(nearbyWireStartRoute)) return nearbyWireStartRoute;
     }
 
     const direct = this.normalizePoints([
@@ -230,11 +234,21 @@ export class PointToPointWireRouter {
       [start[0], end[1]],
       [end[0], end[1]],
     ]);
-    if (this.isPolylineClear(direct, obstacles)) {
+    if (acceptable(direct) && this.isPolylineClear(direct, obstacles)) {
       return direct;
     }
 
-    return strict ? [] : [[start[0], start[1]], [end[0], end[1]]];
+    return [];
+  }
+
+  private allowedPinExit(profile: ConnectionProfile, next: Coordinate) {
+    return profile.kind !== 'symbol' || !!next && profile.primaryDirections.some((index) => {
+      const { dx, dy } = DIRECTIONS[index];
+      const x = next[0] - profile.point[0], y = next[1] - profile.point[1];
+      return profile.straightLead
+        ? x * dy === y * dx && x * dx + y * dy > 0
+        : x * dx + y * dy >= 0;
+    });
   }
 
   private findRouteForProfiles(
@@ -272,17 +286,21 @@ export class PointToPointWireRouter {
         );
         if (!endPortal) continue;
 
-        const middle = this.samePoint(startPortal, endPortal)
-          ? [[startPortal[0], startPortal[1]] as Coordinate]
-          : this.getCachedGridRoute(startPortal, endPortal, grid, routeCache);
+        const from = startPortal[startPortal.length - 1], to = endPortal[endPortal.length - 1];
+        const middle = this.samePoint(from, to) ? [from] : this.getCachedGridRoute(from, to, grid, routeCache);
           
         if (!middle) continue;
 
         const points = this.normalizePoints([
           [startProfile.point[0], startProfile.point[1]],
+          ...startPortal,
           ...middle,
+          ...[...endPortal].reverse(),
           [endProfile.point[0], endProfile.point[1]],
         ]);
+        if (!this.allowedPinExit(startProfile, points[1]) ||
+            !this.allowedPinExit(endProfile, points[points.length - 2]) ||
+            !this.isPolylineClear(points, obstacles)) continue;
 
         const cost =
           this.pathLength(points) +
@@ -421,6 +439,14 @@ export class PointToPointWireRouter {
   }
 
   private resolveConnectionProfile(point: Coordinate, referencePoint: Coordinate): ConnectionProfile {
+    const mask = this.getPointDirectionMask(this.workspace.activePointDirections, point[0], point[1]);
+    const symbolDirections = this.maskToDirections(mask);
+    if (symbolDirections.length > 0) {
+      const straightLead = (mask & VISIBLE_PIN) !== 0;
+      const fallbackDirections = straightLead ? symbolDirections : ALL_DIRECTIONS.filter((direction) =>
+        symbolDirections.some((primary) => (primary ^ 1) !== direction));
+      return { point, kind: 'symbol', straightLead, primaryDirections: symbolDirections, fallbackDirections };
+    }
     const wireDirections = this.getWireDirections(point, referencePoint);
     if (wireDirections.primaryDirections.length > 0) {
       return {
@@ -429,11 +455,6 @@ export class PointToPointWireRouter {
         primaryDirections: wireDirections.primaryDirections,
         fallbackDirections: wireDirections.fallbackDirections,
       };
-    }
-
-    const symbolDirections = this.getActivePointDirections(point);
-    if (symbolDirections.length > 0) {
-      return { point, kind: 'symbol', primaryDirections: symbolDirections, fallbackDirections: symbolDirections };
     }
 
     return { point, kind: 'generic', primaryDirections: ALL_DIRECTIONS, fallbackDirections: ALL_DIRECTIONS };
@@ -468,17 +489,13 @@ export class PointToPointWireRouter {
     };
   }
 
-  private getActivePointDirections(point: Coordinate): number[] {
-    return this.maskToDirections(this.getPointDirectionMask(this.workspace.activePointDirections, point[0], point[1]));
-  }
-
   private createPortal(
     point: Coordinate,
     directionIndex: number,
     obstacles: ObstacleRect[],
     grid: number,
     portalStepLimit: number,
-  ): Coordinate | null {
+  ): Coordinate[] | null {
     const direction = DIRECTIONS[directionIndex];
     const ignoredArray = this.getObstaclesAtPoint(point, obstacles);
     const ignoredSet = new Set(ignoredArray);
@@ -489,11 +506,19 @@ export class PointToPointWireRouter {
         point[1] + direction.dy * step * grid,
       ];
 
-      if (this.pointBlockedByIgnored(candidate, obstacles, ignoredArray)) continue;
-      if (this.pointBlocked(candidate, obstacles, ignoredSet)) continue;
       if (!this.isSegmentClear(point, candidate, obstacles, ignoredSet)) continue;
-
-      return candidate;
+      if (this.pointBlocked(candidate, obstacles)) continue;
+      // Terminals can land between grid lines. Keep their exact coordinates
+      // and reach the search grid with an orthogonal bend after the lead.
+      const axis = direction.dx ? 0 : 1;
+      const track = candidate.slice();
+      track[axis] = (direction.dx + direction.dy > 0 ? Math.ceil : Math.floor)(track[axis] / grid) * grid;
+      const elbow = candidate.slice();
+      elbow[axis] = track[axis];
+      track[1 - axis] = Math.round(track[1 - axis] / grid) * grid;
+      if (this.pointBlocked(track, obstacles) || !this.isSegmentClear(candidate, elbow, obstacles) ||
+          !this.isSegmentClear(elbow, track, obstacles)) continue;
+      return clean([candidate, elbow, track]);
     }
 
     return null;
@@ -556,10 +581,14 @@ export class PointToPointWireRouter {
         if (nextX < minX || nextX > maxX || nextY < minY || nextY > maxY) continue;
         const nextCell = this.toCellIndex(nextX, nextY, searchContext);
         if (blockedNodes[nextCell] === 1 && nextCell !== endCell) continue;
-        if (this.segmentTouchesParallelWire([currentX * grid, currentY * grid], nextPoint)) continue;
+        if (!this.isSegmentClear([currentX * grid, currentY * grid], nextPoint, this.workspace.obstacles)) continue;
 
         const turnPenalty = currentDir === -1 || currentDir === directionIndex ? 0 : 1;
-        const nextG = current.g + 1 + turnPenalty;
+        const across = direction.dx ? this.workspace.wireIndex.vertical : this.workspace.wireIndex.horizontal;
+        const spans = across.get((direction.dx ? currentX : currentY) * grid);
+        const offset = (direction.dx ? currentY : currentX) * grid;
+        const crossingPenalty = spans?.some(span => span.start < offset && offset < span.end) ? 6 : 0;
+        const nextG = current.g + 1 + turnPenalty + crossingPenalty;
         const nextKey = encodeKey(nextCell, directionIndex);
         
         const best = bestCost[nextKey];
@@ -631,7 +660,20 @@ export class PointToPointWireRouter {
       case DocItemTypes.Wire:
         obstacles.push(...this.getWirePointObstacles(item, grid, clearance));
         break;
-      case DocItemTypes.Symbol:
+      case DocItemTypes.Symbol: {
+        const { body: { x1, y1, x2, y2 }, pinStems } = symbolArtwork(item);
+        const anchors = pins(item).map(({ p }) => p);
+        obstacles.push(this.createObstacleRect({ left: x1, top: y1, right: x2, bottom: y2, anchors }, 0, grid));
+        for (const { bounds, anchor } of pinStems) {
+          obstacles.push(this.createObstacleRect({ left: bounds.x1, top: bounds.y1,
+            right: bounds.x2, bottom: bounds.y2, anchors: [anchor] }, 0, grid));
+        }
+        for (const text of texts(item)) {
+          obstacles.push(this.createObstacleRect({ left: text.x1, top: text.y1, right: text.x2, bottom: text.y2,
+            anchors }, clearance / 2, grid));
+        }
+        break;
+      }
       case DocItemTypes.Power:
       case DocItemTypes.Label:
       case DocItemTypes.BusLabel: {
@@ -682,8 +724,6 @@ export class PointToPointWireRouter {
       gridTop: 0,
       gridRight: 0,
       gridBottom: 0,
-      blockedRight: 0,
-      blockedBottom: 0,
     };
   }
 
@@ -706,7 +746,7 @@ export class PointToPointWireRouter {
     );
   }
 
-  private createObstacleRect(rect: ObstacleRect, clearance: number, grid: number): ObstacleRect {
+  private createObstacleRect(rect: Pick<ObstacleRect, 'left' | 'right' | 'top' | 'bottom' | 'anchors'>, clearance: number, grid: number): ObstacleRect {
     const left = Math.floor((rect.left - clearance) / grid) * grid;
     const top = Math.floor((rect.top - clearance) / grid) * grid;
     const right = rect.right + clearance;
@@ -717,6 +757,7 @@ export class PointToPointWireRouter {
     const gridBottom = Math.floor(bottom / grid);
 
     return {
+      anchors: rect.anchors,
       left: rect.left - clearance,
       top: rect.top - clearance,
       right,
@@ -725,8 +766,6 @@ export class PointToPointWireRouter {
       gridTop,
       gridRight,
       gridBottom,
-      blockedRight: Math.max(gridLeft, Math.floor((right - 0.001) / grid)),
-      blockedBottom: Math.max(gridTop, Math.floor((bottom - 0.001) / grid)),
     };
   }
 
@@ -741,8 +780,6 @@ export class PointToPointWireRouter {
         gridTop: 0,
         gridRight: 0,
         gridBottom: 0,
-        blockedRight: 0,
-        blockedBottom: 0,
       },
       clearance,
       grid,
@@ -750,8 +787,15 @@ export class PointToPointWireRouter {
   }
 
   private isPolylineClear(points: Coordinate[], obstacles: ObstacleRect[]): boolean {
+    if (points.length < 2) return false;
+    const first = this.getObstaclesAtPoint(points[0], obstacles);
+    const last = this.getObstaclesAtPoint(points[points.length - 1], obstacles);
     for (let index = 0; index < points.length - 1; ++index) {
-      if (!this.isSegmentClear(points[index], points[index + 1], obstacles)) return false;
+      const ignored = new Set([...(index === 0 ? first : []), ...(index === points.length - 2 ? last : [])]);
+      if (points.length === 2)
+        for (const obstacle of first)
+          if (obstacles[obstacle].anchors && last.includes(obstacle)) ignored.delete(obstacle);
+      if (!this.isSegmentClear(points[index], points[index + 1], obstacles, ignored)) return false;
     }
     return true;
   }
@@ -759,11 +803,11 @@ export class PointToPointWireRouter {
   private pointBlocked(
     point: Coordinate,
     obstacles: ObstacleRect[],
-    ignored: Set<number> = new Set(),
+    ignored?: Set<number>,
   ): boolean {
     const candidates = this.getObstacleCandidatesForPoint(point);
     for (const obstacleIndex of candidates) {
-      if (ignored.has(obstacleIndex)) continue;
+      if (ignored?.has(obstacleIndex)) continue;
       if (this.pointInsideRect(point, obstacles[obstacleIndex])) return true;
     }
     return false;
@@ -773,9 +817,10 @@ export class PointToPointWireRouter {
     a: Coordinate,
     b: Coordinate,
     obstacles: ObstacleRect[],
-    ignored: Set<number> = new Set(),
+    ignored?: Set<number>,
   ): boolean {
     if (this.samePoint(a, b)) return true;
+    if (a[0] !== b[0] && a[1] !== b[1]) return false;
     if (this.segmentTouchesParallelWire(a, b)) return false;
 
     const segmentRect: ObstacleRect = {
@@ -787,13 +832,11 @@ export class PointToPointWireRouter {
       gridTop: 0,
       gridRight: 0,
       gridBottom: 0,
-      blockedRight: 0,
-      blockedBottom: 0,
     };
 
     const candidates = this.getObstacleCandidatesForSegment(a, b);
     for (const obstacleIndex of candidates) {
-      if (ignored.has(obstacleIndex)) continue;
+      if (ignored?.has(obstacleIndex)) continue;
       const obstacle = obstacles[obstacleIndex];
       if (!this.rectsOverlap(segmentRect, obstacle)) continue;
       if (this.segmentIntersectsRect(a, b, obstacle)) return false;
@@ -825,36 +868,7 @@ export class PointToPointWireRouter {
   }
 
   private normalizePoints(points: Coordinate[]): Coordinate[] {
-    if (points.length <= 2) {
-      return points.map((p) => [p[0], p[1]] as Coordinate);
-    }
-
-    const normalized: Coordinate[] = [[points[0][0], points[0][1]]];
-    
-    for (let index = 1; index < points.length - 1; ++index) {
-      const currentPoint = points[index];
-      
-      // Filter out immediate identical points to act as deduplication
-      if (this.samePoint(currentPoint, points[index - 1])) continue;
-
-      const previousPoint = normalized[normalized.length - 1];
-      const nextPoint = points[index + 1];
-      
-      const isCollinear =
-        (previousPoint[0] === currentPoint[0] && currentPoint[0] === nextPoint[0]) ||
-        (previousPoint[1] === currentPoint[1] && currentPoint[1] === nextPoint[1]);
-
-      if (!isCollinear) {
-        normalized.push([currentPoint[0], currentPoint[1]]);
-      }
-    }
-
-    const last = points[points.length - 1];
-    if (!this.samePoint(normalized[normalized.length - 1], last)) {
-      normalized.push([last[0], last[1]]);
-    }
-    
-    return normalized;
+    return clean(points);
   }
 
   private pathLength(points: Coordinate[]): number {
@@ -949,10 +963,10 @@ export class PointToPointWireRouter {
     const blockedNodes = new Uint8Array(width * height);
 
     for (const obstacle of this.workspace.obstacles) {
-      const left = Math.max(minX, obstacle.gridLeft);
-      const right = Math.min(maxX, obstacle.blockedRight);
-      const top = Math.max(minY, obstacle.gridTop);
-      const bottom = Math.min(maxY, obstacle.blockedBottom);
+      const left = Math.max(minX, Math.ceil(obstacle.left / grid));
+      const right = Math.min(maxX, obstacle.gridRight);
+      const top = Math.max(minY, Math.ceil(obstacle.top / grid));
+      const bottom = Math.min(maxY, obstacle.gridBottom);
       if (left > right || top > bottom) continue;
 
       for (let x = left; x <= right; ++x) {
@@ -1030,7 +1044,19 @@ export class PointToPointWireRouter {
     const lookup: PointDirectionLookup = new Map();
 
     for (const item of items) {
-      if (item.NodeName !== DocItemTypes.Symbol && item.NodeName !== DocItemTypes.Power) continue;
+      if (item.NodeName === DocItemTypes.Symbol) {
+        const updater = new updateSymbol(item);
+        const bounds = updater.getBoundingRect();
+        for (const p of updater.active_points()) {
+          const [dx, dy] = symbolPinExit(item, p, p[2], bounds);
+          const direction = DIRECTIONS.findIndex((candidate) => candidate.dx === dx && candidate.dy === dy);
+          if (direction >= 0) this.setPointDirectionMask(lookup, p[0], p[1],
+            this.getPointDirectionMask(lookup, p[0], p[1]) | this.directionMask(direction) |
+            (p[2].which !== 5 && p[2].length > 0 ? VISIBLE_PIN : 0));
+        }
+        continue;
+      }
+      if (item.NodeName !== DocItemTypes.Power) continue;
 
       const updater = updateAPFactory(item);
       const activePoints = updater?.active_points?.() ?? [];
@@ -1074,11 +1100,11 @@ export class PointToPointWireRouter {
   private getCachedPortal(
     point: Coordinate,
     directionIndex: number,
-    portalCache: Array<Coordinate | null | undefined>,
+    portalCache: RouteSearchCache['startPortals'],
     obstacles: ObstacleRect[],
     grid: number,
     portalStepLimit: number,
-  ): Coordinate | null {
+  ): Coordinate[] | null {
     const cached = portalCache[directionIndex];
     if (cached !== undefined) {
       return cached;
@@ -1143,7 +1169,9 @@ export class PointToPointWireRouter {
     const candidates = this.getObstacleCandidatesForPoint(point);
 
     for (const obstacleIndex of candidates) {
-      if (this.pointInsideRect(point, obstacles[obstacleIndex])) {
+      const obstacle = obstacles[obstacleIndex];
+      if (this.pointInsideRect(point, obstacle) && (!obstacle.anchors ||
+        obstacle.anchors.some(anchor => this.samePoint(anchor, point)))) {
         containing.push(obstacleIndex);
       }
     }
@@ -1151,17 +1179,10 @@ export class PointToPointWireRouter {
     return containing;
   }
 
-  private pointBlockedByIgnored(point: Coordinate, obstacles: ObstacleRect[], ignored: number[]): boolean {
-    for (const obstacleIndex of ignored) {
-      if (this.pointInsideRect(point, obstacles[obstacleIndex])) return true;
-    }
-    return false;
-  }
-
   private getObstacleCandidatesForPoint(point: Coordinate): number[] {
     if (!this.workspace.bounds) return [];
 
-    const rowIndex = Math.round(point[1] / this.workspace.grid) - this.workspace.bounds.minY;
+    const rowIndex = Math.floor(point[1] / this.workspace.grid) - this.workspace.bounds.minY;
     if (rowIndex < 0 || rowIndex >= this.workspace.obstacleIndex.rowBuckets.length) return [];
     return this.workspace.obstacleIndex.rowBuckets[rowIndex];
   }
@@ -1170,13 +1191,13 @@ export class PointToPointWireRouter {
     if (!this.workspace.bounds) return [];
 
     if (a[0] === b[0]) {
-      const columnIndex = Math.round(a[0] / this.workspace.grid) - this.workspace.bounds.minX;
+      const columnIndex = Math.floor(a[0] / this.workspace.grid) - this.workspace.bounds.minX;
       if (columnIndex < 0 || columnIndex >= this.workspace.obstacleIndex.columnBuckets.length) return [];
       return this.workspace.obstacleIndex.columnBuckets[columnIndex];
     }
 
     if (a[1] === b[1]) {
-      const rowIndex = Math.round(a[1] / this.workspace.grid) - this.workspace.bounds.minY;
+      const rowIndex = Math.floor(a[1] / this.workspace.grid) - this.workspace.bounds.minY;
       if (rowIndex < 0 || rowIndex >= this.workspace.obstacleIndex.rowBuckets.length) return [];
       return this.workspace.obstacleIndex.rowBuckets[rowIndex];
     }

@@ -16,9 +16,9 @@ import { BUNDLED_SPICE_SYMBOL, MODEL_BINDING, SPICE_ALTERNATE, bundledSpiceIdent
 import { bindSpiceModel, catalogModelPack, changeSpiceModel, inspectSpiceModel, searchSpiceModels, spiceSymbolPins } from '../simulation/spiceModelCatalog';
 import { spiceDefinitionText } from '../simulation/spiceModelDefinitions';
 import { validateSpiceText } from '../simulation/deck';
-import { wireConnections, placedPins, placeSpiceControl } from './circuit-tools';
+import { buildCircuit, layoutSelection, wireConnections, placedPins, placeSpiceControl } from './circuit-tools';
 import { readSchematicNetlist, summarizeSchematic } from './schematic-summary';
-import { drawingPlacements, matchPlacedReference, placedReferences } from './placed-references';
+import { drawingPlacements, drawingReference, matchPlacedReference, placedReferences } from './placed-references';
 import { toolSpecs, checkArguments } from './tool-specs';
 import { ToolExecutor, ToolResult } from './types';
 import { nativeCall } from './native-client';
@@ -36,11 +36,6 @@ export interface ChatArtifact {
   blob: Blob;
 }
 type ComponentAttributes = StoredComponent['attributes'];
-type PlacedSymbolInformation = {
-  reference?: string;
-  sheet?: number;
-  information: SymbolInformation[];
-};
 const partAttributeNames = [
   ['vendor', 'Vendor'],
   ['sku', 'SKU'],
@@ -79,12 +74,27 @@ export function createEditorTools(
   native = nativeCall,
   send = fetchOnlineLibrary,
   restored: StoredComponent[] = [],
+  restoredLayout: NonNullable<ToolResult['placementHistory']> = [],
 ): ToolExecutor {
   const revisions = new WeakMap<
     object,
     { library: object; symbol: object; value: string }[]
   >();
   const components = new Map(restored.map((component) => [component.componentId, { ...component }]));
+  const pendingLayout = new Map<string, Map<string, Set<string>>>();
+  let layoutUpdates: NonNullable<ToolResult['placementHistory']> = [];
+  const updatePending = ({ documentId, sheetId, reference }: NonNullable<ToolResult['placementHistory']>[number]) => {
+    const pending = pendingLayout.get(documentId) ?? new Map<string, Set<string>>();
+    if (reference === undefined) pending.delete(sheetId);
+    else {
+      const refs = pending.get(sheetId) ?? new Set<string>();
+      refs.add(reference.toLowerCase());
+      pending.set(sheetId, refs);
+    }
+    if (pending.size) pendingLayout.set(documentId, pending);
+    else pendingLayout.delete(documentId);
+  };
+  restoredLayout.forEach(updatePending);
   const updatedComponents = new Set<string>();
   const retain = (
     component: Omit<StoredComponent, 'componentId'>,
@@ -130,31 +140,32 @@ export function createEditorTools(
     }
     return entry.value;
   };
-  function applyPlacedSymbolInformation(updates: PlacedSymbolInformation[]) {
+  function editPlacedSymbols<T extends { reference?: string; sheet?: number }>(
+    updates: T[], change: (symbol: dsnSymbol, update: T) => dsnSymbol, signal: AbortSignal,
+  ) {
     const before = present();
     const replacements = new Map<dsnSymbol, dsnSymbol>();
     const changedSheets = new Set<number>();
-    const parts = updates.map(({ reference, sheet, information }) => {
+    const parts = updates.map((update) => {
+      const { reference, sheet } = update;
       const target = placedSymbolTarget(reference, sheet);
       const { symbol, sheetNumber } = target;
       if (symbol.hierarchicalFile !== undefined)
         throw new Error('Open the linked schematic to edit its components.');
       if (replacements.has(symbol))
         throw new Error('Supply each placed part once.');
-      replacements.set(symbol, new updateSymbol(symbol).setInformation(information));
-      changedSheets.add(sheetNumber);
-      return { reference: target.reference, sheet: sheetNumber, information };
+      const replacement = change(symbol, update);
+      replacements.set(symbol, replacement);
+      if (replacement !== symbol) changedSheets.add(sheetNumber);
+      return { ...update, reference: target.reference, sheet: sheetNumber };
     });
     const source = before.drawing;
     const sheets = source.sheets.map((sheet, index) => changedSheets.has(index + 1)
       ? { ...sheet, items: sheet.items.map((item) =>
         item.NodeName === DocItemTypes.Symbol ? replacements.get(item) ?? item : item) }
       : sheet);
-    const drawing = { ...source, sheets };
-    store.dispatch({ type: DocActionTypes.ApplyChatEdit, source, sourceSymbol: before.editSymbol, drawing });
-    if (present().drawing !== drawing)
-      throw new Error('The editor did not apply the placed symbol edit.');
-    return { applied: true, revision: revision(), parts };
+    const applied = changedSheets.size > 0;
+    return { applied, revision: commitDrawing(before, applied ? { ...source, sheets } : source, signal), parts };
   }
   const currentXml = () => {
     const state = present(),
@@ -201,6 +212,34 @@ export function createEditorTools(
     store.dispatch({ type: DocActionTypes.ApplyChatEdit, source: before.drawing, sourceSymbol: before.editSymbol, drawing });
     if (present().drawing !== drawing) throw new Error('The editor could not apply this edit.');
     return revision();
+  };
+  const sheetKey = (drawing: ReturnType<typeof present>['drawing'], sheet: number) =>
+    drawing.sheets[sheet - 1]?.id ?? String(sheet);
+  const trackPlacement = (drawing: ReturnType<typeof present>['drawing'], sheet: number, reference: string) => {
+    const entry = { documentId: drawing.documentId, sheetId: sheetKey(drawing, sheet), reference };
+    updatePending(entry);
+    layoutUpdates.push(entry);
+  };
+  const parseDrawing = (definition: string) => {
+    const xml = new XMLBuilder();
+    xml.fromText(definition);
+    return new ioXML().from_dsn(xml);
+  };
+  const maximumLayout = { disturbance: 'high', maxPasses: 8, maxEvaluations: 10000 };
+  const tidyDrawing = async (drawing: ReturnType<typeof present>['drawing'], sheet: number,
+    options: Record<string, unknown>, signal: AbortSignal) => {
+    const result = await native('auto_tidy_drawing', {
+      ...options, sheet, definition: new ioXML().to_dsn(drawing, true, true).tostring(),
+    }, signal);
+    if (!result.connectivityPreserved || !result.serializationConnectivityPreserved)
+      throw new Error('Layout did not preserve connectivity. No edit was applied.');
+    const { definition, ...layout } = result;
+    const next = parseDrawing(definition);
+    return {
+      drawing: { ...drawing, sheets: drawing.sheets.map((entry, index) =>
+        index === sheet - 1 ? next.sheets[index] : entry) },
+      layout,
+    };
   };
   const emit = (name: string, content: string, mime: string) =>
     artifact({ name, blob: new Blob([content], { type: mime }) });
@@ -378,7 +417,52 @@ export function createEditorTools(
       checkRevision(args.baseRevision);
       const result = name === 'wire_connections' ? wireConnections(source, sheet, args.connections) :
         placeSpiceControl(source, sheet, args);
-      return { data: { ...result.receipt, applied: true, sheet, revision: commitDrawing(before, result.drawing, signal) } };
+      const appliedRevision = commitDrawing(before, result.drawing, signal);
+      if (name === 'place_spice_control' && 'reference' in result.receipt)
+        trackPlacement(result.drawing, sheet, result.receipt.reference);
+      return { data: { ...result.receipt, applied: true, sheet, revision: appliedRevision } };
+    }
+    if (name === 'auto_layout') {
+      const before = present();
+      const source = before.drawing;
+      if (before.editLibrary || before.editSymbol) throw new Error('Open a circuit schematic first.');
+      const { scope, sheet, baseRevision, ...options } = args;
+      if (scope === 'placed' && options.selectedIds) throw new Error('Choose placed components or explicit item IDs.');
+      checkRevision(baseRevision);
+      const pending = pendingLayout.get(source.documentId);
+      const scoped = scope === 'placed' || (!scope && !options.selectedIds &&
+        (pending?.size || Object.keys(input).length === 0));
+      const sheetNumbers = sheet !== undefined ? [sheet] : scoped
+        ? source.sheets.flatMap((entry, index) => pending?.has(entry.id ?? String(index + 1)) ? [index + 1] : [])
+        : [source.sheets[before.view.selected_sheet]?.kind === 'schematic' ||
+          (before.view.selected_sheet >= 0 && !source.sheets[before.view.selected_sheet]?.kind)
+          ? before.view.selected_sheet + 1 : source.sheets.findIndex((entry) => entry.kind !== 'simulation') + 1];
+      let drawing = source;
+      const layouts = [];
+      for (const number of sheetNumbers) {
+        const target = drawing.sheets[number - 1];
+        if (!target || target.kind === 'simulation') throw new Error('Choose a schematic sheet.');
+        const selected = scoped ? layoutSelection(target, pending?.get(sheetKey(drawing, number)) ?? new Set()) : undefined;
+        if (selected?.length === 0) continue;
+        const result = await tidyDrawing(drawing, number,
+          scoped ? { ...maximumLayout, ...options, selectedIndexes: selected } : options, signal);
+        drawing = result.drawing;
+        layouts.push(result.layout);
+      }
+      const appliedRevision = commitDrawing(before, drawing, signal);
+      if (!options.selectedIds) for (const number of sheetNumbers) {
+        const sheetId = sheetKey(source, number);
+        if (pending?.has(sheetId)) {
+          const entry = { documentId: source.documentId, sheetId };
+          updatePending(entry);
+          layoutUpdates.push(entry);
+        }
+      }
+      return { data: {
+        applied: layouts.length > 0, revision: appliedRevision,
+        ...(layouts.length === 1 ? { layout: layouts[0] } : layouts.length ? { layouts } :
+          { message: 'No components placed during this chat are awaiting layout on the chosen sheets.' }),
+      } };
     }
     if (name === 'search_spice_models') {
       const target = args.componentId || args.reference || args.selected || args.sheet !== undefined
@@ -431,6 +515,14 @@ export function createEditorTools(
       const binding = modelBinding(placedSymbolTarget(reference, sheetNumber).symbol);
       return { data: { reference, sheet: sheetNumber, revision: revision(), modelId: binding.modelId, source: binding.source, pins: binding.pins, parameters: binding.parameters } };
     }
+    if (name === 'set_component_values') {
+      checkRevision(args.baseRevision);
+      const parts: { reference: string; sheet?: number; value: string; name?: string }[] = args.parts;
+      if (parts.some(({ reference }) => !reference.trim()))
+        throw new Error('Supply the exact reference or ID-based alias of each placed part.');
+      return { data: editPlacedSymbols(parts, (symbol, part) =>
+        new updateSymbol(symbol).setComponentValue(part.value, part.name), signal) };
+    }
     if (name === 'update_part_attributes') {
       if (args.baseRevision !== revision())
         throw new Error('The editor changed. Read metadata again before editing.');
@@ -445,7 +537,7 @@ export function createEditorTools(
           throw new Error(`Supply at least one attribute for ${part.reference} on sheet ${part.sheet}.`);
         return { reference: part.reference, sheet: part.sheet, information };
       });
-      return { data: applyPlacedSymbolInformation(updates) };
+      return { data: editPlacedSymbols(updates, (symbol, part) => new updateSymbol(symbol).setInformation(part.information), signal) };
     }
     if (name === 'set_symbol_information') {
       const before = present();
@@ -470,9 +562,9 @@ export function createEditorTools(
         return { data: { applied: true, revision: revision(), name: before.editSymbol.Name, information } };
       }
 
-      const { parts: [part], ...result } = applyPlacedSymbolInformation([
+      const { parts: [part], ...result } = editPlacedSymbols([
         { reference: args.reference, sheet: args.sheet, information },
-      ]);
+      ], (symbol, part) => new updateSymbol(symbol).setInformation(part.information), signal);
       return { data: { ...result, ...part } };
     }
     if (name === 'read_skill_reference') {
@@ -803,7 +895,7 @@ export function createEditorTools(
         'insert_symbol',
         'place_component',
         'place_from_library',
-        'auto_layout',
+        'build_circuit',
       ].includes(name)
     ) {
       const before = present(),
@@ -812,13 +904,15 @@ export function createEditorTools(
       if (before.editLibrary && !before.editSymbol)
         throw new Error('Open a circuit or library symbol before editing.');
       if (
-        ['insert_symbol', 'place_component', 'place_from_library', 'auto_layout'].includes(name) &&
+        ['insert_symbol', 'place_component', 'place_from_library', 'build_circuit'].includes(name) &&
         before.editLibrary
       )
         throw new Error(
           'Open a circuit drawing to insert a component instance.',
         );
-      const positions = name === 'place_from_library' ? args.components.map((item: Record<string, unknown>) => ({ ...item })) :
+      const batch = name === 'place_from_library' || name === 'build_circuit';
+      const positions = batch ? args.components.map((item: Record<string, unknown>) =>
+        name === 'build_circuit' ? { ...item, sheet: args.sheet, x: 0, y: 0 } : { ...item }) :
         ['insert_symbol', 'place_component'].includes(name) ? [args] : [];
       const refs = new Set(source.sheets.flatMap((sheet) => sheet.items.flatMap((item) =>
         item.NodeName === DocItemTypes.Symbol ? [symbolField(item, 'Ref')?.toLowerCase()] : [])));
@@ -854,6 +948,9 @@ export function createEditorTools(
             args.reference = `${prefix}${number}`;
           }
         }
+        if (args.value !== undefined)
+          args.attributes = [...(args.attributes ?? []).filter(({ name }: { name: string }) => name !== 'Value'),
+            { name: 'Value', value: args.value }];
         if (!args.componentDefinition || !args.name)
           throw new Error(
             'Provide a componentId or componentDefinition and name.',
@@ -879,37 +976,44 @@ export function createEditorTools(
         placement = await native(
           name === 'place_component'
             ? 'insert_symbol'
-            : name === 'place_from_library'
+            : batch
             ? 'insert_symbols'
-            : name === 'auto_layout'
-            ? 'auto_tidy_drawing'
             : name,
           {
             ...args,
-            ...(name === 'place_from_library' ? { components: positions } : {}),
+            ...(batch ? { components: positions } : {}),
             sheet: args.sheet ?? before.view.selected_sheet + 1,
             definition: currentXml(),
             component: !!before.editSymbol,
           },
           signal,
         );
-        if (
-          name === 'auto_layout' &&
-          (!placement.connectivityPreserved ||
-            !placement.serializationConnectivityPreserved)
-        )
-          throw new Error(
-            'Layout did not preserve connectivity. No edit was applied.',
-          );
         definition = placement.definition;
       }
-      if (name === 'place_from_library') {
-        const xml = new XMLBuilder();
-        xml.fromText(definition);
-        const drawing = new ioXML().from_dsn(xml);
+      if (batch) {
+        const drawing = parseDrawing(definition);
         drawing.documentId = before.drawing.documentId;
+        const changedSheets = new Set(placement.placements.map(({ sheet }: { sheet: number }) => sheet));
+        drawing.sheets = before.drawing.sheets.map((entry, index) =>
+          changedSheets.has(index + 1) ? drawing.sheets[index] : entry);
+        if (name === 'build_circuit') {
+          const number = positions[0].sheet;
+          const refs = new Set<string>(positions.map((item: { reference: string }) => item.reference.toLowerCase()));
+          const built = buildCircuit(drawing, number, positions, args.nets);
+          const selectedIndexes = layoutSelection(built.drawing.sheets[number - 1], refs);
+          const tidy = await tidyDrawing(built.drawing, number, { ...maximumLayout, selectedIndexes }, signal);
+          const components = drawingPlacements(tidy.drawing).filter((item) =>
+            refs.has(drawingReference(item)?.toLowerCase()));
+          return { data: {
+            applied: true, sheet: number, revision: commitDrawing(before, tidy.drawing, signal),
+            placements: components.map((item) => ({ reference: drawingReference(item), pins: placedPins(item) })),
+            nets: args.nets.length, routedSegments: built.receipt.segments, layout: tidy.layout,
+          } };
+        }
+        const appliedRevision = commitDrawing(before, drawing, signal);
+        for (const item of placement.placements) trackPlacement(drawing, item.sheet, item.reference);
         return { data: { applied: true, placements: placement.placements,
-          revision: commitDrawing(before, drawing, signal) } };
+          revision: appliedRevision } };
       }
       const validation = await native(
         before.editSymbol ? 'validate_component' : 'validate_drawing',
@@ -920,23 +1024,14 @@ export function createEditorTools(
         !(before.editSymbol ? validation.valid : validation.structurallyValid)
       )
         return { error: true, data: validation };
-      const xml = new XMLBuilder();
-      xml.fromText(definition);
-      const drawing = new ioXML().from_dsn(xml);
+      const drawing = parseDrawing(definition);
       drawing.documentId = before.drawing.documentId;
       const appliedRevision = commitDrawing(before, drawing, signal);
+      if (['insert_symbol', 'place_component'].includes(name))
+        trackPlacement(drawing, placement.sheet, placement.reference);
       return {
         data: {
           applied: true,
-          ...(name === 'auto_layout'
-            ? {
-                layout: Object.fromEntries(
-                  Object.entries(placement).filter(
-                    ([key]) => key !== 'definition',
-                  ),
-                ),
-              }
-            : {}),
           ...(['insert_symbol', 'place_component'].includes(name)
             ? { reference: placement.reference, pins: placement.pins }
             : {}),
@@ -1029,12 +1124,15 @@ export function createEditorTools(
     try {
       result = await execute(name, input, signal);
     } catch (error) {
-      if (!updatedComponents.size) throw error;
+      if (!updatedComponents.size && !layoutUpdates.length) throw error;
       result = { error: true, data: { error: error instanceof Error ? error.message : 'Tool failed' } };
     }
-    if (!updatedComponents.size) return result;
+    if (!updatedComponents.size && !layoutUpdates.length) return result;
     const retainedComponents = [...updatedComponents].map((id) => ({ ...components.get(id)! }));
     updatedComponents.clear();
-    return { ...result, retainedComponents };
+    const placementHistory = layoutUpdates;
+    layoutUpdates = [];
+    return { ...result, ...(retainedComponents.length ? { retainedComponents } : {}),
+      ...(placementHistory.length ? { placementHistory } : {}) };
   };
 }

@@ -35,6 +35,7 @@ export interface ToolResult {
   attachments?: Attachment[];
   error?: boolean;
   retainedComponents?: StoredComponent[];
+  placementHistory?: { documentId: string; sheetId: string; reference?: string }[];
 }
 export interface ChatProgress {
   kind:

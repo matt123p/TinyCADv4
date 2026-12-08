@@ -8,6 +8,7 @@ import {
 import { dsnSheet } from '../model/dsnDrawing';
 import { TextAreaData } from '../model/textArea';
 import { updateSymbol } from '../manipulators/updateSymbol';
+import { symbolPinExit } from '../manipulators/symbolPinExit';
 import { updateFactory } from '../manipulators/updateFactory';
 import { updateTextData } from '../manipulators/updateTextArea';
 import { UtilityService } from '../util/utilityService';
@@ -28,6 +29,21 @@ export const expand = (r: Rect, n: number): Rect => ({
 });
 export const intersects = (a: Rect, b: Rect) =>
   a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+export function segmentIntersectsRect(a: Coordinate, b: Coordinate, r: Rect) {
+  let enter = 0, leave = 1;
+  for (const [axis, low, high] of [[0, r.x1, r.x2], [1, r.y1, r.y2]]) {
+    const delta = b[axis] - a[axis];
+    if (!delta) {
+      if (a[axis] < low || a[axis] > high) return false;
+      continue;
+    }
+    const from = (low - a[axis]) / delta, to = (high - a[axis]) / delta;
+    enter = Math.max(enter, Math.min(from, to));
+    leave = Math.min(leave, Math.max(from, to));
+    if (enter > leave) return false;
+  }
+  return true;
+}
 export const rect = (a: Coordinate, b: Coordinate): Rect => ({
   x1: Math.min(a[0], b[0]),
   y1: Math.min(a[1], b[1]),
@@ -108,42 +124,39 @@ export function cloneSheet(sheet: dsnSheet): dsnSheet {
   return { ...sheet, items: sheet.items.map((item) => refresh({ ...item })) };
 }
 export function pins(symbol: dsnSymbol) {
-  return new updateSymbol({ ...symbol }).active_points().map((p) => {
+  const updater = new updateSymbol({ ...symbol });
+  const bounds = updater.getBoundingRect();
+  return updater.active_points().map((p) => {
     const pin = p[2];
-    const inward = [
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-      [0, -1],
-    ][pin.rotation & 3];
-    const v = UtilityService.rotateSymCordinate(symbol.rotation, [
-      -inward[0] * Math.sign(symbol.scale_x),
-      -inward[1] * Math.sign(symbol.scale_y),
-    ]);
     const hasLead = pin.which !== 5 && pin.length > 0;
-    if (!hasLead) {
-      // Hidden pins are electrical anchors, not the stored (undrawn) stems.
-      // Legacy discrete symbols can point that metadata into their own artwork.
-      // Keep its axis when possible, but face away from the visible symbol.
-      const bounds = bodyRect(symbol);
-      const dx = p[0] - (bounds.x1 + bounds.x2) / 2;
-      const dy = p[1] - (bounds.y1 + bounds.y2) / 2;
-      const projection = dx * v[0] + dy * v[1];
-      if (projection < 0) {
-        v[0] = -v[0] || 0;
-        v[1] = -v[1] || 0;
-      } else if (projection === 0 && (dx || dy)) {
-        v[0] = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-        v[1] = Math.abs(dx) >= Math.abs(dy) ? 0 : Math.sign(dy);
-      }
-    }
     return {
       p: point(p),
-      direction: point(v),
+      direction: symbolPinExit(symbol, p, pin, bounds),
       number: pin.number,
       id: symbol._id,
       length: hasLead ? pin.length : 0,
     };
+  });
+}
+
+/** Rotations that keep the marker on the free side of its electrical anchor. */
+export function powerRotations(at: Coordinate, segs: ReturnType<typeof segments>,
+  ports: readonly { p: Coordinate; direction: Coordinate }[]): number[] {
+  const rays = new Set<string>();
+  for (const { a, b } of segs) {
+    if (!onSegment(at, a, b) || (a[0] !== b[0] && a[1] !== b[1])) continue;
+    for (const endpoint of [a, b])
+      if (!same(endpoint, at))
+        rays.add([Math.sign(endpoint[0] - at[0]), Math.sign(endpoint[1] - at[1])].join(','));
+  }
+  // A pin's stem occupies the inward ray even where a wire also meets the pin.
+  for (const { p, direction } of ports)
+    if (same(p, at)) rays.add([-direction[0], -direction[1]].join(','));
+  if (!rays.size) return [];
+  return [0, 1, 2, 3].filter((rotation) => {
+    const direction = UtilityService.rotateSymCordinate(rotation, [0, 1]);
+    if (rays.size === 1) return rays.has([-direction[0], -direction[1]].join(','));
+    return !rays.has(direction.join(','));
   });
 }
 export function bodyRect(item: DocItem): Rect | null {
@@ -238,6 +251,7 @@ export function symbolArtwork(symbol: dsnSymbol) {
     }
   }
   const body = shapes.length ? union(shapes) : bodyRect(symbol);
+  const pinStems: { bounds: Rect; anchor: Point; number: string }[] = [];
   const pinBounds = pins(symbol)
     .filter((p) => p.length > 0)
     .map((p) => {
@@ -266,7 +280,7 @@ export function symbolArtwork(symbol: dsnSymbol) {
           : local?.which
           ? 3
           : 1;
-      let bounds = rect(p.p, end);
+      const centerlines = [{ start: p.p as Coordinate, end }];
       if (local) {
         const inward = [
           [1, 0],
@@ -280,14 +294,34 @@ export function symbolArtwork(symbol: dsnSymbol) {
         ];
         // Protect both rendered pin artwork and the electrical lead if the
         // legacy mirrored/nonuniform transforms place them differently.
-        bounds = union([
-          bounds,
-          rect(transform(local.point), transform(drawnEnd)),
-        ]);
+        const rendered = { start: transform(local.point), end: transform(drawnEnd) };
+        if (!same(rendered.start, p.p) || !same(rendered.end, end)) centerlines.push(rendered);
       }
+      if (local?.which !== 6) {
+        for (const stem of centerlines) {
+          if (same(stem.start, stem.end)) continue;
+          const bounds = rect(stem.start, stem.end);
+          // Keep the visible stroke clear. A lead may touch the connection
+          // point, so leave that end of the stem outside the keep-out.
+          if (stem.start[1] === stem.end[1]) {
+            bounds.y1 -= 0.5;
+            bounds.y2 += 0.5;
+            if (stem.start[0] < stem.end[0]) bounds.x1 += 0.01;
+            else bounds.x2 -= 0.01;
+          } else {
+            bounds.x1 -= 0.5;
+            bounds.x2 += 0.5;
+            if (stem.start[1] < stem.end[1]) bounds.y1 += 0.01;
+            else bounds.y2 -= 0.01;
+          }
+          if (bounds.x1 <= bounds.x2 && bounds.y1 <= bounds.y2)
+            pinStems.push({ bounds, anchor: p.p, number: p.number });
+        }
+      }
+      const bounds = union(centerlines.map(stem => rect(stem.start, stem.end)));
       return expand(bounds, padding);
     });
-  return { body, obstacles: [body, ...annotations, ...pinBounds] };
+  return { body, obstacles: [body, ...annotations, ...pinBounds], pinStems };
 }
 export function texts(item: DocItem): Rect[] {
   if (item.NodeName === T.Symbol)

@@ -1,7 +1,10 @@
 import { store } from '../../../src/startup';
 import { createEditorTools, type ChatArtifact } from '../../../src/chat/tools';
 import { ioXML } from '../../../src/io/ioXml';
+import { decodeDrawing } from '../../../src/io/dsnCodec';
+import { fileSave } from '../../../src/io/files';
 import {
+  actionCommand,
   actionSetDocument,
   actionEditLibrary,
   actionEditorEvent,
@@ -22,12 +25,26 @@ const download = (file: ChatArtifact) => {
 };
 let execute = createEditorTools(store, download);
 (window as any).chatTest = {
-  restoreToolContext(components: Parameters<typeof createEditorTools>[4]) {
-    execute = createEditorTools(store, download, undefined, undefined, components);
+  restoreToolContext(components: Parameters<typeof createEditorTools>[4],
+    placements: Parameters<typeof createEditorTools>[5] = []) {
+    execute = createEditorTools(store, download, undefined, undefined, components, placements);
   },
   clickSchematic(x: number, y: number) {
     for (const event of ['mousemove', 'lbuttondown', 'lbuttonup'])
       store.dispatch(actionEditorEvent(event, [x, y], [0, 0], [x, y], { x, y }, 0));
+  },
+  command(command: string) {
+    store.dispatch(actionCommand(command));
+  },
+  showCharts(visible: boolean) {
+    store.dispatch({ type: 'simulation/panel', visible });
+  },
+  async save() {
+    return fileSave(store.dispatch, store.getState);
+  },
+  async loadSaved(bytes: number[], name: string) {
+    const drawing = await decodeDrawing(new Uint8Array(bytes));
+    store.dispatch(actionSetDocument(drawing, name, null, null));
   },
   bottomPanel: () => store.getState().altStore.bottomPanel,
   openProject: activateProjectFolder,

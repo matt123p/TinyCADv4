@@ -42,6 +42,7 @@ export interface SetFileData {
   folderId: string;
   projectVersion?: string;
   drawingVersion: number;
+  simulationPanelVisible?: boolean;
 }
 
 export interface RenameDocument {

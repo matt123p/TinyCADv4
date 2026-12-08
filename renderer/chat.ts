@@ -118,10 +118,12 @@ export function nativeTool(name: string, args: any): any {
   }
   if (name === 'edit_drawing') {
     let result = definition;
-    for (const edit of args.edits) {
-      if (!edit.find || result.split(edit.find).length !== 2)
+    for (const [index, edit] of args.edits.entries()) {
+      const start = edit.find ? result.indexOf(edit.find) : -1;
+      const repeated = start >= 0 && result.indexOf(edit.find, start + edit.find.length) >= 0;
+      if (start < 0 || repeated)
         throw new Error(
-          'Each edit.find must match exactly once. Read the current XML again.',
+          `Edit ${index + 1} find text ${repeated ? 'matched multiple locations' : 'did not match'}. Each edit.find must match exactly once.`,
         );
       result = result.replace(edit.find, () => edit.replace);
     }

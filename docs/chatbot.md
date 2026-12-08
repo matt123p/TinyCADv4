@@ -224,9 +224,19 @@ functional block; omitted coordinates stage it beside existing content.
 When asked for SPICE support, the assistant starts with `search_spice_models` across the bundled catalog, including exact parts, drop-in candidates and generic models. It can read model text and its source with `inspect_spice_model`, compare model terminals to a placed or newly created component with `inspect_spice_target`, and attach a model in one undoable edit. It can also set a default for a new library entry through `add_library_components` or add a Custom definition when placing or creating a component. Ordinary symbol and schematic requests preserve existing definitions and skip SPICE research. [Bundled SPICE models](bundled-spice-models.md)
 
 `auto_layout` reads and applies the current drawing directly, returning compact
-quality/connectivity reports and a new revision. There is no download or XML
-round trip. It requires connectivity and serialization checks to pass. Existing
+quality/connectivity reports and a new revision. With no arguments, it tidies
+components placed during the chat and their attached routes in Maximum mode.
+Use `scope: "sheet"` for the whole schematic. `build_circuit` takes `componentId`
+values directly from library search, `create_ic_symbol`, or `store_component`.
+It takes a compass position for each symbol and a list of nets, then places,
+routes and tidies the group as one undoable edit. Both tools verify electrical
+connectivity before applying their changes. Existing
 `auto_tidy_drawing` remains a non-applying tool for external XML.
+
+Use `value` when placing a component with a known value. Use `set_component_values`
+to change existing parts by reference or ID alias in one undoable batch.
+The `value` argument sets the instance Value field used by SPICE templates.
+Supply `name` when the schematic's displayed Name should also change.
 
 In library mode, `read_library` returns an inventory and `add_library_components`
 adds up to 64 validated component IDs per atomic, undoable batch. The current

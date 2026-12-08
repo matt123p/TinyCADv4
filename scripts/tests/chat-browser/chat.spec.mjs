@@ -2178,15 +2178,14 @@ test('component IDs place repeated instances without XML and direct layout appli
   expect(placed.xml.match(/<SYMBOLDEF /g)).toHaveLength(1);
   expect(placed.xml.match(/<SYMBOL /g)).toHaveLength(2);
   const nets = await run(page, 'read_netlist');
-  const layout = await run(page, 'auto_layout', {
-    baseRevision: second.data.revision,
-    maxEvaluations: 100,
-    maxPasses: 1,
-  });
+  await page.evaluate((tracked) => window.chatTest.restoreToolContext([], tracked),
+    [...first.placementHistory, ...second.placementHistory]);
+  const layout = await run(page, 'auto_layout');
   expect(layout.data.applied).toBe(true);
   expect(layout.data.definition).toBeUndefined();
   expect(layout.data.layout.connectivityPreserved).toBe(true);
   expect(layout.data.layout.serializationConnectivityPreserved).toBe(true);
+  expect((await run(page, 'auto_layout')).data.applied).toBe(false);
   expect((await snapshot(page)).xml).toContain('Preserve me');
   await page.evaluate(() => window.chatTest.undo());
   expect((await snapshot(page)).xml).toBe(placed.xml);
@@ -2194,6 +2193,155 @@ test('component IDs place repeated instances without XML and direct layout appli
   expect(await page.evaluate(() => window.chatTest.downloads())).toHaveLength(
     0,
   );
+});
+
+test('build_circuit places and verifies compass groups with one undoable layout edit', async ({ page }) => {
+  await page.evaluate((xml) => window.chatTest.load(xml), circuit);
+  const created = await run(page, 'create_ic_symbol', {
+    name: 'Two-terminal part', pins: [
+      { name: 'IN', number: '1', side: 'west', order: 1 },
+      { name: 'OUT', number: '2', side: 'east', order: 1 },
+    ],
+  });
+  const componentId = created.data.componentId;
+  const before = await snapshot(page);
+  const components = [
+    { componentId, reference: 'U1', position: 'w' },
+    { componentId, reference: 'U2', position: 'e', value: '100n' },
+    { componentId, reference: 'U3', position: 'e' },
+  ];
+  const nets = [
+    { pins: [{ reference: 'U1', pin: '2' }, { reference: 'U2', pin: '1' }] },
+    { pins: [{ reference: 'U2', pin: '2' }], power: '0' },
+  ];
+  await expect(run(page, 'build_circuit', {
+    components, nets: [{ pins: [{ reference: 'U1', pin: '99' }], power: '0' }],
+  })).rejects.toThrow(/pin 99/);
+  expect((await snapshot(page)).xml).toBe(before.xml);
+  const { data } = await run(page, 'build_circuit', { components, nets });
+  expect(data.applied).toBe(true);
+  expect(data.routedSegments).toBeGreaterThan(0);
+  expect(data.layout.serializationConnectivityPreserved).toBe(true);
+  const overview = (await run(page, 'read_drawing')).data;
+  expect(overview.components.rows.find(([, reference]) => reference === 'U2')[3]).toBe('100n');
+  const coordinates = Object.fromEntries(overview.components.rows.map(([, ref, , , x, y]) => [ref, [x, y]]));
+  expect(coordinates.U1[0]).toBeLessThan(coordinates.U2[0]);
+  expect(coordinates.U3).not.toEqual(coordinates.U2);
+  const detailed = (await run(page, 'read_netlist')).data;
+  expect(detailed.nets.some(({ nodes }) => nodes.some(({ reference, pin }) => reference === 'U1' && pin === '2') &&
+    nodes.some(({ reference, pin }) => reference === 'U2' && pin === '1'))).toBe(true);
+  expect(detailed.nets.some(({ names, nodes }) => names.includes('0') &&
+    nodes.some(({ reference, pin }) => reference === 'U2' && pin === '2'))).toBe(true);
+  const built = (await snapshot(page)).xml;
+  expect(built).toContain('a="10,10" b="30,10"');
+  const ground = data.placements.find(({ reference }) => reference === 'U2').pins.find(({ number }) => number === '2');
+  const marker = new RegExp(`<POWER[^>]*pos="${ground.x},${ground.y}"[^>]*direction="3"[^>]*>0</POWER>`);
+  expect(built).toMatch(marker);
+  const reversed = built.replace(marker, (element) => element.replace('direction="3"', 'direction="2"'));
+  const repaired = await page.evaluate((definition) => window.chatTest.native('auto_tidy_drawing', {
+    definition, phases: ['routing'], maxPasses: 2,
+  }), reversed);
+  expect(repaired.definition).toMatch(marker);
+  expect(repaired.serializationConnectivityPreserved).toBe(true);
+  expect((await run(page, 'auto_layout')).data.applied).toBe(false);
+  await page.evaluate(() => window.chatTest.undo());
+  expect((await snapshot(page)).xml).toBe(before.xml);
+});
+
+test('component values update by reference in one undoable edit with shared artwork', async ({ page }) => {
+  await page.evaluate((xml) => window.chatTest.load(xml), circuit);
+  const { data: part } = await run(page, 'create_ic_symbol', {
+    name: 'Test resistor', pins: [
+      { name: 'A', number: '1', side: 'west', order: 1 },
+      { name: 'B', number: '2', side: 'east', order: 1 },
+    ],
+  });
+  const { data: placed } = await run(page, 'place_from_library', {
+    components: [80, 155].map((x, i) => ({
+      componentId: part.componentId, reference: `R${i + 1}`, x, y: 100,
+      value: '1k', attributes: [{ name: '$$SPICE', value: 'R$(refnum) %(1) %(2) $(Value)' }],
+    })),
+  });
+  const before = await snapshot(page);
+  const netlist = (await run(page, 'read_netlist')).data;
+  const parts = [{ reference: 'R1', value: '430' }, { reference: 'R2', value: '2.2k', name: '2.2k resistor' }];
+  await expect(run(page, 'set_component_values', { parts: [...parts, { reference: 'R9', value: '100' }] }))
+    .rejects.toThrow(/No matching placed symbol/);
+  expect((await snapshot(page)).xml).toBe(before.xml);
+  const { data: updated } = await run(page, 'set_component_values', { parts, baseRevision: placed.revision });
+  expect(updated.applied).toBe(true);
+  expect(updated.parts).toEqual(parts.map(part => ({ ...part, sheet: 1 })));
+  const { data } = await run(page, 'read_drawing');
+  expect(data.components.rows.map(([, ref, name, value]) => [ref, name, value])).toEqual([
+    ['R1', 'Test resistor', '430'], ['R2', '2.2k resistor', '2.2k'],
+  ]);
+  expect((await run(page, 'inspect_spice_target', { reference: 'R1' })).data.template).toBe('R$(refnum) %(1) %(2) $(Value)');
+  expect((await run(page, 'read_netlist')).data).toEqual(netlist);
+  await expect(run(page, 'set_component_values', { parts, baseRevision: placed.revision })).rejects.toThrow(/drawing_context/);
+  expect((await run(page, 'set_component_values', { parts })).data).toMatchObject({ applied: false, revision: updated.revision });
+  await page.evaluate(() => window.chatTest.undo());
+  expect((await snapshot(page)).xml).toBe(before.xml);
+});
+
+test('placing a power marker snaps directly to a pin and faces away from the symbol', async ({ page }) => {
+  await page.evaluate((xml) => window.chatTest.load(xml), circuit);
+  const { data: created } = await run(page, 'create_ic_symbol', {
+    name: 'One-pin part', pins: [{ name: 'Power', number: '1', side: 'west', order: 1 }],
+  });
+  const { data: placed } = await run(page, 'place_from_library', {
+    components: [{ componentId: created.componentId, reference: 'U1', x: 80, y: 100 }],
+  });
+  const [pin] = placed.placements[0].pins;
+  const placedXml = (await snapshot(page)).xml;
+  await page.evaluate(({ x, y }) => {
+    window.chatTest.command('add_power0');
+    window.chatTest.clickSchematic(x * 5 + 1, y * 5);
+  }, pin);
+  const { xml } = await snapshot(page);
+  expect(xml).toMatch(new RegExp(`<POWER[^>]*pos="${pin.x},${pin.y}"[^>]*direction="2"[^>]*>5v</POWER>`));
+  expect(xml.match(/<WIRE /g)).toHaveLength(2);
+  await page.evaluate((xml) => window.chatTest.load(xml), placedXml);
+
+  const from = { reference: 'U1', pin: '1' };
+  await run(page, 'wire_connections', { connections: [
+    { from, to: { x: pin.x - 20, y: pin.y } }, { from, power: 'VCC' },
+  ] });
+  const marker = new RegExp(`<POWER[^>]*pos="${pin.x},${pin.y}"[^>]*direction="[01]"[^>]*>VCC</POWER>`);
+  const wired = (await snapshot(page)).xml;
+  expect(wired).toMatch(marker);
+  const reversed = wired.replace(marker, tag => tag.replace(/direction="[01]"/, 'direction="3"'));
+  await page.evaluate((xml) => window.chatTest.load(xml), reversed);
+  await run(page, 'wire_connections', { connections: [{ from, power: 'VCC' }] });
+  const repaired = (await snapshot(page)).xml;
+  expect(repaired).toMatch(marker);
+  expect(repaired.match(/<POWER /g)).toHaveLength(1);
+});
+
+test('reopening a saved drawing restores its chart panel visibility', async ({ page }) => {
+  await page.evaluate((xml) => {
+    window.chatTest.load(xml);
+    window.electronAPI.fileSaved = (callback) => {
+      window.finishTestSave = callback;
+      return () => { delete window.finishTestSave; };
+    };
+    window.electronAPI.saveFile = ({ name, content }) => {
+      window.testDrawing = { name, bytes: Array.from(content) };
+      window.finishTestSave({ success: true, name, id: null });
+    };
+  }, circuit);
+  const charts = page.getByLabel('Simulation charts', { exact: true });
+  await expect(charts).toBeHidden();
+  for (const visible of [true, false]) {
+    expect(await page.evaluate(async (visible) => {
+      window.chatTest.showCharts(visible);
+      const saved = await window.chatTest.save();
+      window.chatTest.showCharts(!visible);
+      await window.chatTest.loadSaved(window.testDrawing.bytes, window.testDrawing.name);
+      return saved;
+    }, visible)).toBe(true);
+    if (visible) await expect(charts).toBeVisible();
+    else await expect(charts).toBeHidden();
+  }
 });
 
 test('symbol editor footer adds missing BOM and PCB fields and AI updates both editor modes', async ({ page }) => {
@@ -2219,7 +2367,8 @@ test('symbol editor footer adds missing BOM and PCB fields and AI updates both e
 
   const inventory = (await run(page, 'read_library')).data;
   expect(inventory.components[0].attributes.map(({ AttName, AttValue }) => [AttName, AttValue])).toEqual([
-    ['Vendor', 'Test Supplier'], ['SKU', ''], ['Price', ''], ['Web Link', ''], ['Package', ''],
+    ['Vendor', 'Test Supplier'], ['SKU', ''], ['Price', ''], ['Web Link', ''],
+    ['Purchasing Notes', ''], ['Manufacturer Part Number', ''], ['Package', ''],
   ]);
   await expect(run(page, 'set_symbol_information', {
     baseRevision: initial.revision,

@@ -19,6 +19,7 @@ async function fixture(failure) {
       file: { name: 'example.dzn', id: 'original', folderId: 'folder' },
       saveInProgress: false,
       savedVersion: 7,
+      simulationPanelVisible: true,
     },
   };
   const actions = [],
@@ -33,7 +34,7 @@ async function fixture(failure) {
     },
     './dsnCodec': {
       async encodeDrawing(drawing) {
-        assert.equal(drawing, compact);
+        assert.deepEqual(drawing, { ...compact, settings: { simulationPanelVisible: true } });
         return Uint8Array.of(80, 75, 3, 4);
       },
     },
