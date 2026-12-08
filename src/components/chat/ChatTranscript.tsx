@@ -99,7 +99,7 @@ function Turn({
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [working]);
-  const latest = user.lastActivity || user.currentActivity || '';
+  const latest = (working && user.currentActivity) || user.lastActivity || user.currentActivity || '';
   const tools = messages.flatMap((message, index) =>
     message.role === 'assistant'
       ? (message.calls || []).map((call) => {

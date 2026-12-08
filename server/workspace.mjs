@@ -81,6 +81,7 @@ const operations = {
   'chat-recall': ['project'],
   'chat-forget': ['project'],
   'chat-clear-memories': ['project'],
+  'chat-project-brief': ['project'],
   'project-local-preference': ['project'],
   'read-hierarchical-drawing': ['project', 'owner'],
   'choose-hierarchical-drawing': ['project'],

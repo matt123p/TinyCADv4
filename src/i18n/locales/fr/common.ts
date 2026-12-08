@@ -218,6 +218,7 @@ const common = {
       "projectMemory": "Mémoire du projet",
       "projectMemoryDelete": "Supprimer la note",
       "projectMemoryDeleteAll": "Supprimer toutes les notes",
+      "projectMemoryBrief": "Présentation du projet",
       "projectMemoryConfirmDeleteAll": "Supprimer toutes les notes enregistrées pour ce projet ?",
       "projectMemoryLoadFailed": "Impossible de charger la mémoire du projet.",
       "projectMemoryEmpty": "La mémoire du projet ne contient encore aucune note.",

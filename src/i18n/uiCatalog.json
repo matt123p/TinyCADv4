@@ -217,6 +217,7 @@
   "Delete memory": "ui.projectMemoryDelete",
   "Delete all memories": "ui.projectMemoryDeleteAll",
   "Delete all saved memories for this project?": "ui.projectMemoryConfirmDeleteAll",
+  "Project brief": "ui.projectMemoryBrief",
   "Could not load project memory.": "ui.projectMemoryLoadFailed",
   "No project memories yet.": "ui.projectMemoryEmpty",
   "Saved to project memory.": "ui.projectMemorySaved",

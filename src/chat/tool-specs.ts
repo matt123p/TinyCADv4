@@ -393,8 +393,19 @@ export const toolSpecs: ToolSpec[] = [
   ),
   spec(
     'read_drawing',
-    'Read full native XML and item IDs when an exact XML patch needs them. For normal placement, wiring, and revision checks use drawing_context.',
-    {},
+    'Inspect a schematic as compact tables of components, positions and net connections. Start with the active sheet. Narrow by sheet, area, exact reference (also returns pin locations), or net name/ID. Use table nextOffset values only when needed. Set format:"xml" only for exact XML patching. A library symbol returns XML.',
+    {
+      format: choice('summary', 'xml'),
+      sheet: int(1, 10000),
+      area: obj(Object.fromEntries(['left', 'top', 'right', 'bottom'].map((key) =>
+        [key, { type: 'number', minimum: -1_000_000, maximum: 1_000_000 }])), ['left', 'top', 'right', 'bottom']),
+      reference: str('Exact part reference on the chosen sheet.', 100),
+      net: str('Exact case-sensitive net name or numeric net ID from a previous summary. Names take precedence.', 100),
+      limit: { ...int(1, 128), description: 'Rows per table, defaults to 64.' },
+      partOffset: { ...int(0, 1_000_000), description: 'Next offset from the components table.' },
+      connectionOffset: { ...int(0, 1_000_000), description: 'Next offset from the connectivity table.' },
+      pinOffset: { ...int(0, 1_000_000), description: 'Next offset from the focused pins table.' },
+    },
   ),
   spec(
     'read_netlist',

@@ -218,6 +218,7 @@ const common = {
       "projectMemory": "プロジェクトメモリ",
       "projectMemoryDelete": "メモを削除",
       "projectMemoryDeleteAll": "すべてのメモを削除",
+      "projectMemoryBrief": "プロジェクト概要",
       "projectMemoryConfirmDeleteAll": "このプロジェクトに保存されたすべてのメモを削除しますか？",
       "projectMemoryLoadFailed": "プロジェクトメモリを読み込めませんでした。",
       "projectMemoryEmpty": "プロジェクトメモリにまだメモはありません。",

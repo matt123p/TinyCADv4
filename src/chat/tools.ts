@@ -17,6 +17,7 @@ import { bindSpiceModel, catalogModelPack, changeSpiceModel, inspectSpiceModel, 
 import { spiceDefinitionText } from '../simulation/spiceModelDefinitions';
 import { validateSpiceText } from '../simulation/deck';
 import { wireConnections, placedPins, placeSpiceControl } from './circuit-tools';
+import { summarizeSchematic } from './schematic-summary';
 import { toolSpecs, checkArguments } from './tool-specs';
 import { ToolExecutor, ToolResult } from './types';
 import { nativeCall } from './native-client';
@@ -490,6 +491,13 @@ export function createEditorTools(
               : (resources as Record<string, string>)[args.path],
         },
       };
+    }
+    if (name === 'read_drawing' && args.format !== 'xml' && !present().editLibrary && !present().editSymbol) {
+      const state = present();
+      return { data: {
+        revision: revision(), mode: 'circuit', activeSheet: state.view.selected_sheet + 1,
+        ...summarizeSchematic(state.drawing, state.view.selected_sheet + 1, args),
+      } };
     }
     if (name === 'read_drawing' || name === 'read_metadata') {
       const snapshot = current();

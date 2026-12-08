@@ -62,12 +62,15 @@ Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow*
 from the last line to move toward the original draft. The arrows move the caret
 normally within multiline and wrapped prompts.
 
-Project memory shares the local SQLite database. The assistant can save lasting
-circuit facts and design decisions during a reply. If it skips that step,
-TinyCAD uses the connected model to review the completed turn in the background
-for facts worth saving. Open **Project memory** in the chat header to see saved
-notes. Delete an individual note or choose **Delete all memories** to clear the
-project's notes. You can also ask the assistant to remember, recall, or forget a specific
+Project memory notes are stored in the local SQLite database. The assistant can
+save lasting circuit facts and design decisions during a reply. TinyCAD reviews completed turns
+in the background for lasting discoveries, including the project's purpose, goals,
+and design approach. It keeps those project-wide facts in the shared `projectBrief`
+field in the `.tcproject` settings file. The brief stays within 600 characters,
+updates when TinyCAD learns something new, and is supplied to new project chats.
+Open **Project memory** in the chat header to see the brief and notes. Delete
+an individual note or choose **Delete all memories** to clear the brief and notes.
+You can also ask the assistant to remember, recall, or forget a specific
 detail. TinyCAD adds `/.tc/`
 to the project's `.gitignore` when it creates local data. Commit the shared
 `.tcproject` settings and the ignore rule with the project.
@@ -78,8 +81,8 @@ in chat history. A turn stops after repeated unchanged checks or five minutes
 without a visible reply or completed edit.
 
 Long conversations compact automatically. TinyCAD uses OpenAI's Responses API
-compaction where available and uses a model-generated summary with providers that
-lack native compaction. The full text conversation remains visible during the chat.
+compaction where available. TinyCAD can also summarize older turns or recover from
+a provider's context-limit error. The full text conversation remains visible during the chat.
 
 Project file paths start at the project root. The assistant can open an existing
 schematic or create a new one in the project. It can keep editing its target while
@@ -186,6 +189,12 @@ All original MCP function names are local tools: `search_symbols`, `get_symbol`,
 `read_metadata`, `read_netlist`, `set_drawing`, `edit_drawing`, `add_to_drawing`,
 `insert_symbol`, `read_skill_reference`, and `export_file`. No MCP connection is
 used. Public library search/retrieval uses TinyCAD's existing REST endpoints.
+
+`read_drawing` opens with a compact overview of the active schematic sheet.
+Its tables list placed references, names, values, positions, and net connections
+without symbol artwork. Narrow the view by sheet, rectangular area, component
+reference, or net. A reference lookup also gives pin names and hotspots. Use
+the table offsets to request more rows and `format: "xml"` for exact XML edits.
 
 The runtime system prompt and `read_skill_reference` (`SKILL.md`) include the
 available bundled library names, IDs and descriptions. The assistant searches

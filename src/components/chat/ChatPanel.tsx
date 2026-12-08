@@ -25,7 +25,7 @@ import {
 import { ModelPicker } from './ModelPicker';
 import { ChatTranscript } from './ChatTranscript';
 import { ProjectMemoryView } from './ProjectMemoryView';
-import { reviewProjectTurn, shouldReviewProjectTurn } from '../../chat/project-memory';
+import { reviewProjectTurn, shouldCollectProjectNotes, shouldReviewProjectTurn } from '../../chat/project-memory';
 import { thinkingLevels } from '../../chat/thinking';
 import {
   CHAT_OUTPUT_TOKENS,
@@ -194,6 +194,7 @@ export const ChatPanel: React.FC<{
   const session = useRef<ChatSession>();
   const turnContext = useRef<{
     project?: ChatProject;
+    projectBrief?: string;
     target: ReturnType<typeof chatEditingTarget>;
     referenceView: boolean;
   }>();
@@ -539,6 +540,9 @@ export const ChatPanel: React.FC<{
         ...settings,
         maxTokens: modelOutputTokens(settings.provider, settings.model),
       });
+      const projectBrief = projectId
+        ? projectRequest({ operation: 'chat-project-brief', project: projectId }).catch((): undefined => undefined)
+        : Promise.resolve(undefined);
       // Catalog data is refreshed into the instructions for every model request.
       // A missing catalog must not prevent chatting or online-library fallback.
       await bundledLibraries.initialize().catch(() => {});
@@ -548,16 +552,17 @@ export const ChatPanel: React.FC<{
         pdfPages,
         abort.signal,
       );
-      const context = await activeChatReference(
+      const [context, savedBrief] = await Promise.all([activeChatReference(
         project,
         submitted,
         settings.provider,
         MAX_ATTACHMENT_BYTES -
           attachments.reduce((sum, file) => sum + attachmentBytes(file), 0),
         abort.signal,
-      );
+      ), projectBrief]);
       setPreparingAttachments(false);
       if (abort.signal.aborted) return;
+      turnContext.current.projectBrief = savedBrief?.brief;
       if (!session.current) {
         const execute = createEditorTools(chatTargetStore(store, () => turnContext.current), (file) => {
           const url = URL.createObjectURL(file.blob);
@@ -573,6 +578,7 @@ export const ChatPanel: React.FC<{
               library: turnContext.current.target?.kind === 'library',
               webSearch: !!chatGPT?.sharing,
               project: !!project,
+              projectBrief: turnContext.current.projectBrief,
               referenceView: turnContext.current.referenceView,
               bundledLibraries:
                 bundledLibraries.getSnapshot().catalog?.libraries,
@@ -706,16 +712,30 @@ export const ChatPanel: React.FC<{
         void queueMemory(async () => {
           const signal = AbortSignal.any([lifetime, AbortSignal.timeout(30_000)]);
           signal.throwIfAborted();
-          const { memories } = await projectRequest({ operation: 'chat-recall', project: projectId });
+          const [memory, storedBrief] = await Promise.all([
+            shouldCollectProjectNotes(turn)
+              ? projectRequest({ operation: 'chat-recall', project: projectId })
+              : undefined,
+            projectRequest({ operation: 'chat-project-brief', project: projectId }),
+          ]);
           signal.throwIfAborted();
           const reviewer = connect({
             ...settings, maxTokens: 2048,
             thinkingLevel: settings.provider === 'openai' ? 'low' : 'default',
           });
-          const notes = await reviewProjectTurn(turn, target, memories.map(({ note }) => note), reviewer, signal);
+          const previousBrief = storedBrief?.brief ?? '';
+          const result = await reviewProjectTurn(turn, target, memory?.memories.map(({ note }) => note) ?? [],
+            previousBrief, reviewer, signal);
           let saved = false;
           try {
-            for (const note of notes) {
+            if (result.brief !== undefined) {
+              signal.throwIfAborted();
+              const stored = await projectRequest({
+                operation: 'chat-project-brief', project: projectId, brief: result.brief, previousBrief,
+              });
+              saved = stored.brief === result.brief;
+            }
+            for (const note of result.notes) {
               signal.throwIfAborted();
               await projectRequest({ operation: 'chat-remember', project: projectId, note });
               saved = true;

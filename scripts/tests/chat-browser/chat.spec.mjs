@@ -189,6 +189,7 @@ test('project chat sends the visible tab and reads linked references through pro
     const root = { id: '/project', name: 'Board' };
     const history = new Map();
     const memories = [{ id: 1, note: 'Existing project note.' }];
+    let brief = '';
     const historyKey = 'tinycad.chat.history.v1:' + root.id;
     localStorage.setItem(historyKey, JSON.stringify([
       { id: 'legacy-chat', messages: [{ role: 'user', text: 'Previous board question' }] },
@@ -202,6 +203,10 @@ test('project chat sends the visible tab and reads linked references through pro
     window.electronAPI.projectFiles = async (request) => {
       if (request.operation === 'chat-history') return [...history.values()].reverse();
       if (request.operation === 'chat-recall') return { memories };
+      if (request.operation === 'chat-project-brief') {
+        if (request.brief !== undefined) brief = request.brief;
+        return { brief };
+      }
       if (request.operation === 'chat-remember') {
         const id = memories.length + 1;
         memories.push({ id, note: request.note });
@@ -213,6 +218,7 @@ test('project chat sends the visible tab and reads linked references through pro
         return { removed: index >= 0 };
       }
       if (request.operation === 'chat-clear-memories') {
+        brief = '';
         return { removed: memories.splice(0).length };
       }
       if (request.operation === 'save-chat-history') {
@@ -237,14 +243,17 @@ test('project chat sends the visible tab and reads linked references through pro
   const requests = [];
   const memoryReviews = [];
   const projectNote = 'Board connector J1 pin 2 is ground.';
+  const projectBrief = 'The board is a test fixture for connector pin mapping.';
   const tool = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
   await page.route('http://localhost:11434/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON();
     if (request.messages[0].content.startsWith('Review this completed TinyCAD project turn')) {
       const payload = JSON.parse(request.messages[1].content[0].text);
       memoryReviews.push(payload);
-      const notes = payload.user.includes('J1 pin 2 is ground') ? [projectNote] : [];
-      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(notes) } }] } });
+      const memory = payload.user.includes('J1 pin 2 is ground')
+        ? { brief: projectBrief, notes: [projectNote] }
+        : { brief: null, notes: [] };
+      return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(memory) } }] } });
     }
     if (!request.tools?.length)
       return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The board notes and pin reference were read.' } }] } });
@@ -309,6 +318,7 @@ test('project chat sends the visible tab and reads linked references through pro
   await page.getByRole('button', { name: 'Project memory', exact: true }).click();
   const memoryView = page.getByRole('region', { name: 'Project memory', exact: true });
   await expect(memoryView.getByText(projectNote, { exact: true })).toBeVisible();
+  await expect(memoryView.getByText(projectBrief, { exact: true })).toBeVisible();
   expect(memoryReviews[0].user).toContain('J1 pin 2 is ground');
   expect(memoryReviews[0].reply).toBe('Notes read.');
   expect(JSON.stringify(memoryReviews[0])).not.toContain('data:image/');
@@ -339,11 +349,13 @@ test('project chat sends the visible tab and reads linked references through pro
       ['chat-read', '/project', 'Docs/Datasheet.pdf'],
     ]);
 
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await files.getByRole('button', { name: 'Datasheet.pdf' }).click();
   await expect.poll(() => page.evaluate(() => window.testMenuState)).toEqual({ project: true, editor: 'pdf' });
   await prompt.fill('What pins are shown on this page?');
   await prompt.press('Enter');
   await expect(page.getByText('Datasheet read.', { exact: true })).toBeVisible();
+  expect(requests[3].messages[0].content).toContain(projectBrief);
   const active = requests[3].messages.filter((message) => message.role === 'user').at(-1);
   expect(active.content[0].text).toContain('Datasheet.pdf');
   expect(active.content[0].text).toContain('Auxiliary information');
@@ -642,7 +654,7 @@ test('real worker reads unsaved native state, renders vision images, adds and ed
 }) => {
   await page.evaluate((xml) => window.chatTest.load(xml), circuit);
   const before = await snapshot(page);
-  const read = (await run(page, 'read_drawing')).data;
+  const read = (await run(page, 'read_drawing', { format: 'xml' })).data;
   expect(read.metadata).toHaveLength(2);
   expect(read.definition).toContain('Preserve me');
   const added = await run(page, 'add_to_drawing', {
@@ -666,7 +678,7 @@ test('real worker reads unsaved native state, renders vision images, adds and ed
       baseRevision: read.revision,
       edits: [{ find: '<NAME>Main</NAME>', replace: '<NAME>Wrong</NAME>' }],
     }),
-  ).rejects.toThrow(/changed/);
+  ).rejects.toThrow(/drawing was edited/);
   const edited = await run(page, 'edit_drawing', {
     baseRevision: stale.data.revision,
     edits: [{ find: '<NAME>Main</NAME>', replace: '<NAME>Updated</NAME>' }],
@@ -1698,7 +1710,8 @@ test('ChatGPT account sign-in reads and edits the current circuit through Respon
           item.type === 'function_call_output' && item.call_id === 'call-read',
       );
       const drawing = JSON.parse(result.output[0].text);
-      expect(drawing.definition).toContain('Preserve me');
+      expect(drawing.definition).toBeUndefined();
+      expect(drawing.sheets.map(({ name }) => name)).toContain('Preserve me');
       output = [
         {
           type: 'function_call',
@@ -1913,9 +1926,8 @@ test('Gemini uses an API key to read and edit the circuit without Google sign-in
             ),
           ),
         ).toBe(true);
-        expect(response.functionResponse.response.result.definition).toContain(
-          'Preserve me',
-        );
+        expect(response.functionResponse.response.result.definition).toBeUndefined();
+        expect(response.functionResponse.response.result.sheets.map(({ name }) => name)).toContain('Preserve me');
         parts = [
           {
             functionCall: {
@@ -2169,7 +2181,7 @@ test('symbol editor footer adds missing BOM and PCB fields and AI updates both e
     information: [{ name: 'Package', value: 'TEST-1' }, { name: 'Price', value: '£0.25' }],
   })).data;
   expect(placedEdit.applied).toBe(true);
-  const xml = (await run(page, 'read_drawing')).data.definition;
+  const xml = (await run(page, 'read_drawing', { format: 'xml' })).data.definition;
   const fields = await page.evaluate((definition) => Object.fromEntries(
     Array.from(new DOMParser().parseFromString(definition, 'application/xml').querySelectorAll('SYMBOL > FIELD'))
       .map((field) => [field.getAttribute('description'), field.getAttribute('value')]),
@@ -3126,6 +3138,30 @@ test('bundled library search injects the catalog and places original SPICE symbo
   expect(routed.segments).toBeGreaterThan(0);
   const { nets } = (await run(page, 'read_netlist')).data;
   expect(nets.some(({ nodes }) => JSON.stringify(nodes).includes('R1') && JSON.stringify(nodes).includes('R2'))).toBe(true);
+  const overview = (await run(page, 'read_drawing')).data;
+  expect(overview.revision).toBe((await run(page, 'drawing_context')).data.revision);
+  expect(overview.definition).toBeUndefined();
+  expect(overview.metadata).toBeUndefined();
+  expect(overview.components.rows.map(([, reference, , , x, y]) => [reference, x, y]))
+    .toEqual([['R1', 40, 60], ['R2', 120, 60]]);
+  const sharedNet = overview.connectivity.rows.find(([, , , , reference, pin]) =>
+    reference === 'R1' && pin === placed.placements[0].pins.at(-1).number)[0];
+  expect(overview.connectivity.rows.filter(([net]) => net === sharedNet).map((row) => row[4])).toEqual(['R1', 'R2']);
+  const r1 = (await run(page, 'read_drawing', { reference: 'r1' })).data;
+  expect(r1.components.rows.map((row) => row[1])).toEqual(['R1']);
+  expect(r1.pins.rows.map((row) => row.slice(1))).toEqual(
+    placed.placements[0].pins.map(({ number, name, x, y }) => [number, name || null, x, y]));
+  const area = (await run(page, 'read_drawing', {
+    area: { left: 105, top: 45, right: 135, bottom: 75 }, limit: 1,
+  })).data;
+  expect(area.components.rows.map((row) => row[1])).toEqual(['R2']);
+  expect(area.connectivity.nextOffset).toBe(1);
+  const ground = (await run(page, 'read_drawing', { net: '0' })).data;
+  expect(ground.components.rows.map((row) => row[1])).toEqual(['R2']);
+  expect(ground.connectivity.rows.some((row) => row[1] === '0')).toBe(true);
+  const pageTwo = (await run(page, 'read_drawing', { limit: 1, partOffset: 1, connectionOffset: 1 })).data;
+  expect(pageTwo.components.rows.map((row) => row[1])).toEqual(['R2']);
+  expect(pageTwo.connectivity.rows).toEqual(overview.connectivity.rows.slice(1, 2));
   await page.evaluate(() => window.chatTest.undo());
   await page.evaluate(() => window.chatTest.undo());
   expect((await snapshot(page)).xml).toBe(before.xml);

@@ -218,6 +218,7 @@ const common = {
       "projectMemory": "项目记忆",
       "projectMemoryDelete": "删除记忆",
       "projectMemoryDeleteAll": "删除所有记忆",
+      "projectMemoryBrief": "项目概况",
       "projectMemoryConfirmDeleteAll": "删除此项目中保存的所有记忆吗？",
       "projectMemoryLoadFailed": "无法加载项目记忆。",
       "projectMemoryEmpty": "项目记忆中还没有笔记。",

@@ -193,7 +193,7 @@ export function chatGPTRequest(
     input: start < 0 ? input : input.slice(start),
     store: false,
     stream: true,
-    context_management: contextManagement,
+    ...(messages.length > 1 ? { context_management: contextManagement } : {}),
     include: plan ? ['reasoning.encrypted_content', 'web_search_call.action.sources'] : ['reasoning.encrypted_content'],
     reasoning: { ...(effort ? { effort } : {}), summary: 'auto' },
     tools: !plan ? functions : tools.length ? [

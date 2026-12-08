@@ -1195,6 +1195,31 @@ const chatgptModule = loadComponent('src/chat/chatgpt.ts', {
   './errors': errors,
 });
 
+test('OpenAI leaves native compaction off for the first request without history', () => {
+  const body = chatgptModule.chatGPTRequest(settings('openai'),
+    [{ role: 'user', text: 'Fresh chat' }], 'skill', toolSpecs, true);
+  assert.equal(body.context_management, undefined);
+});
+
+test('a large tool result in a first turn does not trigger proactive summarization', async () => {
+  const requests = [];
+  const progress = [];
+  const call = { id: 'drawing', name: 'read_drawing', arguments: {} };
+  const result = { data: { drawing: 'x'.repeat(50_000) } };
+  const session = new ChatSession('skill', toolSpecs, async () => result);
+  await session.send('Read this drawing', [], {
+    contextBudget: 10_000,
+    async complete(messages, instructions, tools) {
+      requests.push({ messages, tools });
+      return requests.length === 1 ? { role: 'assistant', calls: [call] } : { role: 'assistant', text: 'Read it.' };
+    },
+  }, new AbortController().signal, (event) => progress.push(event));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].tools.length, toolSpecs.length);
+  assert.deepEqual(requests[1].messages.at(-1).result, result);
+  assert.equal(progress.some(({ kind }) => kind === 'compaction'), false);
+});
+
 test('OpenAI context overflow switches to Responses and replays only the compacted context and later items', async () => {
   const requests = [];
   const compactionItem = { type: 'compaction', id: 'compact_1', encrypted_content: 'opaque' };
@@ -1209,7 +1234,9 @@ test('OpenAI context overflow switches to Responses and replays only the compact
     return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } })}\n\n`,
       { headers: { 'Content-Type': 'text/event-stream' } });
   });
-  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'), [
+    { role: 'user', text: 'Older request' }, { role: 'assistant', text: 'Older reply' },
+  ]);
   const send = (text) => session.send(text, [], transport, new AbortController().signal, () => {});
   await send('Earlier request');
   await send('Follow-up');
@@ -1218,7 +1245,7 @@ test('OpenAI context overflow switches to Responses and replays only the compact
   assert.equal(requests[1].body.context_management[0].type, 'compaction');
   assert.deepEqual(requests[2].body.input.slice(0, 2), [compactionItem, message]);
   assert.equal(requests[2].body.input[2].content[0].text, 'Follow-up');
-  assert.equal(session.messages[0].text, 'Earlier request');
+  assert.equal(session.messages[2].text, 'Earlier request');
 });
 
 test('other providers summarize an overflowing turn and retry with the current reference and full visible history', async () => {
@@ -2300,16 +2327,19 @@ test('live editor guidance directs validated component IDs straight to placement
 
 test('runtime instructions prompt proactive circuit memory only in project mode', () => {
   const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
-  const context = { library: false, webSearch: false };
+  const context = { library: false, webSearch: false, projectBrief: 'A connector test fixture.' };
   const prompt = editorChatSystem({ ...context, project: true });
   assert.match(prompt, /call remember_project_note before your final reply/);
   assert.match(prompt, /supply rails and named nets, and verified simulation findings/);
   assert.match(prompt, /use forget_project_note on any superseded note/);
-  assert.doesNotMatch(editorChatSystem(context), /remember_project_note/);
+  assert.match(prompt, /A connector test fixture/);
+  assert.doesNotMatch(editorChatSystem(context), /remember_project_note|A connector test fixture/);
 });
 
-test('automatic memory review handles completed turns without memory tool calls', async () => {
-  const { projectMemoryReview, reviewProjectTurn, shouldReviewProjectTurn } = loadComponent('src/chat/project-memory.ts', {});
+test('automatic memory review updates the project brief and collects new notes where needed', async () => {
+  const { projectMemoryReview, reviewProjectTurn, shouldReviewProjectTurn } = loadComponent('src/chat/project-memory.ts', {
+    '../../shared/projectFiles': { MAX_PROJECT_BRIEF_CHARS: 600 },
+  });
   const tool = (name, data, error = false) => ({
     role: 'tool', call: { name, arguments: {} }, result: { data, error },
   });
@@ -2323,26 +2353,39 @@ test('automatic memory review handles completed turns without memory tool calls'
   const signal = new AbortController().signal;
   assert.equal(shouldReviewProjectTurn(turn), true);
   assert.equal(shouldReviewProjectTurn([{ ...turn[0], status: 'stopped' }, turn.at(-1)]), false);
-  for (const name of ['remember_project_note', 'forget_project_note'])
-    assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool(name, {}), turn.at(-1)]), false);
+  const remembered = [...turn.slice(0, -1), tool('remember_project_note', {}), turn.at(-1)];
+  assert.equal(shouldReviewProjectTurn(remembered), true);
+  assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool('forget_project_note', {}), turn.at(-1)]), false);
   assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool('remember_project_note', {}, true), turn.at(-1)]), true);
   const known = 'Pin 2 is ground.';
-  const notes = await reviewProjectTurn(turn, 'Driver.dsn', [known], {
+  const previousBrief = 'A test fixture for connector pin mapping.';
+  const brief = 'A 5 V test fixture for connector pin mapping.';
+  const result = await reviewProjectTurn(turn, 'Driver.dsn', [known], previousBrief, {
     async complete(messages, system, tools) {
       assert.ok(system.startsWith(projectMemoryReview));
       assert.deepEqual(tools, []);
       assert.deepEqual(messages.map(({ role }) => role), ['user']);
       const payload = JSON.parse(messages[0].text);
       assert.equal(payload.drawing, 'Driver.dsn');
+      assert.equal(payload.brief, previousBrief);
+      assert.equal(payload.collectNotes, true);
       assert.deepEqual(payload.savedNotes, [known]);
       assert.deepEqual(payload.evidence.map(({ tool }) => tool), ['place_spice_control']);
       assert.doesNotMatch(messages[0].text, /image bytes|full file contents|failed wiring details|private model reasoning/);
-      return { text: '["Driver.dsn uses a 5 V supply at V2.", "Pin 2 is ground.", "API key: 1234"]' };
+      return { text: JSON.stringify({ brief, notes: ['Driver.dsn uses a 5 V supply at V2.', known, 'API key: 1234'] }) };
     },
   }, signal);
-  assert.deepEqual(notes, ['Driver.dsn uses a 5 V supply at V2.']);
+  assert.deepEqual(result, { brief, notes: ['Driver.dsn uses a 5 V supply at V2.'] });
+  for (const proposed of [brief, 'x'.repeat(601)]) {
+    assert.deepEqual(await reviewProjectTurn(remembered, undefined, [], brief, {
+      async complete(messages) {
+        assert.equal(JSON.parse(messages[0].text).collectNotes, false);
+        return { text: JSON.stringify({ brief: proposed, notes: ['An extra note'] }) };
+      },
+    }, signal), { notes: [] });
+  }
   await assert.rejects(
-    reviewProjectTurn(turn, undefined, [], { complete: async () => ({ text: 'a prose reply' }) }, signal),
+    reviewProjectTurn(turn, undefined, [], '', { complete: async () => ({ text: 'a prose reply' }) }, signal),
     SyntaxError,
   );
 });

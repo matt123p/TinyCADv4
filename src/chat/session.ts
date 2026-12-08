@@ -166,15 +166,16 @@ export class ChatSession {
       const end = this.messages.length;
       let cut = userIndex;
       if (start >= cut) {
-        // In a long tool loop keep the latest call and all its results together.
-        const lastCall = this.messages.findLastIndex((message) => !!message.calls?.length);
-        cut = force ? end : lastCall;
+        // Keep current-turn tool evidence intact unless the provider rejects it.
+        // A single user prompt has no conversation history to summarize.
+        if (!force || end <= userIndex + 1) return false;
+        cut = end;
       }
       const older = modelMessages(start, cut);
       if (cut <= start || !older.length) return false;
       turn.liveReasoning = '';
       turn.liveText = '';
-      report({ kind: 'retry', text: 'Compacting conversation history' });
+      report({ kind: 'compaction', text: 'Compacting conversation history' });
       const summary = await summarizeChat(transport, this.summary, older, signal);
       signal.throwIfAborted();
       this.summary = summary;
@@ -201,10 +202,6 @@ export class ChatSession {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
         turn.liveReasoning = '';
         turn.liveText = '';
-        report({
-          kind: 'request',
-          text: 'Sending the conversation, drawing tools and reference files to the model',
-        });
         let request = conversation();
         if (contextSize(request) > (transport.contextBudget ?? 240_000)) {
           try {
@@ -229,6 +226,10 @@ export class ChatSession {
         let answer: ChatMessage;
         for (;;) {
           try {
+            report({
+              kind: 'request',
+              text: 'Sending the conversation, drawing tools and reference files to the model',
+            });
             answer = await complete();
             break;
           } catch (error) {

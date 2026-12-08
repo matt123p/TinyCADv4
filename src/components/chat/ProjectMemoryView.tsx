@@ -9,6 +9,7 @@ export function ProjectMemoryView({ project, remove }: {
 }) {
   const [offsets, setOffsets] = useState([0]);
   const [page, setPage] = useState<ProjectStorageResult['chat-recall']>();
+  const [brief, setBrief] = useState('');
   const [failed, setFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
@@ -17,9 +18,14 @@ export function ProjectMemoryView({ project, remove }: {
     let active = true;
     setPage(undefined);
     setFailed(false);
-    void projectRequest({ operation: 'chat-recall', project, offset })
-      .then((result) => {
-        if (active) setPage(result);
+    void Promise.all([
+      projectRequest({ operation: 'chat-recall', project, offset }),
+      projectRequest({ operation: 'chat-project-brief', project }).catch((): undefined => undefined),
+    ]).then(([result, projectBrief]) => {
+        if (active) {
+          setPage(result);
+          setBrief(projectBrief?.brief ?? '');
+        }
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -41,14 +47,15 @@ export function ProjectMemoryView({ project, remove }: {
   return (
     <section className="chat-transcript" aria-label={uiText('Project memory')} aria-busy={deleting || (!page && !failed)}>
       {failed ? <p role="status">{uiText('Could not load project memory.')}</p>
-        : page?.memories.length ? (
+        : brief || page?.memories.length ? (
           <>
             <div className="chat-history-actions">
               <button type="button" disabled={deleting} onClick={() => void deleteMemory()}>
                 {uiText('Delete all memories')}
               </button>
             </div>
-            <ul className="chat-project-memories">
+            {brief && <><h3>{uiText('Project brief')}</h3><p>{brief}</p></>}
+            {!!page?.memories.length && <ul className="chat-project-memories">
               {page.memories.map(({ id, note }) => (
                 <li key={id}>
                   <span>{note}</span>
@@ -57,7 +64,7 @@ export function ProjectMemoryView({ project, remove }: {
                   </button>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </>
         ) : page && <p>{uiText('No project memories yet.')}</p>}
       {deleteFailed && <p role="alert">{uiText('Could not update project memory.')}</p>}

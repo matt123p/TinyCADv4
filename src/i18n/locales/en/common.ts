@@ -221,6 +221,7 @@ const common = {
       "projectMemory": "Project memory",
       "projectMemoryDelete": "Delete memory",
       "projectMemoryDeleteAll": "Delete all memories",
+      "projectMemoryBrief": "Project brief",
       "projectMemoryConfirmDeleteAll": "Delete all saved memories for this project?",
       "projectMemoryLoadFailed": "Could not load project memory.",
       "projectMemoryEmpty": "No project memories yet.",

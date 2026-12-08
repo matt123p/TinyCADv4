@@ -37,6 +37,7 @@ export interface ChatProgress {
   kind:
     | 'error'
     | 'retry'
+    | 'compaction'
     | 'request'
     | 'response'
     | 'reasoning'

@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import ignore from 'ignore';
 import { MAX_PROJECT_CHAT_BYTES, PROJECT_LOCAL_DIRECTORY } from '../shared/projectFiles.js';
 
+const legacyProjectBriefKey = 'project-brief';
+
 function regularFile(filename) {
   const entry = fs.lstatSync(filename, { throwIfNoEntry: false });
   if (entry && (!entry.isFile() || entry.nlink !== 1))
@@ -69,6 +71,15 @@ export function writeProjectLocal(root, key, value) {
   withDatabase(root, true, (db) => db.prepare(
     'INSERT INTO state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   ).run(key, JSON.stringify(value)));
+}
+
+export function readLegacyProjectBrief(root) {
+  return readProjectLocal(root, legacyProjectBriefKey);
+}
+
+export function removeLegacyProjectBrief(root) {
+  if (readLegacyProjectBrief(root) !== null)
+    withDatabase(root, true, (db) => db.prepare('DELETE FROM state WHERE key = ?').run(legacyProjectBriefKey));
 }
 
 export function projectChatHistory(root, chatId) {

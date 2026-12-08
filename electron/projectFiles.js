@@ -4,15 +4,16 @@ import { constants, createReadStream, watch } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { addProjectWorktree, cloneProjectGit, projectWorktrees, runProjectGit } from './projectGit.js';
 import { createDesignExportHandler } from './designExports.js';
-import { createProjectSettings } from './projectSettings.js';
+import { createProjectSettings, removeProjectSetting } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
-import { projectChatHistory, projectMemory, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
+import { projectChatHistory, projectMemory, readLegacyProjectBrief, removeLegacyProjectBrief, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
 import { searchProjectFiles } from './projectSearch.js';
 import { installProjectExample } from './bundledExamples.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
 import {
   MAX_PROJECT_FILE_BYTES,
+  MAX_PROJECT_BRIEF_CHARS,
   MAX_PROJECT_SETTINGS_BYTES,
   isProjectFile,
   isProjectLocalDirectory,
@@ -194,16 +195,49 @@ export function createProjectFiles({
     }
   }
   const projectSettings = createProjectSettings({ readFile, pendingWrites, linkNewFile });
+  const briefSection = 'projectBrief';
+  const validBrief = (value) => typeof value === 'string' && value.trim().length > 0 &&
+    value.length <= MAX_PROJECT_BRIEF_CHARS;
+  async function projectBrief(project, { brief, previousBrief }) {
+    if (brief !== undefined && !validBrief(brief)) throw new Error('Invalid project brief.');
+    if (brief === undefined) {
+      const saved = await projectSettings.readProjectSettings(project, briefSection);
+      if (saved !== undefined) return { brief: validBrief(saved) ? saved.trim() : '' };
+      if (!validBrief(readLegacyProjectBrief(project))) return { brief: '' };
+    }
+    let result = '';
+    let persisted = false;
+    await projectSettings.updateProjectSettings(project, briefSection, (saved) => {
+      const legacy = saved === undefined ? readLegacyProjectBrief(project) : undefined;
+      result = validBrief(saved) ? saved.trim() : validBrief(legacy) ? legacy.trim() : '';
+      persisted = saved !== undefined;
+      if (brief !== undefined && previousBrief !== undefined && previousBrief !== result) return;
+      const next = brief?.trim() ?? result;
+      result = next;
+      if (!next || next === saved) return;
+      persisted = true;
+      return next;
+    });
+    if (persisted) removeLegacyProjectBrief(project);
+    return { brief: result };
+  }
   const handleDesignExport = createDesignExportHandler({ dialog, store, openedRoots, ...projectSettings });
   const handleProjectLibraries = createProjectLibraryHandler({ dialog, store, openedRoots, within, ...projectSettings });
   const scanHierarchy = createHierarchyIndex({ readFile, ...projectSettings });
   async function handle(window, request, event) {
-    if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'chat-clear-memories', 'project-local-preference'].includes(request.operation)) {
+    if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'chat-clear-memories', 'chat-project-brief', 'project-local-preference'].includes(request.operation)) {
       const { project, operation } = request;
       if (!openedRoots.has(project)) throw new Error('Open a project folder first.');
       if (operation === 'chat-history') return projectChatHistory(project);
       if (operation === 'chat-transcript') return projectChatHistory(project, request.chatId);
       if (operation === 'save-chat-history') return saveProjectChat(project, request.data, request.importing === true);
+      if (operation === 'chat-project-brief') return projectBrief(project, request);
+      if (operation === 'chat-clear-memories') {
+        await projectSettings.updateProjectSettings(project, briefSection, (saved) => {
+          removeLegacyProjectBrief(project);
+          return saved === undefined ? undefined : removeProjectSetting;
+        });
+      }
       if (operation === 'project-local-preference') {
         if (!['tabs', 'expanded-folders'].includes(request.key))
           throw new Error('Invalid project preference.');
