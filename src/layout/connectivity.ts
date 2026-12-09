@@ -2,8 +2,9 @@ import { NetlistGenerator } from '../io/netlists/netlistGenerator';
 import { makeNetForSheet } from '../web-worker/netlist';
 import { dsnSheet } from '../model/dsnDrawing';
 import { Coordinate, DocItemTypes as T } from '../model/dsnItem';
-import { pins, symbols, wires } from './geometry';
+import { outlinePinIndices, pins, symbols, wires } from './geometry';
 import { updatePower } from '../manipulators/updatePower';
+import { updateSymbol } from '../manipulators/updateSymbol';
 
 /** Endpoint and terminal contacts become junctions when the editor tidies
  * wires. Include them in candidate validation for generated native drawings. */
@@ -51,11 +52,11 @@ export function connectivitySignature(
           // Hidden power pins are logical connections, not physical geometry.
           item._symbol = {
             ...i._symbol,
-            outlines: i._symbol.outlines.map((o) => ({
+            outlines: i._symbol.outlines.map((o, outlineIndex) => ({
               ...o,
-              active_points: o.active_points.map((p) => ({
+              active_points: o.active_points.map((p, pinIndex) => ({
                 ...p,
-                pin: { ...p.pin, name: `hidden:${i._id}:${p.pin.number}` },
+                pin: { ...p.pin, name: `hidden:${i._id}:${outlineIndex}:${pinIndex}` },
               })),
             })),
           };
@@ -77,13 +78,18 @@ export function connectivitySignature(
       : [i],
   );
   makeNetForSheet(input, builder);
+  const pinIndices = new Map(builder.symbols.map(([, symbol]) =>
+    [symbol._id, outlinePinIndices(new updateSymbol(symbol).outline())] as const,
+  ));
   const groups = Object.values(builder.nets)
     .map((nodes) =>
       [
         ...new Set(
           nodes.flatMap((n) => {
-            if (n.symbol)
-              return [`pin:${n.symbol._id}:${n.symbol.part}:${n.pin}`];
+            if (n.symbol && n.parent?.NodeName === T.Pin) {
+              const index = pinIndices.get(n.symbol._id)?.get(n.parent);
+              return [`pin:${n.symbol._id}:${n.symbol.part}:${n.pin}:${index}`];
+            }
             if (n.parent?.NodeName === T.Junction) return [];
             if (n.parent && '_id' in n.parent)
               return [

@@ -77,7 +77,7 @@ async function elkPlacement(problem, hybrid) {
     children.push(child);
     positions.set(id, { symbols, box });
     for (const symbol of symbols) for (const port of api.pins(symbol)) {
-      const portId = 'pin-' + symbol._id + '-' + port.number;
+      const portId = 'pin-' + symbol._id + '-' + port.pinIndex;
       ports.set(portId, id);
       child.ports.push({
         id: portId, x: port.p[0] - box.x1, y: port.p[1] - box.y1, width: 0.2, height: 0.2,
@@ -90,7 +90,7 @@ async function elkPlacement(problem, hybrid) {
     if (island.frozen || island.terminals.some((p) => p.kind === 'point' && p.power)) continue;
     const ends = island.terminals.flatMap((terminal, i) => {
       if (terminal.kind === 'pin') {
-        const id = 'pin-' + terminal.id + '-' + terminal.pin;
+        const id = 'pin-' + terminal.id + '-' + terminal.pinIndex;
         return ports.has(id) ? [{ id, driver: [1, 2, 3].includes(terminal.electrical) }] : [];
       }
       const id = 'anchor-' + index + '-' + i;

@@ -27,7 +27,9 @@ try {
     const source = path.join(repository, fixture);
     if (compose) {
       const xml = await readFile(source, 'utf8');
-      await writeFile(copy, xml.replaceAll(/value="[RC]1" description="Ref"/g, 'value="R?" description="Ref"'));
+      await writeFile(copy, xml
+        .replaceAll(/value="[RC]1" description="Ref"/g, 'value="R?" description="Ref"')
+        .replaceAll('number="2"', 'number="1"'));
     } else {
       await copyFile(source, copy);
     }

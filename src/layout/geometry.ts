@@ -5,7 +5,7 @@ import {
   dsnSymbol,
   dsnWire,
 } from '../model/dsnItem';
-import { dsnSheet } from '../model/dsnDrawing';
+import { dsnSheet, libSymbolPart } from '../model/dsnDrawing';
 import { TextAreaData } from '../model/textArea';
 import { updateSymbol } from '../manipulators/updateSymbol';
 import { symbolPinExit } from '../manipulators/symbolPinExit';
@@ -123,9 +123,15 @@ export function cloneSheet(sheet: dsnSheet): dsnSheet {
   // Editors cache active points on symbols. Copy items before asking for geometry.
   return { ...sheet, items: sheet.items.map((item) => refresh({ ...item })) };
 }
+/** TinyCAD preserves pin definition order when it saves and reloads an outline. */
+export function outlinePinIndices(outline: libSymbolPart) {
+  return new Map(outline.active_points.map(({ pin }, index) => [pin, index]));
+}
+
 export function pins(symbol: dsnSymbol) {
-  const updater = new updateSymbol({ ...symbol });
+  const updater = new updateSymbol({ ...symbol, _active_points: null });
   const bounds = updater.getBoundingRect();
+  const indices = outlinePinIndices(updater.outline());
   return updater.active_points().map((p) => {
     const pin = p[2];
     const hasLead = pin.which !== 5 && pin.length > 0;
@@ -133,6 +139,7 @@ export function pins(symbol: dsnSymbol) {
       p: point(p),
       direction: symbolPinExit(symbol, p, pin, bounds),
       number: pin.number,
+      pinIndex: indices.get(pin),
       id: symbol._id,
       length: hasLead ? pin.length : 0,
     };
@@ -256,11 +263,7 @@ export function symbolArtwork(symbol: dsnSymbol, ports = pins(symbol)) {
     .filter((p) => p.length > 0)
     .map((p) => {
       // Direction is outward; artwork extends inwards from the electrical anchor.
-      const local = outline.active_points.find(
-        (a) =>
-          a.pin.number === p.number &&
-          (symbol._symbol.heterogeneous || a.part === symbol.part),
-      )?.pin;
+      const local = outline.active_points[p.pinIndex]?.pin;
       const scale =
         p.direction[0] !== 0
           ? symbol.rotation & 1

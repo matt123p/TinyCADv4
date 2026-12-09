@@ -1,14 +1,15 @@
 import { NetlistGenerator } from '../io/netlists/netlistGenerator';
+import { updateSymbol } from '../manipulators/updateSymbol';
 import { dsnSheet } from '../model/dsnDrawing';
 import { DocItem, DocItemTypes as T, dsnSymbol, dsnSymbolHint, dsnWire } from '../model/dsnItem';
 import { makeNetForSheet } from '../web-worker/netlist';
 import { UtilityService } from '../util/utilityService';
 import { hasUnverifiedAttachments } from './equivalence';
-import { onSegment, point, refresh, same, settings } from './geometry';
+import { onSegment, outlinePinIndices, point, refresh, same, settings } from './geometry';
 import { LayoutOptions, Point } from './types';
 
 export type ComposeTerminal =
-  | { readonly kind: 'pin'; readonly id: number; readonly pin: string; readonly name: string; readonly electrical: number }
+  | { readonly kind: 'pin'; readonly id: number; readonly pinIndex: number; readonly pin: string; readonly name: string; readonly electrical: number }
   | { readonly kind: 'point'; readonly point: Point; readonly name?: string; readonly power?: boolean; readonly direction?: Point };
 
 export interface ComposeIsland {
@@ -38,10 +39,15 @@ export function extractComposeProblem(sheet: dsnSheet, options: LayoutOptions): 
   const canMove = (id: number) => !locked.has(id) && (!selected || selected.has(id));
   const builder = new NetlistGenerator();
   builder.sheet = sheet.name;
+  const pinIndices = new Map<number, ReturnType<typeof outlinePinIndices>>();
+  const items = sheet.items.map((item) => {
+    if (item.NodeName !== T.Symbol) return item;
+    pinIndices.set(item._id, outlinePinIndices(new updateSymbol(item).outline()));
+    return { ...item, hints: [] as dsnSymbolHint[], _active_points: null as dsnSymbol['_active_points'] };
+  });
   makeNetForSheet({
     ...sheet,
-    items: sheet.items.map((item) => item.NodeName === T.Symbol
-      ? { ...item, hints: [] as dsnSymbolHint[], _active_points: null as dsnSymbol['_active_points'] } : item),
+    items,
   }, builder, false);
 
   const immovable = new Set<number>();
@@ -55,13 +61,15 @@ export function extractComposeProblem(sheet: dsnSheet, options: LayoutOptions): 
     const terminals = new Map<ComposeTerminal, Point>();
     const dotPoints = new Map<number, Point>();
     for (const node of nodes) {
+      const item = node.parent;
       if (node.symbol && node.a) {
+        const pinIndex = item?.NodeName === T.Pin ? pinIndices.get(node.symbol._id)?.get(item) : undefined;
+        if (pinIndex === undefined) throw new Error('ambiguous-pins');
         terminals.set({
-          kind: 'pin', id: node.symbol._id, pin: node.pin,
-          name: node.parent?.NodeName === T.Pin ? node.parent.name : '', electrical: node.eprop,
+          kind: 'pin', id: node.symbol._id, pinIndex, pin: node.pin,
+          name: item?.NodeName === T.Pin ? item.name : '', electrical: node.eprop,
         }, point(node.a));
       }
-      const item = node.parent;
       switch (item?.NodeName) {
         case T.Wire:
           wires.set(item._id, item);

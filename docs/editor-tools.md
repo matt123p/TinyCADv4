@@ -19,7 +19,8 @@ selection fixed. Some layouts may already satisfy the Tidy checks.
 
 **Compose schematic** arranges components from their pin connections and draws
 editable wires and junctions. Components can have duplicate or unassigned
-reference designators. It can recognize RC, feedback, common-emitter and
+reference designators, and separate pin contacts can share a printed number.
+Compose can recognize RC, feedback, common-emitter and
 repeated-channel arrangements and can lay out a simple digital chain. Compose
 keeps sheet ports fixed. A selected wire can meet a fixed wire at a preserved
 boundary junction. Bus and hierarchy attachments need manual layout.

@@ -177,16 +177,16 @@ export function rcPair(problem: ComposeProblem) {
       const ground = problem.islands.find((net) => named(net, returnName) && pin(net, capacitor));
       if (signalOut?.terminals.length !== 3 || ground?.terminals.length !== 2) continue;
       const rPin = pin(signalIn, resistor), cPin = pin(signalOut, capacitor);
-      const face = (symbol: dsnSymbol, number: string, direction: Point) => {
+      const face = (symbol: dsnSymbol, pinIndex: number, direction: Point) => {
         for (let rotation = 0; rotation < 8; rotation++) {
           const candidate = refresh({ ...symbol, rotation }) as dsnSymbol;
-          const port = pins(candidate).find((p) => p.number === number);
-          if (port.direction[0] === direction[0] && port.direction[1] === direction[1]) return candidate;
+          const port = pins(candidate).find((p) => p.pinIndex === pinIndex);
+          if (port && port.direction[0] === direction[0] && port.direction[1] === direction[1]) return candidate;
         }
       };
       if (rPin?.kind !== 'pin' || cPin?.kind !== 'pin') continue;
-      const series = face(resistor, rPin.pin, [-1, 0]);
-      const shunt = face(capacitor, cPin.pin, [0, -1]);
+      const series = face(resistor, rPin.pinIndex, [-1, 0]);
+      const shunt = face(capacitor, cPin.pinIndex, [0, -1]);
       if (series && shunt) return { series, shunt };
     }
   }
@@ -196,13 +196,13 @@ export function placeCompose(problem: ComposeProblem, gap: number, circuitRules:
   const { order, rank } = layers(problem);
   const pair = circuitRules ? rcPair(problem) : undefined;
   const groups = circuitRules ? recognizeComposeGroups(problem) : [];
-  const outputs = new Map<number, { pin: string; order: number; y: number }>();
+  const outputs = new Map<number, { pinIndex: number; order: number; y: number }>();
   for (const island of problem.islands) {
     const port = island.terminals.find((terminal) => terminal.kind === 'point' &&
       /^OUT[_ -]?\d+$/i.test(terminal.name ?? ''));
     const pin = island.terminals.find((terminal) => terminal.kind === 'pin' && driven(terminal.electrical));
     if (port?.kind === 'point' && pin?.kind === 'pin') {
-      outputs.set(pin.id, { pin: pin.pin, order: Number(port.name.match(/\d+$/)[0]), y: port.point[1] });
+      outputs.set(pin.id, { pinIndex: pin.pinIndex, order: Number(port.name.match(/\d+$/)[0]), y: port.point[1] });
     }
   }
   const lanes = new Map<number, number>();
@@ -248,7 +248,7 @@ export function placeCompose(problem: ComposeProblem, gap: number, circuitRules:
       let nextTop = Math.max(margin, top + lane * gap);
       const output = alignOutputs && outputs.get(symbol._id);
       if (output) {
-        const port = pins(symbol).find(({ number }) => number === output.pin);
+        const port = pins(symbol).find(({ pinIndex }) => pinIndex === output.pinIndex);
         if (port) nextTop = Math.max(nextTop, output.y - port.p[1] + local.y1 - problem.grid / 2);
       }
       while (true) {

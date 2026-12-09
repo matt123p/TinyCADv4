@@ -111,11 +111,11 @@ for (const [slug, name, duplicateReferences] of [
   ['rc-low-pass', 'RC low pass', false],
   ['nand-chain', 'NAND chain', true],
 ]) {
-  const scope = duplicateReferences ? ' with duplicate references in Selected Items' : '';
+  const scope = duplicateReferences ? ' with duplicate references in Selected Items' : ' with repeated pin numbers';
   test(`Compose previews, applies, saves and reopens ${name}${scope} through the editor`, async ({ page }, info) => {
     const fixture = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
     const xml = duplicateReferences ? fixture.replaceAll(/value="U\d+" description="Ref"/g,
-      'value="U?" description="Ref"') : fixture;
+      'value="U?" description="Ref"') : fixture.replaceAll('number="2"', 'number="1"');
     await page.evaluate(xml => { window.layoutDrawingXML = xml; }, xml);
     await openDrawing(page, name);
     if (duplicateReferences) await page.evaluate(() => window.layoutTest.selectAll());

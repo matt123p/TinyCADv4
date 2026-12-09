@@ -84,7 +84,7 @@ export function routeCompose(
         const [dx, dy] = terminal.direction ?? [0, 0];
         return { at: terminal.point, lead: [x + dx * problem.pinLead, y + dy * problem.pinLead] };
       }
-      const pin = symbolPins.get(terminal.id)?.find((p) => p.number === terminal.pin);
+      const pin = symbolPins.get(terminal.id)?.find((p) => p.pinIndex === terminal.pinIndex);
       return pin ? { at: pin.p, lead: [
         pin.p[0] + pin.direction[0] * problem.pinLead,
         pin.p[1] + pin.direction[1] * problem.pinLead,

@@ -1,9 +1,11 @@
 import { NetlistGenerator } from '../io/netlists/netlistGenerator';
 import { updatePower } from '../manipulators/updatePower';
+import { updateSymbol } from '../manipulators/updateSymbol';
 import { updateWire } from '../manipulators/updateWire';
 import { dsnSheet } from '../model/dsnDrawing';
 import { Coordinate, DocItem, DocItemTypes as T, dsnWire } from '../model/dsnItem';
 import { makeNetForSheet } from '../web-worker/netlist';
+import { outlinePinIndices } from './geometry';
 
 const key = (values: unknown[]) => JSON.stringify(values);
 const pointKey = ([x, y]: Coordinate) => key([Math.round(x * 1e8), Math.round(y * 1e8)]);
@@ -17,7 +19,7 @@ export const layoutSymbolIds = (sheet: dsnSheet) =>
  * Named and physical partitions are separate because aliases can hide an open.
  */
 export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true, savedSymbolIds?: readonly number[]) {
-  const instances = new Map<number, string>();
+  const instances = new Map<number, { identity: string; pins: ReturnType<typeof outlinePinIndices> }>();
   const instanceIds = new Set<number>();
   const ports = new Map<number, string>();
   const junctions = new Set<string>();
@@ -30,12 +32,12 @@ export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true, savedSymbo
           throw new Error('ambiguous-instances');
         instanceIds.add(id);
         const identity = key([id, item.part, item.hierarchicalFile ?? null]);
-        instances.set(item._id, identity);
+        instances.set(item._id, { identity, pins: outlinePinIndices(new updateSymbol(item).outline()) });
         const definition = item._symbol;
         const pinSpec = definition.outlines.map((outline) =>
           outline.active_points.map(({ part, power, pin }) =>
             key([part, power, pin.number, pin.name, pin.elec, pin.which]),
-          ).sort(),
+          ),
         );
         terminals.push(key([identity, definition.uid, item.show_power, pinSpec,
           item.text.map(({ description, value, show, display, font }) =>
@@ -82,10 +84,10 @@ export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true, savedSymbo
         let anchor: string;
         let point = node.a;
         if (node.symbol || node.hierarchicalPort) {
-          const pin = node.hierarchicalPort
-            ? [instances.get(node.hierarchicalPort.symbolId), node.hierarchicalPort.name]
-            : [instances.get(node.symbol._id), node.pin, node.eprop, node.a === null];
-          anchor = key(['pin', ...pin]);
+          const instance = instances.get(node.hierarchicalPort?.symbolId ?? node.symbol._id);
+          const index = node.parent?.NodeName === T.Pin ? instance?.pins.get(node.parent) : undefined;
+          if (index === undefined) throw new Error('ambiguous-pins');
+          anchor = key(['pin', instance.identity, index, node.eprop, node.a === null]);
           if (seenPins.has(anchor)) throw new Error('ambiguous-pins');
           seenPins.add(anchor);
         } else if (node.parent?.NodeName === T.Wire) {

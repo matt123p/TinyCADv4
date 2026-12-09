@@ -127,6 +127,35 @@ for (const reference of ['U?', 'U1', '', null]) {
   });
 }
 
+test('Compose verifies both wired contacts of a symbol with repeated pin numbers', async () => {
+  const xml = new api.XMLBuilder();
+  const fixture = await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url), 'utf8');
+  xml.fromText(fixture.replaceAll('number="2"', 'number="1"'));
+  const drawing = new api.ioXML().from_dsn(xml);
+  const source = drawing.sheets[0];
+  const resistor = source.items.find((item) => item.NodeName === 'symbol' &&
+    item.text.some((field) => field.description === 'Ref' && field.value === 'R1'));
+  assert.deepEqual(api.pins(resistor).map((pin) => pin.number), ['1', '1']);
+  const result = api.composeLayout(source, { timeLimitMs: 5000 });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+
+  const swapped = {
+    ...resistor,
+    _symbol: { ...resistor._symbol, outlines: resistor._symbol.outlines.map((outline) => {
+      const [first, second] = outline.active_points;
+      return { ...outline, active_points: [
+        { ...first, pos: second.pos }, { ...second, pos: first.pos },
+      ] };
+    }) },
+  };
+  assert.equal(api.verifyNativeLayout(drawing, source,
+    [{ id: resistor._id, before: resistor, after: swapped }]).reason, 'electrical');
+  assert.equal(api.sameConnectivity(source, {
+    ...source, items: source.items.map((item) => item === resistor ? swapped : item),
+  }), false);
+});
+
 test('Compose reports a fixed boundary when all attached wires are locked', async () => {
   const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
   const source = drawing.sheets[0];
@@ -203,8 +232,8 @@ test('directed placement identifies a feedback group and records its original wi
   assert.deepEqual(api.composeSignalGroups(problem), []);
   const feedback = {
     wireIds: [700], dotIds: [], boundaries: [], frozen: false, terminals: [
-      { kind: 'pin', id: second._id, pin: '3', electrical: 1, name: '1Y' },
-      { kind: 'pin', id: driver._id, pin: '2', electrical: 0, name: '1B' },
+      { kind: 'pin', id: second._id, pin: '3', pinIndex: api.pins(second).find((p) => p.number === '3').pinIndex, electrical: 1, name: '1Y' },
+      { kind: 'pin', id: driver._id, pin: '2', pinIndex: api.pins(driver).find((p) => p.number === '2').pinIndex, electrical: 0, name: '1B' },
     ],
   };
   const [cycle] = api.composeSignalGroups({ ...problem, islands: [...problem.islands, feedback] });
