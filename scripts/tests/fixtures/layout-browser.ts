@@ -7,6 +7,7 @@ import { importSymbolsFromFile } from '../../../src/io/files';
 import { blank, ioXML } from '../../../src/io/ioXml';
 import { loadTcLibrary, saveTcLibrary } from '../../../src/io/tclib';
 import { XMLBuilder } from '../../../src/util/xmlbuilder';
+import { nativeTopology } from '../../../src/layout/equivalence';
 
 // This bridge is bundled only into the test entry point. UI interactions still
 // use the real toolbar, dialog, Redux reducers, fonts, and compiled worker.
@@ -59,6 +60,9 @@ import { XMLBuilder } from '../../../src/util/xmlbuilder';
       selectedIds: current.view._selected_array,
       past: store.getState().docStore.past.length,
     };
+  },
+  nativeTopology() {
+    return nativeTopology(activeSheet(store.getState().docStore.present));
   },
   saveAndReopen() {
     const xml = new ioXML().to_dsn(store.getState().docStore.present.drawing, true, true).tostring();

@@ -5,6 +5,275 @@ import { layoutRuntime } from '../lib/layout-runtime.mjs';
 
 const api = await layoutRuntime();
 
+test('layout cannot rename a scoped net even when its terminal partition stays the same', () => {
+  const source = sheet(wire(1, [100, 100], [250, 100]), label(2, [100, 100], 'SENSE'));
+  const candidate = { ...source, items: [source.items[0], { ...source.items[1], text: 'RESET' }] };
+  assert.equal(api.sameConnectivity(source, candidate), false);
+});
+
+function verify(source, candidate) {
+  const drawing = { ...api.blank(), sheets: [source] };
+  const originals = new Map(source.items.map(item => [item._id, item]));
+  const proposed = new Map(candidate.items.map(item => [item._id, item]));
+  const changes = [...new Set([...originals.keys(), ...proposed.keys()])].flatMap(id => {
+    const before = originals.get(id), after = proposed.get(id);
+    return before === after ? [] : [{ id, before, after }];
+  });
+  return api.verifyNativeLayout(drawing, source, changes, candidate.symbols);
+}
+
+test('native equivalence accepts split segments, a new elbow and a redrawn T', () => {
+  const a = [100, 100], b = [300, 100], c = [200, 200];
+  const mid = [200, 100], joint = { NodeName: 'junction', _id: 4, point: mid };
+  const source = sheet(wire(1, a, mid), wire(2, mid, b), wire(3, mid, c), joint);
+  const split = { ...source, items: [
+    wire(1, a, [150, 100]), wire(9, [150, 100], mid), ...source.items.slice(1),
+  ] };
+  const moved = [225, 100], elbow = [225, 200];
+  const redrawn = { ...source, items: [
+    wire(1, a, moved), wire(2, moved, b), wire(3, moved, elbow),
+    { ...joint, point: moved }, wire(9, elbow, c),
+  ] };
+  assert.equal(verify(source, split).ok, true);
+  assert.equal(verify(source, redrawn).ok, true);
+});
+
+test('native equivalence rejects an open T and an accidental contact at an unjoined crossing', () => {
+  const branch = wire(2, [200, 100], [200, 200]);
+  const through = wire(1, [100, 100], [300, 100]);
+  const joint = { NodeName: 'junction', _id: 3, point: [200, 100] };
+  const source = sheet(through, branch, joint);
+  assert.equal(verify(source, { ...source, items: [through, branch] }).reason, 'electrical');
+  const crossing = sheet(through, wire(2, [200, 50], [200, 200]));
+  assert.equal(verify(crossing, { ...crossing, items: [...crossing.items, joint] }).reason, 'electrical');
+});
+
+test('native equivalence detects detached labels and opens masked by matching aliases', () => {
+  const first = wire(1, [100, 100], [200, 100]);
+  const second = wire(2, [200, 100], [300, 100]);
+  const left = label(3, [100, 100], 'BUSY'), right = label(4, [300, 100], 'BUSY');
+  const source = sheet(first, second, left, right);
+  for (const items of [
+    [first, wire(2, [220, 100], [300, 100]), left, right],
+    [first, second, left, { ...right, point: [300, 110] }],
+    [first, second, left, { ...right, text: 'READY' }],
+  ]) {
+    assert.equal(verify(source, { ...source, items }).reason, 'electrical');
+  }
+});
+
+for (const name of ['rc-low-pass', 'nand-chain']) {
+  test(`Compose redraws ${name} from native terminals and survives save/reopen`, async () => {
+    const drawing = await api.decodeDrawing(await readFile(new URL(`./fixtures/layout/${name}.dsn`, import.meta.url)));
+    const source = drawing.sheets[0];
+    const problem = api.extractComposeProblem(source, {});
+    assert.ok(problem.movable.length >= 2);
+    assert.ok(problem.movable.every(({ point }) => point.join() === '0,0'));
+    assert.ok(problem.fixed.every(({ NodeName }) => NodeName !== 'wire'));
+    const result = api.composeLayout(source, { timeLimitMs: 5000 });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    for (const metric of ['wireBodyCollisions', 'textCollisions', 'overlaps', 'pinExitViolations', 'junctionIssues'])
+      assert.equal(result.analysis.metrics[metric], 0, metric);
+    const verification = api.verifyNativeLayout(drawing, source, result.changes);
+    assert.equal(verification.ok, true, verification.reason);
+    const items = verification.sheet.items;
+    assert.ok(items.some((item) => item.NodeName === 'junction'));
+    const symbols = items.filter((item) => item.NodeName === 'symbol');
+    assert.ok(symbols[0].point[0] < symbols[1].point[0]);
+    assert.ok(items.filter((item) => item.NodeName === 'wire').every((wire) => wire.d_points.length === 2));
+
+    const shuffled = {
+      ...source,
+      items: [...source.items.filter((item) => item.NodeName === 'symbol').reverse().map((item, index) => ({
+        ...item,
+        text: item.text.map((field) => field.description === 'Ref'
+          ? { ...field, value: field.value.replace(/\d/g, String(9 - index)) } : field),
+      })), ...source.items.filter((item) => item.NodeName !== 'symbol')],
+    };
+    const reordered = api.composeLayout(shuffled, { timeLimitMs: 5000 });
+    assert.equal(reordered.ok, true, JSON.stringify(reordered));
+    const position = reordered.sheet.items.find((item) => item._id === symbols[0]._id).point;
+    assert.ok(reordered.sheet.items.filter((item) => item.NodeName === 'symbol' && item._id !== symbols[0]._id)
+      .every((item) => position[0] < item.point[0]));
+  });
+}
+
+test('Compose reports a fixed boundary when all attached wires are locked', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const source = drawing.sheets[0];
+  const lockedIds = source.items.filter((item) => item.NodeName === 'wire').map((item) => item._id);
+  assert.equal(api.composeLayout(source, { lockedIds }).reason, 'fixed-boundary');
+});
+
+test('Compose uses an unselected T junction as a fixed routing boundary', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const source = drawing.sheets[0];
+  const tap = source.items.find((item) => item.NodeName === 'junction');
+  const selectedIds = source.items.filter((item) =>
+    (item.NodeName === 'symbol' && item.text.some((field) => field.value === 'R1')) ||
+    (item.NodeName === 'wire' && item.d_points.every(([x]) => x <= tap.point[0]) &&
+      item.d_points.some(([x]) => x < tap.point[0])),
+  ).map((item) => item._id);
+  const problem = api.extractComposeProblem(source, { selectedIds });
+  assert.ok(problem.islands.some((net) => net.boundaries.some((point) => point.join() === tap.point.join())));
+  const result = api.composeLayout(source, { selectedIds, timeLimitMs: 5000 });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(result.changes.every((change) => !change.before || selectedIds.includes(change.id)));
+  assert.equal(result.sheet.items.find((item) => item._id === tap._id), tap);
+  assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+});
+
+test('a locked wire midpoint stays fixed while its selected branch is composed', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const original = drawing.sheets[0], tap = original.items.find((item) => item.NodeName === 'junction');
+  const key = (point) => point.slice(0, 2).join(',');
+  const through = original.items.filter((item) => item.NodeName === 'wire' &&
+    item.d_points.every((point) => point[1] === tap.point[1]) &&
+    item.d_points.some((point) => key(point) === key(tap.point)));
+  const locked = {
+    ...through[0], d_points: through.flatMap((item) => item.d_points).filter((point) => key(point) !== key(tap.point)),
+  };
+  const source = drawing.sheets[0] = {
+    ...original, items: original.items.flatMap((item) => item === through[0] ? [locked] : item === through[1] ? [] : [item]),
+  };
+  const selectedIds = source.items.filter((item) =>
+    item.NodeName === 'symbol' && item.text.some((field) => field.value === 'C1') ||
+    item.NodeName === 'wire' && item.d_points.every((point) => point[0] === tap.point[0]),
+  ).map((item) => item._id);
+  const result = api.composeLayout(source, { selectedIds, lockedIds: [locked._id], timeLimitMs: 5000 });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.sheet.items.find((item) => item._id === locked._id), locked);
+  assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+});
+
+test('Compose routes a shared tree for ten receivers, keeping the output bank ordered', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/digital-fanout-ten.dsn', import.meta.url)));
+  const source = drawing.sheets[0], problem = api.extractComposeProblem(source, {});
+  assert.equal(Math.max(...problem.islands.map((net) => net.terminals.length)), 11);
+  const result = api.composeLayout(source, { timeLimitMs: 5000 });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const after = result.sheet;
+  const receiverOutputs = after.items.filter((item) => item.NodeName === 'symbol' &&
+    !item.text.some((field) => field.value === 'U99')).sort((a, b) =>
+    Number(a.text.find((field) => field.description === 'Ref').value.slice(1)) -
+    Number(b.text.find((field) => field.description === 'Ref').value.slice(1)),
+  ).map((symbol) => api.pins(symbol).find((pin) => pin.number === '3').p[1]);
+  assert.deepEqual(receiverOutputs, [...receiverOutputs].sort((a, b) => a - b));
+  assert.equal(new Set(after.items.filter((item) => item.NodeName === 'wire').map(
+    (item) => item.d_points.map((p) => p.join(',')).sort().join('|'),
+  )).size, after.items.filter((item) => item.NodeName === 'wire').length);
+  assert.equal(result.analysis.metrics.wireBodyCollisions, 0);
+  assert.ok(result.analysis.metrics.crossings <= 6);
+  assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+});
+
+test('directed placement identifies a feedback group and records its original wires', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/nand-chain.dsn', import.meta.url)));
+  const problem = api.extractComposeProblem(drawing.sheets[0], {});
+  const [driver, second] = problem.movable;
+  assert.deepEqual(api.composeSignalGroups(problem), []);
+  const feedback = {
+    wireIds: [700], dotIds: [], boundaries: [], frozen: false, terminals: [
+      { kind: 'pin', id: second._id, pin: '3', electrical: 1, name: '1Y' },
+      { kind: 'pin', id: driver._id, pin: '2', electrical: 0, name: '1B' },
+    ],
+  };
+  const [cycle] = api.composeSignalGroups({ ...problem, islands: [...problem.islands, feedback] });
+  assert.deepEqual(new Set(cycle.members), new Set([driver._id, second._id]));
+  assert.ok(cycle.feedbackWireIds.includes(700));
+});
+
+for (const [file, role, label] of [
+  ['inverting-amplifier', 'feedback', 'IN'],
+  ['common-emitter', 'common-emitter', 'VCC'],
+  ['repeated-channels', 'channels', 'OUT2'],
+]) {
+  test(`Compose recognizes ${role} only with the corresponding native terminals`, async () => {
+    const drawing = await api.decodeDrawing(await readFile(new URL(`./fixtures/layout/${file}.dsn`, import.meta.url)));
+    const source = drawing.sheets[0], problem = api.extractComposeProblem(source, {});
+    const [group] = api.recognizeComposeGroups(problem);
+    assert.equal(group?.kind, role);
+    const nearMiss = {
+      ...source,
+      items: source.items.map((item) => item.text === label ? { ...item, text: 'UNCLASSIFIED' } : item),
+    };
+    if (role !== 'common-emitter') {
+      assert.ok(!api.recognizeComposeGroups(api.extractComposeProblem(nearMiss, {})).some((match) => match.kind === role));
+    } else {
+      // A capacitor or passive circuit on this collector net supplies no load-bias evidence.
+      const load = source.items.find((item) => item._id === group.members[2]);
+      const atypical = { ...source, items: source.items.map((item) => item === load ? {
+        ...load, _symbol: { ...load._symbol, ref: { ...load._symbol.ref, value: 'C?' } },
+      } : item) };
+      assert.ok(!api.recognizeComposeGroups(api.extractComposeProblem(atypical, {})).some((match) => match.kind === role));
+    }
+    const locked = api.extractComposeProblem(source, { lockedIds: [group.members.at(-1)] });
+    assert.ok(!api.recognizeComposeGroups(locked).some((match) => match.kind === role));
+    const result = api.composeLayout(source, { timeLimitMs: 5000 });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.analysis.metrics.pinExitViolations, 0);
+    assert.equal(result.analysis.metrics.wireBodyCollisions, 0);
+    assert.equal(result.analysis.metrics.textCollisions, 0);
+    assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+    if (role === 'channels') {
+      const [first, second] = group.members.map((id) => result.sheet.items.find((item) => item._id === id));
+      assert.equal(first.point[0], second.point[0]);
+      assert.ok(first.point[1] < second.point[1]);
+    }
+  });
+}
+
+test('native equivalence rejects swapped package pins and preserves an open pin', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/nand-chain.dsn', import.meta.url)));
+  const source = drawing.sheets[0], gate = source.items.find((item) => item.NodeName === 'symbol');
+  const proposed = {
+    ...gate,
+    _symbol: { ...gate._symbol, outlines: gate._symbol.outlines.map((outline) => ({
+      ...outline, active_points: outline.active_points.map((p) => ({ ...p, pin: {
+        ...p.pin, number: p.pin.number === '1' ? '2' : p.pin.number === '2' ? '1' : p.pin.number,
+      } })),
+    })) },
+  };
+  const before = structuredClone(source);
+  assert.equal(api.verifyNativeLayout(drawing, source, [{ id: gate._id, before: gate, after: proposed }]).reason, 'electrical');
+  const result = api.composeLayout(source, { timeLimitMs: 5000 });
+  assert.equal(result.ok, true);
+  assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+  assert.deepEqual(source, before);
+});
+
+test('native equivalence rejects power shorts, wire type changes and unsupported bus geometry', () => {
+  const power = (id, p, text) => ({ ...label(id, p, text), NodeName: 'power', which: 4 });
+  const a = wire(1, [100, 100], [250, 100]), b = wire(2, [250, 200], [450, 200]);
+  const input = sheet(a, b, power(3, [100, 100], 'AVDD'), power(4, [450, 200], 'DVDD'));
+  assert.equal(verify(input, { ...input, items: [...input.items, wire(5, [250, 100], [250, 200])] }).reason, 'electrical');
+  assert.equal(verify(input, { ...input, items: [{ ...a, net_type: 'supply' }, ...input.items.slice(1)] }).reason, 'electrical');
+  const bus = sheet({ NodeName: 'buswire', _id: 7, d_points: [[100, 100], [450, 100]] });
+  assert.equal(verify(bus, bus).reason, 'attachments');
+});
+
+test('cached indexed scoring agrees with a full scan for seeded speculative edits', async () => {
+  const native = await api.decodeDrawing(await readFile(new URL('../../bundled-examples/drawings/embedded-climate-station.dsn', import.meta.url)));
+  let current = native.sheets[0];
+  const geometry = new api.LayoutGeometry();
+  let random = 1;
+  for (let i = 0; i < 24; i++) {
+    random = (Math.imul(1664525, random) + 1013904223) >>> 0;
+    const eligible = current.items.filter((item) => ['wire', 'symbol', 'label'].includes(item.NodeName));
+    const item = eligible[random % eligible.length], delta = (random % 13) - 6;
+    const changed = item.NodeName === 'wire'
+      ? { ...item, d_points: item.d_points.map(([x, y]) => [x + delta, y - delta]) }
+      : api.refresh({ ...item, point: [item.point[0] + delta, item.point[1] - delta] });
+    const proposal = { ...current, items: current.items.map((candidate) => candidate === item ? changed : candidate) };
+    for (const candidate of [proposal, current]) {
+      const options = api.settings(candidate);
+      assert.deepEqual(api.analysePrepared(candidate, options, geometry),
+        api.analysePrepared(candidate, options, new api.LayoutGeometry(false)));
+    }
+    if (i % 2) current = proposal;
+  }
+});
+
 async function amplifierFixture(name = 'amplifier.dsn') {
   const xml = new api.XMLBuilder();
   xml.fromText(await readFile(new URL('./fixtures/' + name, import.meta.url), 'utf8'));

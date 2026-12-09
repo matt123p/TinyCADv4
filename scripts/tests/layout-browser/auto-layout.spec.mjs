@@ -67,7 +67,10 @@ async function openDrawing(page, name = 'Layout test') {
   await expect.poll(async () => (await snapshot(page)).drawing.sheets[0].name).toBe(name);
 }
 async function runLayout(page, timeout = 10000) {
-  await dialog(page).getByRole('button', { name: 'Go', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
+  const apply = dialog(page).getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeEnabled({ timeout });
+  await apply.click();
   await expect(dialog(page)).toHaveCount(0, { timeout });
 }
 function geometry(items) {
@@ -104,6 +107,43 @@ for (const fixture of ['amplifier.dsn', 'amplifier-with-pin-loops.dsn']) {
   });
 }
 
+for (const [slug, name] of [['rc-low-pass', 'RC low pass'], ['nand-chain', 'NAND chain']]) {
+  test(`Compose previews, applies, saves and reopens ${name} through the editor`, async ({ page }, info) => {
+    const xml = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
+    await page.evaluate(xml => { window.layoutDrawingXML = xml; }, xml);
+    await openDrawing(page, name);
+    const topology = () => page.evaluate(() => window.layoutTest.nativeTopology());
+    const originalTopology = await topology(), before = await snapshot(page);
+    await openDialog(page);
+    await dialog(page).getByRole('radio', { name: 'Compose schematic', exact: true }).check();
+    await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(dialog(page).getByRole('img', { name: 'Verified preview' })).toBeVisible();
+    expect(await snapshot(page)).toEqual(before);
+    await dialog(page).screenshot({ path: info.outputPath(`${slug}-preview.png`) });
+    await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    const applied = await snapshot(page);
+    expect(applied.drawing.sheets[0].items).not.toEqual(before.drawing.sheets[0].items);
+    expect(applied.past).toBe(before.past + 1);
+    expect(await topology()).toBe(originalTopology);
+    await page.getByRole('button', { name: /^Undo/ }).click();
+    expect((await snapshot(page)).drawing).toEqual(before.drawing);
+    await page.getByRole('button', { name: /^Redo/ }).click();
+    expect((await snapshot(page)).drawing).toEqual(applied.drawing);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(window.savedLayout))).toBe(true);
+    await page.evaluate(() => {
+      window.showOpenFilePicker = async () => [{
+        name: 'Reopened Compose.dsn',
+        getFile: async () => new File([window.savedLayout], 'Reopened Compose.dsn'),
+      }];
+    });
+    await openLocalFile(page);
+    await expect(page.getByText('Reopened Compose.dsn', { exact: true })).toBeVisible();
+    expect(await topology()).toBe(originalTopology);
+  });
+}
+
 test('the web toolbar opens the TinyCAD ChatGPT add-on in a new tab', async ({ page, context }) => {
   const url = 'https://chatgpt.com/plugins/plugin_asdk_app_6afaa00040cc819194e19167c9b05694';
   await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<title>TinyCAD ChatGPT add-on</title>' }));
@@ -137,7 +177,7 @@ test('toolbar opens the explanation, scopes, levels and default settings', async
 test('a real worker reports a no-op without changing a blank drawing', async ({ page }) => {
   const before = await snapshot(page);
   await openDialog(page);
-  await dialog(page).getByRole('button', { name: 'Go', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(dialog(page).getByRole('status')).toHaveText('No layout improvements were found.');
   const after = await snapshot(page);
   expect(after.drawing).toEqual(before.drawing);
@@ -213,7 +253,7 @@ for (const running of [false, true]) {
       // Both clicks occur in one task, before any worker response can be handled.
       await dialog(page).evaluate(node => {
         const buttons = [...node.querySelectorAll('button')];
-        buttons.find(button => button.textContent === 'Go').click();
+        buttons.find(button => button.textContent === 'Preview').click();
         buttons.find(button => button.textContent === 'Cancel').click();
       });
     } else await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -236,7 +276,7 @@ test('Escape dismisses the dialog without changing the drawing', async ({ page }
 test('changing the document during computation discards the pending result', async ({ page }) => {
   await openDrawing(page); await openDialog(page);
   await dialog(page).evaluate(node => {
-    [...node.querySelectorAll('button')].find(button => button.textContent === 'Go').click();
+    [...node.querySelectorAll('button')].find(button => button.textContent === 'Preview').click();
     window.layoutTest.replaceSheet();
   });
   const replaced = await snapshot(page);

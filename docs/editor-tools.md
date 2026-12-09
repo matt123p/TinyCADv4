@@ -3,11 +3,10 @@
 ## Auto-layout
 
 Use the **Auto-layout** toolbar button beside **Simulation** while editing a schematic, or **Tools → Auto-layout** in Electron. The dialog
-explains the operation and offers **Whole sheet** or **Selected Items**. Selected
-Items is disabled unless the selection includes a supported circuit item.
-When a selection is available, it is the default scope.
+offers **Tidy existing layout** and **Compose schematic**. Both can run on the
+**Whole sheet** or **Selected Items**. An eligible selection is the default scope.
 
-Choose how much the existing layout can change:
+In **Tidy existing layout**, choose how much the drawing can change.
 
 - **Low** keeps large components fixed.
 - **Medium** allows at most two large components to move.
@@ -16,8 +15,13 @@ Choose how much the existing layout can change:
 Small components, wires, and labels can be adjusted at every level. The tool
 tidies symbol text and net labels, repairs and simplifies routing, and compacts
 placement. It preserves electrical connections and keeps items outside the
-selection fixed. These are bounded improvements to an existing schematic;
-some layouts may have no improvements available.
+selection fixed. Some layouts may already satisfy the Tidy checks.
+
+**Compose schematic** arranges components from their pin connections and draws
+editable wires and junctions. It can recognize RC, feedback, common-emitter and
+repeated-channel arrangements and can lay out a simple digital chain. Compose
+keeps sheet ports fixed. A selected wire can meet a fixed wire at a preserved
+boundary junction. Bus and hierarchy attachments need manual layout.
 
 Routing also checks local down–across–up and sideways reversals, even when
 obstacles prevent rerouting the entire wire. A shorter corner is accepted only
@@ -26,17 +30,17 @@ from artwork, annotations, and other wires. Necessary detours remain in place.
 Hidden connection points do not acquire artificial pin stems or inward lead
 requirements; their native symbol metadata is preserved.
 
-Click **Go** to run. Computation runs in a dedicated worker; **Cancel** closes
-the dialog and stops the worker without applying changes. A successful result
-is applied in one undo step. If the source sheet changes during computation,
-the result is discarded. New wire segments and junctions receive editor-wide
-unique IDs before being applied.
+Click **Preview** to compare the original with the verified proposal. **Apply**
+updates the drawing in one undo step. **Cancel** stops the worker or discards
+the preview. An edit to the source document invalidates the preview. The worker
+checks the proposal through native save and reload before enabling Apply.
 
 The editor and offline tools share the layout engine. The pure API is exported from `src/layout`:
 `optimiseLayout(sheet, { disturbance, selectedIds })` returns proposed item
-changes and before/after metrics. Both electrical and physical connectivity
-are checked before returning a result. The editor owns worker cancellation,
-snapshot validation, ID allocation, and undo history.
+changes and before/after metrics. `composeLayout(sheet, { selectedIds, lockedIds })`
+returns a native proposal or a reason it could not arrange the drawing.
+The editor owns worker cancellation, document revision checks, item IDs and
+undo history.
 
 ### Connectivity and geometry constraints
 
@@ -62,9 +66,9 @@ This protection is always enabled, including for zero-length physical socket pin
 
 Rules, in priority order:
 
-1. Preserve symbol identity, pin numbers, orientation, scale, values, hidden
-   fields and simulation data. Preserve net-label content and shape. Preserve connections and selected-region boundary
-   connections. Objects outside the selection and locked objects stay fixed.
+1. Preserve symbol identity, pin numbers, scale, values, hidden fields, net-label
+   content and simulation data. Compose can rotate a symbol while preserving
+   its physical pin mapping. Objects outside the selection and locked objects stay fixed.
 2. Keep wires orthogonal. Leave a straight, outward, grid-sized lead after a pin
    before bending. Do not introduce body intersections, wire crossings or
    overlaps. A crossing without a dot is not permission to join nets.

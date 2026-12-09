@@ -54,7 +54,7 @@ import md5 from 'md5';
 import { updateFactory } from '../manipulators/updateFactory';
 import { measureText, getStyledFont } from '../util/measureText';
 import { uudecode } from './uudecode';
-import { updateView } from '../manipulators/updateView';
+import { rebuildHatches } from '../manipulators/sheetGeometry';
 
 interface XMLStyle {
   STYLE: number;
@@ -1527,8 +1527,7 @@ export class ioXML {
       }
     }
 
-    const update_view = new updateView();
-    return update_view.rebuildHatches(newSheet);
+    return rebuildHatches(newSheet);
   }
 
   private rotation(s: string) {

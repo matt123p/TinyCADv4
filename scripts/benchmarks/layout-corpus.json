@@ -1,0 +1,109 @@
+{
+  "seed": 1,
+  "trials": 20,
+  "fixedWorkEvaluations": 60,
+  "licence": "Use repository-distributed fixtures under the repository and original source terms.",
+  "starter": [
+    {
+      "file": "bundled-examples/drawings/AMP.dsn",
+      "family": "analog feedback",
+      "expect": "Tidy preserves each transistor pin and its outward lead."
+    },
+    {
+      "file": "bundled-examples/drawings/embedded-climate-station.dsn",
+      "family": "mixed signal",
+      "expect": "Keep connector ordering and all labelled islands."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/rc-low-pass.dsn",
+      "family": "teaching passives",
+      "expect": "IN leads through the resistor to OUT. The shunt connects OUT to GND."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/nand-chain.dsn",
+      "family": "digital fanout",
+      "expect": "The first gate drives a visible three-way T and both downstream gates."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/digital-fanout-ten.dsn",
+      "family": "high fanout",
+      "expect": "Ten receivers share one driver tree and follow the numbered output bank."
+    },
+    {
+      "file": "tutorials/spice/circuits/amp-small-signal.dzn",
+      "family": "analog amplifier",
+      "expect": "Preserve feedback and bias nets and the simulation sheet."
+    },
+    {
+      "file": "examples/simulation/voltage-divider.dzn",
+      "family": "teaching divider",
+      "expect": "Trace the divided node and the common return."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/inverting-amplifier.dsn",
+      "family": "inverting feedback",
+      "expect": "Trace R16 from OUT to the inverting input."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/common-emitter.dsn",
+      "family": "common-emitter bias",
+      "expect": "Trace the collector load to VCC and the emitter to GND."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/repeated-channels.dsn",
+      "family": "repeated channels",
+      "expect": "Trace both named inputs to the corresponding named outputs in connector order."
+    },
+    {
+      "file": "bundled-examples/projects/nibbles/NOR4Bus.dsn",
+      "family": "bus connector",
+      "expect": "Decline a layout with unsupported bus attachments."
+    },
+    {
+      "file": "scripts/tests/fixtures/layout/rc-low-pass.dsn",
+      "family": "locked selection",
+      "expect": "With all wires locked, Compose declines and preserves the boundary.",
+      "lockWires": true
+    }
+  ],
+  "heldOutGroups": [
+    {
+      "directory": "bundled-examples/drawings",
+      "family": "mixed signal and application drawings",
+      "exclude": [
+        "AMP.dsn",
+        "embedded-climate-station.dsn"
+      ]
+    },
+    {
+      "directory": "bundled-examples/projects/nibbles",
+      "family": "digital and hierarchy",
+      "exclude": [
+        "NOR4Bus.dsn"
+      ]
+    },
+    {
+      "directory": "bundled-examples/projects/stereo-transistor-amplifier",
+      "family": "analog transistors and power"
+    },
+    {
+      "directory": "examples/simulation",
+      "family": "teaching and instrumentation",
+      "exclude": [
+        "voltage-divider.dzn",
+        "rc-low-pass.dzn"
+      ]
+    },
+    {
+      "directory": "tutorials/spice/circuits",
+      "family": "SPICE teaching",
+      "exclude": [
+        "amp-small-signal.dzn"
+      ]
+    },
+    {
+      "directory": "tutorials/xspice/circuits",
+      "family": "XSPICE digital teaching"
+    }
+  ]
+}

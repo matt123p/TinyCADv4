@@ -1,3 +1,4 @@
+import { applyLayoutChanges } from '../../layout/applyLayout';
 import { createSimulationSheet, withoutResults } from '../../simulation/document';
 import { createControl, updateControl, compactControl, resizeStudentInstruments } from '../../simulation/controlSymbols';
 import { updatePower } from '../../manipulators/updatePower';
@@ -377,27 +378,15 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
     }
 
     case DocActionTypes.ApplyAutoLayout: {
-      // A worker result belongs only to the sheet snapshot it was computed from.
-      if (!sheet || sheet !== action.source || state.editSymbol || state.editLibrary || !action.changes.length) {
+      if (!sheet || sheet !== action.source || state.editSymbol || state.editLibrary || !action.changes.length ||
+          (action.sourceDrawing && state.drawing !== action.sourceDrawing) ||
+          (action.sourceDrawing && state.hierarchyRevision !== action.hierarchyRevision)) {
         return state;
       }
-      const changes = new Map(action.changes.map((change) => [change.id, change]));
-      const existingIds = new Set(sheet.items.map((item) => item._id));
-      const usedIds = new Set(state.drawing.sheets.flatMap((s) => s.items.map((item) => item._id)));
-      const items = sheet.items.flatMap((item) => {
-        const change = changes.get(item._id);
-        return change ? (change.after ? [change.after] : []) : [item];
-      });
-      for (const change of action.changes) {
-        if (!existingIds.has(change.id) && change.after) {
-          // Layout IDs are local to a sheet. Allocate editor IDs for new segments/dots.
-          let id = get_global_id();
-          while (usedIds.has(id)) id = get_global_id();
-          usedIds.add(id);
-          items.push({ ...change.after, _id: id });
-        }
-      }
-      sheet = { ...sheet, items, symbols: action.symbols ? { ...sheet.symbols, ...action.symbols } : sheet.symbols };
+      const applied = applyLayoutChanges(state.drawing, sheet, action.changes, action.symbols, get_global_id);
+      if (!applied) return state;
+      sheet = applied;
+      const { items } = sheet;
       view = {
         ...view,
         add: null,

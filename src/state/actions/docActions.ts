@@ -116,6 +116,8 @@ export interface StampWireNetTypes {
 export interface ApplyAutoLayout {
   type: DocActionTypes.ApplyAutoLayout;
   source: dsnSheet;
+  sourceDrawing?: dsnDrawing;
+  hierarchyRevision?: number;
   changes: LayoutChange[];
   symbols?: dsnSheet['symbols'];
 }

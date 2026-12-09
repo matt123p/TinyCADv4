@@ -3,6 +3,7 @@ import { makeNetForSheet } from '../web-worker/netlist';
 import { dsnSheet } from '../model/dsnDrawing';
 import { Coordinate, DocItemTypes as T } from '../model/dsnItem';
 import { pins, symbols, wires } from './geometry';
+import { updatePower } from '../manipulators/updatePower';
 
 /** Endpoint and terminal contacts become junctions when the editor tidies
  * wires. Include them in candidate validation for generated native drawings. */
@@ -110,6 +111,7 @@ export function sameConnectivity(
   const nativeA = withNativeJunctions(a),
     nativeB = withNativeJunctions(b);
   return (
+    namedTerminals(a) === namedTerminals(b) &&
     connectivitySignature(a) === connectivitySignature(b, false, wireOrigins) &&
     connectivitySignature(a, true) ===
       connectivitySignature(b, true, wireOrigins) &&
@@ -118,6 +120,14 @@ export function sameConnectivity(
     connectivitySignature(nativeA, true) ===
       connectivitySignature(nativeB, true, wireOrigins)
   );
+}
+
+function namedTerminals(sheet: dsnSheet) {
+  return JSON.stringify(sheet.items.flatMap((item) => {
+    if (item.NodeName === T.Label) return [JSON.stringify([item._id, item.NodeName, item.text])];
+    if (item.NodeName === T.Power) return [JSON.stringify([item._id, item.NodeName, new updatePower(item).get_power_label()])];
+    return [];
+  }).sort());
 }
 
 /** Named nets count as connections too. Divide fanout weight so a common supply

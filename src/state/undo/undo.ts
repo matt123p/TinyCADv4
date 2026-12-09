@@ -94,6 +94,8 @@ export function DocStoreWithHistory(
   if (
     state && action.type === DocActionTypes.ApplyAutoLayout && action.changes.length &&
     activeSheet(state.present) === action.source &&
+    (!action.sourceDrawing || (state.present.drawing === action.sourceDrawing &&
+      state.present.hierarchyRevision === action.hierarchyRevision)) &&
     !state.present.editSymbol && !state.present.editLibrary
   ) {
     // clearHistory omits the initial checkpoint. Layout always needs the exact

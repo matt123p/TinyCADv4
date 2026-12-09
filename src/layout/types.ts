@@ -16,6 +16,8 @@ export type LayoutPhase =
   | 'compaction'
   | 'junctions';
 export interface LayoutOptions {
+  /** Collect phase and scoring timings for the benchmark runner. */
+  profile?: boolean;
   phases?: LayoutPhase[];
   /** Share a bounded search across phases instead of exhausting it on the first one. */
   balancePhases?: boolean;
@@ -106,7 +108,11 @@ export interface LayoutResult {
   before: LayoutAnalysis;
   after: LayoutAnalysis;
   evaluations: number;
-  phaseProgress: { phase: LayoutPhase; pass: number; evaluations: number; budgetExhausted: boolean }[];
+  phaseProgress: { phase: LayoutPhase; pass: number; evaluations: number; budgetExhausted: boolean; elapsedMs?: number }[];
+  profile?: {
+    prepareMs: number; netExtractionMs: number; scoreMs: number;
+    scoreCalls: number; accepted: number; rejected: number;
+  };
   stopped: 'converged' | 'budget' | 'cancelled' | 'pass-limit';
   connectivityPreserved: boolean;
 }

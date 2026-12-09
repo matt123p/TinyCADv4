@@ -1,0 +1,141 @@
+import { NetlistGenerator } from '../io/netlists/netlistGenerator';
+import { updatePower } from '../manipulators/updatePower';
+import { updateWire } from '../manipulators/updateWire';
+import { dsnSheet } from '../model/dsnDrawing';
+import { Coordinate, DocItem, DocItemTypes as T, dsnSymbol, dsnWire } from '../model/dsnItem';
+import { makeNetForSheet } from '../web-worker/netlist';
+
+const key = (values: unknown[]) => JSON.stringify(values);
+const pointKey = ([x, y]: Coordinate) => key([Math.round(x * 1e8), Math.round(y * 1e8)]);
+const instanceKey = (symbol: dsnSymbol) => key([
+  symbol.text.find(({ description }) => description === 'Ref')?.value ?? '',
+  symbol.part,
+  symbol.hierarchicalFile ?? null,
+]);
+
+/**
+ * Native partitions independent of editor IDs and the segmentation of a wire.
+ * Named and physical partitions are separate because aliases can hide an open.
+ */
+export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true) {
+  const instances = new Map<number, string>();
+  const instanceIds = new Set<string>();
+  const ports = new Map<number, string>();
+  const junctions = new Set<string>();
+  const terminals: string[] = [];
+  const items = sheet.items.flatMap<DocItem>((item) => {
+    switch (item.NodeName) {
+      case T.Symbol: {
+        const identity = instanceKey(item);
+        if (instanceIds.has(identity)) throw new Error('ambiguous-instances');
+        instanceIds.add(identity);
+        instances.set(item._id, identity);
+        const definition = item._symbol;
+        const pinSpec = definition.outlines.map((outline) =>
+          outline.active_points.map(({ part, power, pin }) =>
+            key([part, power, pin.number, pin.name, pin.elec, pin.which]),
+          ).sort(),
+        );
+        terminals.push(key([identity, definition.uid, item.show_power, pinSpec,
+          item.text.map(({ description, value, show, display, font }) =>
+            [description, value, show, display, font?.font_name, font?.font_size]),
+        ]));
+        return [{ ...item, _active_points: null, hints: [] }];
+      }
+      case T.Label:
+      case T.Power:
+      case T.NoConnect: {
+        // TinyCAD stores these objects in drawing order. The transaction
+        // preserves their order and rejects insertion or removal.
+        const name = item.NodeName === T.Label ? item.text
+          : item.NodeName === T.Power ? new updatePower(item).get_power_label() : null;
+        const port = key([item.NodeName, ports.size, name]);
+        ports.set(item._id, port);
+        terminals.push(port);
+        return [item];
+      }
+      case T.Junction:
+        junctions.add(pointKey(item.point));
+        return [item];
+      case T.Wire:
+        return item.d_points.slice(1).map((end, i) => ({
+          ...item, d_points: [item.d_points[i], end],
+        }));
+      default:
+        return [item];
+    }
+  });
+
+  const read = (physical: boolean) => {
+    const builder = new NetlistGenerator();
+    builder.sheet = sheet.name;
+    makeNetForSheet({ ...sheet, items }, builder, !physical);
+    const seenPins = new Set<string>();
+    return Object.values(builder.nets).flatMap((nodes) => {
+      const anchors = new Set<string>();
+      const occupied = new Set<string>();
+      const segments = new Set<dsnWire>();
+      for (const node of nodes) {
+        let anchor: string;
+        let point = node.a;
+        if (node.symbol || node.hierarchicalPort) {
+          const pin = node.hierarchicalPort
+            ? [instances.get(node.hierarchicalPort.symbolId), node.hierarchicalPort.name]
+            : [instances.get(node.symbol._id), node.pin, node.eprop, node.a === null];
+          anchor = key(['pin', ...pin]);
+          if (seenPins.has(anchor)) throw new Error('ambiguous-pins');
+          seenPins.add(anchor);
+        } else if (node.parent?.NodeName === T.Wire) {
+          segments.add(node.parent);
+        } else if (node.parent && '_id' in node.parent) {
+          anchor = ports.get(node.parent._id);
+          if ('point' in node.parent) point = node.parent.point;
+        }
+        if (anchor) {
+          anchors.add(anchor);
+          if (point) occupied.add(pointKey(point));
+        }
+      }
+      const ends = new Map<string, number>();
+      const types = new Set<string>();
+      for (const wire of segments) {
+        types.add(wire.net_type ?? '');
+        for (const p of wire.d_points) {
+          const end = pointKey(p);
+          ends.set(end, (ends.get(end) ?? 0) + 1);
+        }
+      }
+      const anchored = anchors.size > 0;
+      let anonymousEnd = 0;
+      for (const [end, count] of ends) {
+        if (count !== 1 || occupied.has(end)) continue;
+        if (junctions.has(end)) {
+          const point = JSON.parse(end).map((v: number) => v / 1e8);
+          if ([...segments].some((wire) => new updateWire(wire).is_touching(point))) continue;
+        }
+        // In Tidy, a named or pinned island identifies its own bare wire ends.
+        // A wire-only island has no such identity, so keep its free ends fixed.
+        anchors.add(key(['dangling', anchored && !lockLooseEnds ? anonymousEnd++ : end]));
+      }
+      if (!anchors.size && !segments.size) return [];
+      // Without a physical anchor a closed wire-only island has no stable
+      // identity. Freeze it, as well as islands with mixed wire attributes.
+      const frozen = !anchors.size || types.size > 1
+        ? [...segments].map((wire) => key([
+            wire.d_points.map(pointKey).sort(), wire.net_type ?? '',
+          ])).sort()
+        : [];
+      return [key([[...anchors].sort(), [...types].sort(), frozen])];
+    }).sort();
+  };
+  return key([terminals.sort(), read(false), read(true)]);
+}
+
+/** These native objects have no complete membership model in the extractor. */
+export function hasUnverifiedAttachments(sheet: dsnSheet) {
+  return sheet.hierarchicalSymbol || sheet.items.some((item) =>
+    item.NodeName === T.BusWire || item.NodeName === T.BusSlash ||
+    item.NodeName === T.BusLabel || item.NodeName === T.Pin ||
+    (item.NodeName === T.Symbol && item.hierarchicalFile !== undefined),
+  );
+}

@@ -1,5 +1,5 @@
 import { dsnSheet } from '../model/dsnDrawing';
-import { DocItemTypes as T, dsnLabel } from '../model/dsnItem';
+import { DocItem, DocItemTypes as T, dsnLabel, dsnSymbol, dsnWire } from '../model/dsnItem';
 import { LayoutAnalysis, LayoutOptions, LayoutSettings, Rect } from './types';
 import {
   bodyRect,
@@ -49,19 +49,91 @@ export function labelFits(
 
 /** Route ranking needs only wire clearance, crossings and pin exits. Full candidate
  * acceptance still computes every layout metric and checks both net partitions. */
-function routeGeometry(sheet: dsnSheet) {
-  const segs = wires(sheet).flatMap(segments);
-  const artwork = new Map(symbols(sheet).map(symbol => [symbol._id, symbolArtwork(symbol)]));
+export class LayoutGeometry {
+  private outlines = new WeakMap<DocItem, Rect | null>();
+  private lettering = new WeakMap<DocItem, Rect[]>();
+  private symbolGeometry = new WeakMap<dsnSymbol, { ports: ReturnType<typeof pins>; artwork: ReturnType<typeof symbolArtwork> }>();
+  private wireGeometry = new WeakMap<dsnWire, { span: ReturnType<typeof segments>[number]; hitbox: Rect }[]>();
+
+  constructor(readonly indexed = true) {}
+
+  body(item: DocItem) {
+    if (!this.outlines.has(item)) this.outlines.set(item, bodyRect(item));
+    return this.outlines.get(item);
+  }
+  text(item: DocItem) {
+    let value = this.lettering.get(item);
+    if (!value) this.lettering.set(item, value = texts(item));
+    return value;
+  }
+  symbol(item: dsnSymbol) {
+    let value = this.symbolGeometry.get(item);
+    if (!value) {
+      const ports = pins(item);
+      value = { ports, artwork: symbolArtwork(item, ports) };
+      this.symbolGeometry.set(item, value);
+    }
+    return value;
+  }
+  wire(item: dsnWire) {
+    let value = this.wireGeometry.get(item);
+    if (!value) {
+      value = segments(item).map((span) => ({ span, hitbox: expand(rect(span.a, span.b), 0.01) }));
+      this.wireGeometry.set(item, value);
+    }
+    return value;
+  }
+}
+
+function routeGeometry(sheet: dsnSheet, geometry: LayoutGeometry) {
+  const spans = wires(sheet).flatMap((wire) => geometry.wire(wire));
+  const ss = symbols(sheet);
+  const artwork = new Map(ss.map((symbol) => [symbol._id, geometry.symbol(symbol).artwork]));
   return {
-    segs,
-    wireRects: segs.map(s => expand(rect(s.a, s.b), 0.01)),
+    segs: spans.map(({ span }) => span),
+    wireRects: spans.map(({ hitbox }) => hitbox),
     bodies: sheet.items.flatMap(item => {
-      const r = artwork.get(item._id)?.body ?? bodyRect(item);
+      const r = artwork.get(item._id)?.body ?? geometry.body(item);
       return r ? [{ id: item._id, r, inner: expand(r, -0.05), type: item.NodeName }] : [];
     }),
-    ports: symbols(sheet).flatMap(pins),
+    ports: ss.flatMap((symbol) => geometry.symbol(symbol).ports),
     pinStems: [...artwork].flatMap(([id, { pinStems }]) => pinStems.map(stem => ({ id, ...stem }))),
     junctions: sheet.items.filter(item => item.NodeName === T.Junction),
+  };
+}
+
+/** Keep traversal order so indexed scoring reports exactly the same diagnostics. */
+function intersectingEntries(bounds: Rect[], indexed: boolean) {
+  const indices = bounds.map((_, i) => i);
+  if (!indexed || bounds.length < 32) return (_query: Rect) => indices;
+  const cell = 100;
+  const cells = new Map<string, number[]>();
+  const wide: number[] = [];
+  const range = (r: Rect) => [Math.floor(r.x1 / cell), Math.floor(r.y1 / cell),
+    Math.floor(r.x2 / cell), Math.floor(r.y2 / cell)];
+  const visit = ([xmin, ymin, xmax, ymax]: number[], fn: (key: string) => void) => {
+    for (let x = xmin; x <= xmax; x++) for (let y = ymin; y <= ymax; y++) fn(x + ',' + y);
+  };
+  const tooWide = ([xmin, ymin, xmax, ymax]: number[]) =>
+    !Number.isFinite(xmin + ymin + xmax + ymax) || (xmax - xmin + 1) * (ymax - ymin + 1) > 64;
+  for (const [index, r] of bounds.entries()) {
+    const extents = range(r);
+    if (tooWide(extents)) {
+      wide.push(index);
+      continue;
+    }
+    visit(extents, (key) => {
+      const entries = cells.get(key);
+      if (entries) entries.push(index);
+      else cells.set(key, [index]);
+    });
+  }
+  return (r: Rect) => {
+    const extents = range(r);
+    if (tooWide(extents)) return indices;
+    const entries = new Set(wide);
+    visit(extents, (key) => cells.get(key)?.forEach((i) => entries.add(i)));
+    return [...entries].sort((a, b) => a - b);
   };
 }
 
@@ -69,10 +141,14 @@ function routingAnalysis(
   { segs, wireRects, bodies, ports, junctions, pinStems }: ReturnType<typeof routeGeometry>,
   pinLead: number,
   collectDiagnostics: boolean,
+  indexed: boolean,
 ) {
   const m = { wireLength: 0, diagonalSegments: 0, wireBodyCollisions: 0,
     overlaps: 0, crossings: 0, pinExitViolations: 0 };
   const diagnostics: LayoutAnalysis['diagnostics'] = [];
+  const nearWires = intersectingEntries(wireRects, indexed);
+  const nearBodies = intersectingEntries(bodies.map(({ r }) => r), indexed);
+  const nearStems = intersectingEntries(pinStems.map(({ bounds }) => bounds), indexed);
   const issue = (code: string, itemIds: number[], message: string) => {
     if (collectDiagnostics) diagnostics.push({ code, itemIds, message });
   };
@@ -84,7 +160,8 @@ function routingAnalysis(
       issue('diagonal', [s.id], 'Wire is not orthogonal.');
     }
     const r = wireRects[index];
-    for (const b of bodies) {
+    for (const body of nearBodies(r)) {
+      const b = bodies[body];
       if (b.type === T.NoConnect) continue;
       // Shrink pin envelopes slightly: outward leads may touch their perimeter.
       if (intersects(r, b.inner)) {
@@ -96,14 +173,16 @@ function routingAnalysis(
         );
       }
     }
-    for (const stem of pinStems) {
+    for (const index of nearStems(r)) {
+      const stem = pinStems[index];
       if (!intersects(r, stem.bounds) || !segmentIntersectsRect(s.a, s.b, stem.bounds)) continue;
       m.wireBodyCollisions++;
       issue('wire-pin', [s.id, stem.id], `Wire crosses the visible stem of pin ${stem.number}.`);
     }
   }
   for (let i = 0; i < segs.length; i++)
-    for (let j = 0; j < i; j++) {
+    for (const j of nearWires(wireRects[i])) {
+      if (j >= i) break;
       const a = segs[i],
         b = segs[j];
       const ah = a.a[1] === a.b[1],
@@ -145,7 +224,8 @@ function routingAnalysis(
       }
     }
   for (const p of ports) {
-    const incident = segs.filter((s) => onSegment(p.p, s.a, s.b) || same(s.a, p.p) || same(s.b, p.p));
+    const incident = nearWires(rect(p.p, p.p)).map((i) => segs[i])
+      .filter((s) => onSegment(p.p, s.a, s.b) || same(s.a, p.p) || same(s.b, p.p));
     if (!incident.length) continue;
     const good = incident.every((s) => {
       if (!same(s.a, p.p) && !same(s.b, p.p)) return false;
@@ -170,13 +250,15 @@ function routingAnalysis(
   return { metrics: m, diagnostics };
 }
 
-export function analyseRouteMetrics(sheet: dsnSheet, pinLead: number) {
-  return routingAnalysis(routeGeometry(sheet), pinLead, false).metrics;
+export function analyseRouteMetrics(sheet: dsnSheet, pinLead: number, geometry = new LayoutGeometry()) {
+  return routingAnalysis(routeGeometry(sheet, geometry), pinLead, false, geometry.indexed).metrics;
 }
 
 export function analysePrepared(
   sheet: dsnSheet,
   o: LayoutSettings,
+  geometry = new LayoutGeometry(),
+  paintedBounds = false,
 ): LayoutAnalysis {
   const m = {
     bodyCollisions: 0,
@@ -207,12 +289,13 @@ export function analysePrepared(
     diagnostics.push({ code, itemIds, message });
   const ws = wires(sheet),
     ss = symbols(sheet),
-    ports = ss.flatMap(pins);
+    ports = ss.flatMap((symbol) => geometry.symbol(symbol).ports);
   const paths = wirePaths(sheet, ports);
   const bundles = wireBundles(sheet, paths, ports);
   const groups = labelGroups(sheet, paths, ports);
   m.labelAlignment = labelAlignment(sheet, groups);
-  const segs = ws.flatMap(segments);
+  const spansByWire = ws.flatMap((wire) => geometry.wire(wire));
+  const segs = spansByWire.map(({ span }) => span);
   for (const item of sheet.items) {
     if (item.NodeName !== T.Power || item._no_show) continue;
     const rotations = powerRotations(item.point, segs, ports);
@@ -221,13 +304,13 @@ export function analysePrepared(
       issue('power-orientation', [item._id], 'Rotate the power marker away from the connected wire.');
     }
   }
-  const wireRects = segs.map(s => expand(rect(s.a, s.b), 0.01));
+  const wireRects = spansByWire.map(({ hitbox }) => hitbox);
   const bodies = sheet.items.flatMap((i) => {
-    const r = bodyRect(i);
+    const r = paintedBounds && i.NodeName === T.Symbol ? geometry.symbol(i).artwork.body : geometry.body(i);
     return r ? [{ id: i._id, r, inner: expand(r, -0.05), type: i.NodeName }] : [];
   });
   const ts = sheet.items.flatMap((i) =>
-    texts(i).map((r) => ({
+    geometry.text(i).map((r) => ({
       id: i._id,
       r,
       type: i.NodeName,
@@ -264,7 +347,7 @@ export function analysePrepared(
     }
   m.componentDisorder = componentDisorder(sheet, o);
   const junctions = sheet.items.filter((i) => i.NodeName === T.Junction);
-  const artwork = new Map(ss.map((s) => [s._id, symbolArtwork(s)]));
+  const artwork = new Map(ss.map((s) => [s._id, geometry.symbol(s).artwork]));
   for (let i = 0; i < bodies.length; i++)
     for (let j = 0; j < i; j++) {
       const a = bodies[i],
@@ -279,7 +362,8 @@ export function analysePrepared(
     return painted ? { ...body, r: painted, inner: expand(painted, -0.05) } : body;
   });
   const pinStems = [...artwork].flatMap(([id, { pinStems }]) => pinStems.map(stem => ({ id, ...stem })));
-  const routeAnalysis = routingAnalysis({ segs, wireRects, bodies: routingBodies, ports, junctions, pinStems }, o.pinLead, true);
+  const routeAnalysis = routingAnalysis({ segs, wireRects, bodies: routingBodies, ports, junctions, pinStems },
+    o.pinLead, true, geometry.indexed);
   Object.assign(m, routeAnalysis.metrics);
   diagnostics.push(...routeAnalysis.diagnostics);
   for (const path of paths) {
@@ -353,11 +437,11 @@ export function analysePrepared(
   }
   for (const s of ss) {
     const r = artwork.get(s._id).body;
-    for (const t of texts(s))
+    for (const t of geometry.text(s))
       m.labelDistance +=
         Math.max(0, r.x1 - t.x2, t.x1 - r.x2) +
         Math.max(0, r.y1 - t.y2, t.y1 - r.y2);
-    const ps = pins(s);
+    const ps = geometry.symbol(s).ports;
     if (
       ps.length === 2 &&
       ps[0].direction[0] === -ps[1].direction[0] &&
@@ -416,7 +500,7 @@ export function analysePrepared(
     }
   }
   const bounds = union([
-    ...ss.map(bodyRect),
+    ...ss.map((symbol) => paintedBounds ? geometry.symbol(symbol).artwork.body : geometry.body(symbol)),
     ...segs.map((s) => rect(s.a, s.b)),
     ...ts
       .filter((t) => t.type === T.Symbol || t.type === T.Label)
@@ -443,7 +527,7 @@ export function analysePrepared(
     );
   const centres = new Map(
     ss.map((s) => {
-      const r = bodyRect(s);
+      const r = paintedBounds ? geometry.symbol(s).artwork.body : geometry.body(s);
       return [s._id, [(r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2]];
     }),
   );
@@ -454,6 +538,6 @@ export function analysePrepared(
   return { metrics: m, diagnostics };
 }
 
-export function analyseLayout(sheet: dsnSheet, options: LayoutOptions = {}) {
-  return analysePrepared(cloneSheet(sheet), settings(sheet, options));
+export function analyseLayout(sheet: dsnSheet, options: LayoutOptions = {}, paintedBounds = false) {
+  return analysePrepared(cloneSheet(sheet), settings(sheet, options), undefined, paintedBounds);
 }

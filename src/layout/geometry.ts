@@ -191,7 +191,7 @@ export function bodyRect(item: DocItem): Rect | null {
 /** Visible artwork, in the same coordinate system as Symbol/ServerSymbol.
  * Keep the full pin envelope for routing, but do not mistake it for the body
  * when placing the symbol's own reference and value. */
-export function symbolArtwork(symbol: dsnSymbol) {
+export function symbolArtwork(symbol: dsnSymbol, ports = pins(symbol)) {
   const updater = new updateSymbol(symbol),
     outline = updater.outline();
   const scope = {
@@ -252,7 +252,7 @@ export function symbolArtwork(symbol: dsnSymbol) {
   }
   const body = shapes.length ? union(shapes) : bodyRect(symbol);
   const pinStems: { bounds: Rect; anchor: Point; number: string }[] = [];
-  const pinBounds = pins(symbol)
+  const pinBounds = ports
     .filter((p) => p.length > 0)
     .map((p) => {
       // Direction is outward; artwork extends inwards from the electrical anchor.

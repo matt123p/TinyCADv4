@@ -1,4 +1,10 @@
-import * as XMLFeatures from 'common-xml-features';
+import { DOMParserFixed } from 'common-xml-features/lib/xml/domParser';
+import { XMLSerializer as PortableSerializer } from 'common-xml-features/lib/xmldom/dom';
+
+// Keep the native browser DOM in the editor. Workers and Node use the portable
+// implementation already used for server-side TinyCAD XML.
+const Parser = globalThis.DOMParser ?? DOMParserFixed;
+const Serializer = globalThis.XMLSerializer ?? PortableSerializer;
 import { Coordinate } from '../model/dsnItem';
 
 // XML parsers normalize literal attribute whitespace to spaces. Older Node
@@ -31,7 +37,7 @@ export class XMLBuilder {
   constructor() {}
 
   createDoc(node_name: string) {
-    let parser = new XMLFeatures.DOMParser();
+    let parser = new Parser();
     // ?? parser.preserveWhiteSpace = true;
     this.xmlDoc = parser.parseFromString(
       '<?xml version="1.0" encoding="utf-8"?><' +
@@ -50,7 +56,7 @@ export class XMLBuilder {
   }
 
   fromText(text: string) {
-    let parser = new XMLFeatures.DOMParser();
+    let parser = new Parser();
     this.xmlDoc = parser.parseFromString(
       preserveAttributeWhitespace(text),
       'text/xml',
@@ -58,7 +64,7 @@ export class XMLBuilder {
   }
 
   tostring(): string {
-    let serializer = new XMLFeatures.XMLSerializer();
+    let serializer = new Serializer();
     return preserveAttributeWhitespace(
       serializer.serializeToString(this.xmlDoc),
     );

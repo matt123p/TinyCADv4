@@ -29,10 +29,19 @@ export { initialiseLayoutRuntime } from './headless';
 export { ioXML } from '../../src/io/ioXml';
 export { XMLBuilder } from '../../src/util/xmlbuilder';
 export { updateSymbol } from '../../src/manipulators/updateSymbol';
+export { updateView } from '../../src/manipulators/updateView';
 export { PointToPointWireRouter } from '../../src/manipulators/pointToPointWireRouter';
 export { NetlistGenerator } from '../../src/io/netlists/netlistGenerator';
 export { makeNetForDrawing } from '../../src/web-worker/netlist';
 export { withNativeJunctions } from '../../src/layout/connectivity';
+export { nativeTopology } from '../../src/layout/equivalence';
+export { verifyNativeLayout } from '../../src/layout/verifyNativeLayout';
+export { placementBounds, placementOrigin, placeCompose, placeComposeLettering, rcPair } from '../../src/layout/composePlacement';
+export { composeSignalGroups } from '../../src/layout/composePlacement';
+export { recognizeComposeGroups } from '../../src/layout/composePatterns';
+export { routeComposePlacement } from '../../src/layout/compose';
+export { visibilityRoute } from '../../src/layout/visibilityRoute';
+export { analysePrepared, LayoutGeometry } from '../../src/layout/analyse';
 
 export function circuitBounds(sheet: dsnSheet) {
   return union(

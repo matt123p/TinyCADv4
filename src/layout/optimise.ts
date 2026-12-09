@@ -17,9 +17,9 @@ import {
   LayoutSettings,
   Point,
 } from './types';
-import { analysePrepared, analyseRouteMetrics, labelFits } from './analyse';
+import { analysePrepared, analyseRouteMetrics, labelFits, LayoutGeometry } from './analyse';
 import { repairSymbolOrigins } from './symbolOrigins';
-import { labelPositions, labelSpanLength } from './labels';
+import { labelPositions, labelSpanLength, textCandidates } from './labels';
 import { labelGroups } from './labelGroups';
 import {
   connectivitySignature,
@@ -108,6 +108,8 @@ function changed(a: DocItem, b: DocItem) {
 }
 
 class Search {
+  readonly geometry = new LayoutGeometry();
+  readonly profile: LayoutResult['profile'];
   sheet: dsnSheet;
   analysis: LayoutAnalysis;
   evaluations = 0;
@@ -118,6 +120,7 @@ class Search {
   private phaseResourceLimit = -Infinity;
   runPhase(phase: LayoutPhase, pass: number, budget: number, remainingPhases: number, action: () => void) {
     const start = this.evaluations;
+    const began = this.profile ? performance.now() : 0;
     this.phaseLimit = start + budget;
     this.phaseExhausted = false;
     const resources = this.o.remainingBudget?.();
@@ -128,7 +131,8 @@ class Search {
     }
     finally {
       this.phaseProgress.push({ phase, pass, evaluations: this.evaluations - start,
-        budgetExhausted: this.phaseExhausted || budget === 0 });
+        budgetExhausted: this.phaseExhausted || budget === 0,
+        ...(this.profile ? { elapsedMs: performance.now() - began } : {}) });
       this.phaseLimit = Infinity;
       this.phaseResourceLimit = -Infinity;
     }
@@ -137,7 +141,9 @@ class Search {
   readonly physical: string;
   readonly nativeElectrical: string;
   readonly nativePhysical: string;
-  constructor(sheet: dsnSheet, public o: LayoutSettings) {
+  constructor(sheet: dsnSheet, public o: LayoutSettings, prepareMs: number) {
+    this.profile = o.profile ? { prepareMs, netExtractionMs: 0, scoreMs: 0, scoreCalls: 0, accepted: 0, rejected: 0 } : undefined;
+    const began = this.profile ? performance.now() : 0;
     this.sheet = sheet;
     this.electrical = connectivitySignature(sheet);
     this.physical = connectivitySignature(sheet, true);
@@ -148,7 +154,17 @@ class Search {
     // for scoring; every geometry-changing acceptance still verifies connectivity.
     o.symbolConnections = symbolConnections(sheet, this.electrical);
     o.physicalPartition = this.physical;
-    this.analysis = analysePrepared(sheet, o);
+    if (this.profile) this.profile.netExtractionMs = performance.now() - began;
+    this.analysis = this.score(sheet);
+  }
+  score(sheet: dsnSheet, settings = this.o) {
+    const began = this.profile ? performance.now() : 0;
+    const analysis = analysePrepared(sheet, settings, this.geometry);
+    if (this.profile) {
+      this.profile.scoreCalls++;
+      this.profile.scoreMs += performance.now() - began;
+    }
+    return analysis;
   }
   available() {
     if (this.o.cancelled?.()) {
@@ -171,7 +187,7 @@ class Search {
     if (!this.available()) return false;
     this.evaluations++;
     const candidate = { ...this.sheet, items };
-    const analysis = analysePrepared(candidate, this.o);
+    const analysis = this.score(candidate);
     const a = analysis.metrics,
       b = this.analysis.metrics;
     // A verified unjoined crossing can be preferable to a wire through a pin or body.
@@ -242,6 +258,7 @@ class Search {
     }
     this.sheet = candidate;
     this.analysis = analysis;
+    if (this.profile) this.profile.accepted++;
     return true;
   }
   replace(replacements: Map<number, DocItem>, textOnly = false, repairWires = false) {
@@ -950,7 +967,7 @@ function moveSymbol(search: Search, s: dsnSymbol, dx: number, dy: number) {
             : replacements.get(i._id) || i,
         ),
       };
-      const m = analyseRouteMetrics(tmp, o.pinLead);
+      const m = analyseRouteMetrics(tmp, o.pinLead, search.geometry);
       const cost =
         m.diagonalSegments * 1e9 +
         m.wireBodyCollisions * 1e8 +
@@ -1507,70 +1524,6 @@ function placeNetLabels(search: Search) {
   }
 }
 
-function textCandidates(s: dsnSymbol, o: LayoutSettings): dsnSymbol[] {
-  const visible = (s.textData || [])
-    .map((t, i) => (t ? i : -1))
-    .filter((i) => i >= 0);
-  if (!visible.length) return [];
-  visible.sort(
-    (a, b) =>
-      (s.text[a].description === 'Ref' ? -1 : 0) -
-        (s.text[b].description === 'Ref' ? -1 : 0) || a - b,
-  );
-  const rs = visible.map((i) => textsForIndex(s, i)),
-    w = Math.max(...rs.map((r) => r.x2 - r.x1));
-  const heights = rs.map(
-    (r) => Math.max(r.y2 - r.y1, s.font_size) + o.clearance,
-  );
-  const h = heights.reduce((a, b) => a + b, 0) - o.clearance,
-    b = symbolArtwork(s).body,
-    cx = (b.x1 + b.x2) / 2,
-    cy = (b.y1 + b.y2) / 2;
-  const result: dsnSymbol[] = [];
-  // A small visual margin beyond collision clearance keeps labels readable.
-  for (const gap of [o.clearance + 2, o.clearance * 2 + 2]) {
-    const positions = [
-      [cx - w / 2, b.y1 - gap - h],
-      [cx - w / 2, b.y2 + gap],
-      [b.x2 + gap, cy - h / 2],
-      [b.x1 - gap - w, cy - h / 2],
-      [b.x1 - w - gap, b.y1 - h - gap],
-      [b.x2 + gap, b.y1 - h - gap],
-      [b.x1 - w - gap, b.y2 + gap],
-      [b.x2 + gap, b.y2 + gap],
-      [b.x1, b.y1 - gap - h],
-      [b.x2 - w, b.y1 - gap - h],
-      [b.x1, b.y2 + gap],
-      [b.x2 - w, b.y2 + gap],
-    ];
-    for (const [x, y] of positions) {
-      let top = y;
-      const text = s.text.map((t) => ({ ...t, position: [...t.position] }));
-      visible.forEach((index, j) => {
-        const r = rs[j];
-        const width = r.x2 - r.x1;
-        // Align each line towards the body, not all fields to the longest line's
-        // left edge. This keeps both C1 and 100n visibly attached to the plates.
-        const lineX =
-          x + w <= b.x1 ? x + w - width : x >= b.x2 ? x : x + (w - width) / 2;
-        text[index].position = [
-          text[index].position[0] + lineX - r.x1,
-          text[index].position[1] + top - r.y1,
-        ];
-        top += heights[j];
-      });
-      result.push(refresh({ ...s, text }) as dsnSymbol);
-    }
-  }
-  return result;
-}
-function textsForIndex(s: dsnSymbol, index: number) {
-  return texts({
-    ...s,
-    textData: s.textData.map((d, i) => (i === index ? d : null)),
-  })[0];
-}
-
 function placeSymbolText(search: Search) {
   // Text-only edits on a large fixed symbol are allowed by disturbance, but not
   // by an explicit lock or exclusion from the selected region.
@@ -1616,7 +1569,7 @@ function annealText(search: Search) {
       ...current,
       items: current.items.map((i) => (i._id === id ? candidate : i)),
     };
-    const a = analysePrepared(proposed, o);
+    const a = search.score(proposed);
     const temperature =
       1000 * Math.pow(0.001, step / Math.max(1, o.annealingSteps - 1));
     if (
@@ -1698,7 +1651,8 @@ function junctions(search: Search) {
       connectivitySignature(proposed, true) === search.physical
     ) {
       search.sheet = proposed;
-      search.analysis = analysePrepared(proposed, search.o);
+      search.analysis = search.score(proposed);
+      if (search.profile) search.profile.accepted++;
     }
   }
 }
@@ -1708,15 +1662,16 @@ export function optimiseLayout(
   sheet: dsnSheet,
   options: LayoutOptions = {},
 ): LayoutResult {
+  const began = options.profile ? performance.now() : 0;
   const o = settings(sheet, options),
     initial = o.prepared ? { ...sheet, items: sheet.items.map(item => ({ ...item })) } : cloneSheet(sheet),
-    search = new Search(initial, o),
+    search = new Search(initial, o, options.profile ? performance.now() - began : 0),
     before = search.analysis;
   if (search.available()) {
     const repaired = repairSymbolOrigins(initial, o);
     if (repaired !== initial) {
       search.sheet = repaired;
-      search.analysis = analysePrepared(repaired, o);
+      search.analysis = search.score(repaired);
     }
   }
   const orientPower = () => {
@@ -1853,7 +1808,7 @@ export function optimiseLayout(
   // Search already analysed the accepted geometry. Only segment splitting changes
   // its representation and requires another full analysis.
   const after = splitWires
-    ? analysePrepared(search.sheet, { ...o, physicalPartition: undefined })
+    ? search.score(search.sheet, { ...o, physicalPartition: undefined })
     : search.analysis;
   const changes = search.sheet.items.flatMap((i) =>
     !originals.has(i._id) || changed(originals.get(i._id), i)
@@ -1878,6 +1833,7 @@ export function optimiseLayout(
       search.nativePhysical;
   if (!preserved)
     throw new Error('Layout invariant failed: connectivity changed');
+  if (search.profile) search.profile.rejected = search.evaluations - search.profile.accepted;
   return {
     sheet: result,
     wireOrigins,
@@ -1888,5 +1844,6 @@ export function optimiseLayout(
     phaseProgress: search.phaseProgress,
     stopped: search.stopped,
     connectivityPreserved: preserved,
+    ...(search.profile ? { profile: search.profile } : {}),
   };
 }

@@ -2,23 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadLayoutModule } from './layout-module.mjs';
 import { layoutRuntime } from '../lib/layout-runtime.mjs';
+import { readFile } from 'node:fs/promises';
 
 const api = await layoutRuntime();
 
 function workerHarness({ optimise = api.optimiseLayout, loadFont = async face => face } = {}) {
   const responses = [], fonts = [], faces = [], calls = [];
   const { sandbox } = loadLayoutModule('src/web-worker/main.ts', {
-    '../layout': { optimiseLayout(sheet, options) {
+    '../layout': { composeLayout: api.composeLayout, optimiseLayout(sheet, options) {
       assert.equal(fonts.length, 3, 'register bundled fonts before measuring the layout');
       calls.push({ sheet, options });
       return optimise(sheet, options);
     } },
+    '../layout/verifyNativeLayout': { verifyNativeLayout: api.verifyNativeLayout },
     './netlistState': { NetlistWorkerState: class {
       init(drawing) { return { drawing }; }
       update(sheets, removedSheets) { return { sheets, removedSheets }; }
       get() { return { nets: {} }; }
     } },
   }, {
+    performance,
     onmessage: null,
     postMessage: response => responses.push(structuredClone(response)),
     fonts: { add: face => fonts.push(face) },
@@ -31,6 +34,17 @@ function workerHarness({ optimise = api.optimiseLayout, loadFont = async face =>
     send: request => sandbox.onmessage({ data: structuredClone(request) }),
   };
 }
+
+test('worker returns a verified native Compose patch when given the full drawing', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const h = workerHarness();
+  await h.send({ id: 9, command: 'compose-layout', payload: { drawing, sheet: drawing.sheets[0], options: {} } });
+  const response = h.responses[0];
+  assert.equal(response.ok, true);
+  assert.equal(response.data.verified, true);
+  assert.ok(response.data.changes.length);
+  assert.ok(response.data.timings.verifyMs > 0);
+});
 
 function circuit() {
   const font = { font_name: 'Arial', font_size: 9, font_bold: false, font_italic: false, font_colour: '#000000' };

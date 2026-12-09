@@ -1,5 +1,6 @@
 import { NetlistWorkerState } from './netlistState';
-import { optimiseLayout } from '../layout';
+import { composeLayout, optimiseLayout, type LayoutChange } from '../layout';
+import { verifyNativeLayout } from '../layout/verifyNativeLayout';
 
 interface WorkerRequest {
   id: number;
@@ -46,16 +47,51 @@ onmessage = async function (event: MessageEvent<WorkerRequest>) {
 
   try {
     switch (request.command) {
+      case 'compose-layout':
       case 'auto-layout': {
+        const entered = performance.now();
         await loadLayoutFonts();
-        const result = optimiseLayout(request.payload.sheet, request.payload.options);
-        response.data = {
-          changes: result.changes,
-          connectivityPreserved: result.connectivityPreserved,
-          symbols: result.sheet.symbols === request.payload.sheet.symbols ? undefined
-            : Object.fromEntries(Object.entries(result.sheet.symbols).filter(
-              ([id, definition]) => definition !== request.payload.sheet.symbols[id],
-            )),
+        const fontsReady = performance.now();
+        const { sheet, drawing, options = {} } = request.payload;
+        const compose = request.command === 'compose-layout';
+        if (compose) {
+          const result = composeLayout(sheet, options);
+          response.data = result.ok === true
+            ? { changes: result.changes, connectivityPreserved: true, stopped: result.stopped }
+            : { changes: [], connectivityPreserved: false, reason: result.reason };
+        } else {
+          const count = sheet.items.filter((item: { NodeName: string }) => item.NodeName === 'symbol').length;
+          const timeLimit = count <= 25 ? 500 : count <= 100 ? 1500 : 6500;
+          const result = optimiseLayout(sheet, drawing ? {
+            ...options, remainingBudget: () => 1 - (performance.now() - fontsReady) / timeLimit,
+          } : options);
+          response.data = {
+            changes: result.changes,
+            connectivityPreserved: result.connectivityPreserved,
+            stopped: result.stopped,
+            symbols: result.sheet.symbols === sheet.symbols ? undefined
+              : Object.fromEntries(Object.entries(result.sheet.symbols).filter(
+                ([id, definition]) => definition !== sheet.symbols[id],
+              )),
+          };
+        }
+        const searched = performance.now();
+        // Legacy callers can request a sheet-only proposal. The editor sends
+        // its complete snapshot and only enables Apply for a native roundtrip.
+        if (drawing && response.data.connectivityPreserved && response.data.changes.length) {
+          const selected = options.selectedIds && new Set(options.selectedIds);
+          const locked = new Set(options.lockedIds);
+          const escapes = response.data.changes.some(({ id, before }: LayoutChange) =>
+            before && (locked.has(id) || (selected && !selected.has(id))));
+          const verified = escapes ? { ok: false, reason: 'fixed-boundary' } : verifyNativeLayout(
+            drawing, sheet, response.data.changes, response.data.symbols, compose,
+          );
+          if (verified.ok === true) response.data.verified = true;
+          else response.data = { changes: [], connectivityPreserved: false, reason: verified.reason };
+        }
+        response.data.timings = {
+          fontsMs: fontsReady - entered, searchMs: searched - fontsReady,
+          verifyMs: performance.now() - searched,
         };
         break;
       }
