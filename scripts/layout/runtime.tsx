@@ -34,7 +34,7 @@ export { PointToPointWireRouter } from '../../src/manipulators/pointToPointWireR
 export { NetlistGenerator } from '../../src/io/netlists/netlistGenerator';
 export { makeNetForDrawing } from '../../src/web-worker/netlist';
 export { withNativeJunctions } from '../../src/layout/connectivity';
-export { nativeTopology } from '../../src/layout/equivalence';
+export { layoutSymbolIds, nativeTopology } from '../../src/layout/equivalence';
 export { verifyNativeLayout } from '../../src/layout/verifyNativeLayout';
 export { placementBounds, placementOrigin, placeCompose, placeComposeLettering, rcPair } from '../../src/layout/composePlacement';
 export { composeSignalGroups } from '../../src/layout/composePlacement';

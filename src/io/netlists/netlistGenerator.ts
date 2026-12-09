@@ -101,13 +101,13 @@ export class NetlistGenerator implements NetlistData {
     this.symbols.sort((ax, bx) => {
       let a = ax[1];
       let b = bx[1];
-      let ref_a = a.text.find((r) => r.description === 'Ref').value;
+      let ref_a = a.text.find((r) => r.description === 'Ref')?.value ?? '';
       const updater_a = new updateSymbol(a);
       const updater_b = new updateSymbol(b);
       if (updater_a.parts() > 1) {
         ref_a += String.fromCharCode(65 + a.part);
       }
-      let ref_b = b.text.find((r) => r.description === 'Ref').value;
+      let ref_b = b.text.find((r) => r.description === 'Ref')?.value ?? '';
       if (updater_b.parts() > 1) {
         ref_b += String.fromCharCode(65 + b.part);
       }

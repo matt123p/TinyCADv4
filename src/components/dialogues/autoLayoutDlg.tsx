@@ -77,7 +77,7 @@ export default function AutoLayoutDialog() {
       case 'fixed-boundary': return t('autoLayout.fixedBoundary', { defaultValue: 'Fixed connections prevent this arrangement. Try selecting the connected wires as well.' });
       case 'routing': return t('autoLayout.routingFailed', { defaultValue: 'No clear route was found for the new arrangement.' });
       case 'quality': return t('autoLayout.quality', { defaultValue: 'The new arrangement would add a drawing conflict.' });
-      case 'identity': return t('autoLayout.identity', { defaultValue: 'Layout could not match component references or physical pins uniquely.' });
+      case 'identity': return t('autoLayout.identity', { defaultValue: 'Layout could not identify each component and physical pin uniquely.' });
       case 'budget': return t('autoLayout.timedOut', { defaultValue: 'Layout reached its time limit. Try a smaller selection.' });
       case 'electrical':
       case 'native': return t('autoLayout.electrical', { defaultValue: 'The proposed layout failed the native connectivity check.' });

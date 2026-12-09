@@ -1,13 +1,13 @@
 import { store } from '../../../src/startup';
 import { activeSheet } from '../../../src/state/stores/docStoreReducer';
-import { actionEditLibrary, actionEditorEvent, actionSelectBottomPanel, actionSetDocument, actionSetLibraryList, BottomPanels } from '../../../src/state/dispatcher/AppDispatcher';
+import { actionCommand, actionEditLibrary, actionEditorEvent, actionSelectBottomPanel, actionSetDocument, actionSetLibraryList, BottomPanels } from '../../../src/state/dispatcher/AppDispatcher';
 import { bundledLibraries } from '../../../src/io/bundledLibraries';
 import { librarySymbolSelection } from '../../../src/io/librarySymbols';
 import { importSymbolsFromFile } from '../../../src/io/files';
 import { blank, ioXML } from '../../../src/io/ioXml';
 import { loadTcLibrary, saveTcLibrary } from '../../../src/io/tclib';
 import { XMLBuilder } from '../../../src/util/xmlbuilder';
-import { nativeTopology } from '../../../src/layout/equivalence';
+import { layoutSymbolIds, nativeTopology } from '../../../src/layout/equivalence';
 
 // This bridge is bundled only into the test entry point. UI interactions still
 // use the real toolbar, dialog, Redux reducers, fonts, and compiled worker.
@@ -62,7 +62,8 @@ import { nativeTopology } from '../../../src/layout/equivalence';
     };
   },
   nativeTopology() {
-    return nativeTopology(activeSheet(store.getState().docStore.present));
+    const sheet = activeSheet(store.getState().docStore.present);
+    return nativeTopology(sheet, true, layoutSymbolIds(sheet).map((_, index) => index));
   },
   saveAndReopen() {
     const xml = new ioXML().to_dsn(store.getState().docStore.present.drawing, true, true).tostring();
@@ -92,6 +93,9 @@ import { nativeTopology } from '../../../src/layout/equivalence';
     for (const [event, point] of [['lbuttondown', start], ['mousedrag', end], ['dragend', end]] as const) {
       store.dispatch(actionEditorEvent(event, point, [0, 0], point, { x: 0, y: 0 }, 0));
     }
+  },
+  selectAll() {
+    store.dispatch(actionCommand('select_all'));
   },
   replaceSheet() {
     const drawing = structuredClone(store.getState().docStore.present.drawing);

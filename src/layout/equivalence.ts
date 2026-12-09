@@ -2,33 +2,34 @@ import { NetlistGenerator } from '../io/netlists/netlistGenerator';
 import { updatePower } from '../manipulators/updatePower';
 import { updateWire } from '../manipulators/updateWire';
 import { dsnSheet } from '../model/dsnDrawing';
-import { Coordinate, DocItem, DocItemTypes as T, dsnSymbol, dsnWire } from '../model/dsnItem';
+import { Coordinate, DocItem, DocItemTypes as T, dsnWire } from '../model/dsnItem';
 import { makeNetForSheet } from '../web-worker/netlist';
 
 const key = (values: unknown[]) => JSON.stringify(values);
 const pointKey = ([x, y]: Coordinate) => key([Math.round(x * 1e8), Math.round(y * 1e8)]);
-const instanceKey = (symbol: dsnSymbol) => key([
-  symbol.text.find(({ description }) => description === 'Ref')?.value ?? '',
-  symbol.part,
-  symbol.hierarchicalFile ?? null,
-]);
+export const layoutSymbolIds = (sheet: dsnSheet) =>
+  sheet.items.flatMap((item) => item.NodeName === T.Symbol ? [item._id] : []);
 
 /**
- * Native partitions independent of editor IDs and the segmentation of a wire.
+ * Native partitions keyed by component ID, independent of wire segmentation.
+ * Native DSN writes symbols in drawing order and regenerates IDs on read.
+ * Supply the source IDs in that order when checking a reloaded snapshot.
  * Named and physical partitions are separate because aliases can hide an open.
  */
-export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true) {
+export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true, savedSymbolIds?: readonly number[]) {
   const instances = new Map<number, string>();
-  const instanceIds = new Set<string>();
+  const instanceIds = new Set<number>();
   const ports = new Map<number, string>();
   const junctions = new Set<string>();
   const terminals: string[] = [];
   const items = sheet.items.flatMap<DocItem>((item) => {
     switch (item.NodeName) {
       case T.Symbol: {
-        const identity = instanceKey(item);
-        if (instanceIds.has(identity)) throw new Error('ambiguous-instances');
-        instanceIds.add(identity);
+        const id = savedSymbolIds ? savedSymbolIds[instances.size] : item._id;
+        if (id === undefined || instances.has(item._id) || instanceIds.has(id))
+          throw new Error('ambiguous-instances');
+        instanceIds.add(id);
+        const identity = key([id, item.part, item.hierarchicalFile ?? null]);
         instances.set(item._id, identity);
         const definition = item._symbol;
         const pinSpec = definition.outlines.map((outline) =>
@@ -65,6 +66,8 @@ export function nativeTopology(sheet: dsnSheet, lockLooseEnds = true) {
         return [item];
     }
   });
+  if (savedSymbolIds && savedSymbolIds.length !== instances.size)
+    throw new Error('ambiguous-instances');
 
   const read = (physical: boolean) => {
     const builder = new NetlistGenerator();

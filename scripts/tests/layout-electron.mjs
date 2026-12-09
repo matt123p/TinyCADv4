@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,8 @@ delete env.ELECTRON_RUN_AS_NODE;
 const api = await layoutRuntime();
 const read = async (file, lockLooseEnds) => {
   const drawing = await api.decodeDrawing(await readFile(file));
-  return api.nativeTopology(new api.updateView().tidy_wires(drawing.sheets[0]), lockLooseEnds);
+  const sheet = new api.updateView().tidy_wires(drawing.sheets[0]);
+  return api.nativeTopology(sheet, lockLooseEnds, api.layoutSymbolIds(sheet).map((_, index) => index));
 };
 
 try {
@@ -22,9 +23,15 @@ try {
     ['Compose schematic', 'scripts/tests/fixtures/layout/rc-low-pass.dsn'],
   ]) {
     const copy = path.join(scratch, path.basename(fixture));
-    await copyFile(path.join(repository, fixture), copy);
-    const before = await readFile(copy);
     const compose = mode === 'Compose schematic';
+    const source = path.join(repository, fixture);
+    if (compose) {
+      const xml = await readFile(source, 'utf8');
+      await writeFile(copy, xml.replaceAll(/value="[RC]1" description="Ref"/g, 'value="R?" description="Ref"'));
+    } else {
+      await copyFile(source, copy);
+    }
+    const before = await readFile(copy);
     const topology = await read(copy, compose);
     const app = await _electron.launch({
       executablePath: env.TINYCAD_TEST_ELECTRON,

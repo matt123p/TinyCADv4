@@ -70,7 +70,7 @@ export function makeNetForSheet(
           }
           netlist_builder.addSymbol(ObjPtr);
 
-          let myRefDes = ObjPtr.text.find((a) => a.description === 'Ref').value;
+          let myRefDes = ObjPtr.text.find((a) => a.description === 'Ref')?.value ?? '';
           for (let j = 0; j < active_points.length; ++j) {
             let pointer = active_points[j];
             let pin = pointer[2];

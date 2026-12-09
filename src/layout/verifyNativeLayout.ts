@@ -3,7 +3,7 @@ import { tidyWires } from '../manipulators/sheetGeometry';
 import { dsnDrawing, dsnSheet } from '../model/dsnDrawing';
 import { XMLBuilder } from '../util/xmlbuilder';
 import { applyLayoutChanges } from './applyLayout';
-import { hasUnverifiedAttachments, nativeTopology } from './equivalence';
+import { hasUnverifiedAttachments, layoutSymbolIds, nativeTopology } from './equivalence';
 import { LayoutChange } from './types';
 
 export type LayoutVerification =
@@ -42,6 +42,10 @@ export function verifyNativeLayout(
       sheets: drawing.sheets.map((sheet, index) => index === sheetIndex ? proposal : sheet),
     });
     if (original.sheets.length !== proposed.sheets.length) return { ok: false, reason: 'native' };
+    // The patch preserves symbol order. Match both reloads to the IDs from
+    // the source snapshot, which the native file itself does not store.
+    const sourceIds = layoutSymbolIds(source);
+    const reloadedTopology = (sheet: dsnSheet) => nativeTopology(sheet, lockLooseEnds, sourceIds);
     for (const [index, sheet] of original.sheets.entries()) {
       const candidate = proposed.sheets[index];
       if (sheet.kind === 'simulation' || index !== sheetIndex) {
@@ -52,8 +56,8 @@ export function verifyNativeLayout(
         if (encode(sheet) !== encode(candidate)) return { ok: false, reason: 'native' };
         continue;
       }
-      if (topology(sheet) !== topology(candidate) ||
-          topology(tidyWires(sheet)) !== topology(tidyWires(candidate)))
+      if (reloadedTopology(sheet) !== reloadedTopology(candidate) ||
+          reloadedTopology(tidyWires(sheet)) !== reloadedTopology(tidyWires(candidate)))
         return { ok: false, reason: 'native' };
     }
     return { ok: true, sheet: proposal };

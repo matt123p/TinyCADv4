@@ -366,13 +366,13 @@ function mergeSheetSnapshots(sheets: ScopedSnapshot[]): NetlistData {
   symbols.sort((ax, bx) => {
     let a = ax[1];
     let b = bx[1];
-    let refA = a.text.find((r) => r.description === 'Ref').value;
+    let refA = a.text.find((r) => r.description === 'Ref')?.value ?? '';
     const updaterA = new updateSymbol(a);
     const updaterB = new updateSymbol(b);
     if (updaterA.parts() > 1) {
       refA += String.fromCharCode(65 + a.part);
     }
-    let refB = b.text.find((r) => r.description === 'Ref').value;
+    let refB = b.text.find((r) => r.description === 'Ref')?.value ?? '';
     if (updaterB.parts() > 1) {
       refB += String.fromCharCode(65 + b.part);
     }

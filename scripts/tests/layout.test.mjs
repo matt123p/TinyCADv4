@@ -98,6 +98,35 @@ for (const name of ['rc-low-pass', 'nand-chain']) {
   });
 }
 
+for (const reference of ['U?', 'U1', '', null]) {
+  test(`Compose verifies a redraw with ${reference === null ? 'missing' : JSON.stringify(reference)} references`, async () => {
+    const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/nand-chain.dsn', import.meta.url)));
+    const original = drawing.sheets[0];
+    const source = drawing.sheets[0] = {
+      ...original,
+      items: original.items.map((item) => item.NodeName === 'symbol' ? {
+        ...item,
+        text: item.text.flatMap((field) => field.description !== 'Ref' ? [field] :
+          reference === null ? [] : [{ ...field, value: reference }]),
+      } : item),
+    };
+    const result = api.composeLayout(source, { timeLimitMs: 5000 });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+    const placements = source.items.filter((item) => item.NodeName === 'symbol');
+    for (const before of placements) {
+      const after = result.sheet.items.find((item) => item._id === before._id);
+      assert.equal(after.text.find((field) => field.description === 'Ref')?.value, reference ?? undefined);
+    }
+    const [, a, b] = placements;
+    const swapped = [
+      { id: a._id, before: a, after: { ...a, point: b.point } },
+      { id: b._id, before: b, after: { ...b, point: a.point } },
+    ];
+    assert.equal(api.verifyNativeLayout(drawing, source, swapped).reason, 'electrical');
+  });
+}
+
 test('Compose reports a fixed boundary when all attached wires are locked', async () => {
   const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
   const source = drawing.sheets[0];

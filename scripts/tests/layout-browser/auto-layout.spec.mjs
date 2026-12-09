@@ -107,14 +107,23 @@ for (const fixture of ['amplifier.dsn', 'amplifier-with-pin-loops.dsn']) {
   });
 }
 
-for (const [slug, name] of [['rc-low-pass', 'RC low pass'], ['nand-chain', 'NAND chain']]) {
-  test(`Compose previews, applies, saves and reopens ${name} through the editor`, async ({ page }, info) => {
-    const xml = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
+for (const [slug, name, duplicateReferences] of [
+  ['rc-low-pass', 'RC low pass', false],
+  ['nand-chain', 'NAND chain', true],
+]) {
+  const scope = duplicateReferences ? ' with duplicate references in Selected Items' : '';
+  test(`Compose previews, applies, saves and reopens ${name}${scope} through the editor`, async ({ page }, info) => {
+    const fixture = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
+    const xml = duplicateReferences ? fixture.replaceAll(/value="U\d+" description="Ref"/g,
+      'value="U?" description="Ref"') : fixture;
     await page.evaluate(xml => { window.layoutDrawingXML = xml; }, xml);
     await openDrawing(page, name);
+    if (duplicateReferences) await page.evaluate(() => window.layoutTest.selectAll());
     const topology = () => page.evaluate(() => window.layoutTest.nativeTopology());
     const originalTopology = await topology(), before = await snapshot(page);
     await openDialog(page);
+    if (duplicateReferences)
+      await expect(dialog(page).getByRole('radio', { name: 'Selected Items', exact: true })).toBeChecked();
     await dialog(page).getByRole('radio', { name: 'Compose schematic', exact: true }).check();
     await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(dialog(page).getByRole('img', { name: 'Verified preview' })).toBeVisible();
@@ -124,6 +133,11 @@ for (const [slug, name] of [['rc-low-pass', 'RC low pass'], ['nand-chain', 'NAND
     await expect(dialog(page)).toHaveCount(0);
     const applied = await snapshot(page);
     expect(applied.drawing.sheets[0].items).not.toEqual(before.drawing.sheets[0].items);
+    if (duplicateReferences) {
+      const references = applied.drawing.sheets[0].items.filter((item) => item.NodeName === 'symbol')
+        .map((item) => item.text.find((field) => field.description === 'Ref').value);
+      expect(references).toEqual(['U?', 'U?', 'U?']);
+    }
     expect(applied.past).toBe(before.past + 1);
     expect(await topology()).toBe(originalTopology);
     await page.getByRole('button', { name: /^Undo/ }).click();

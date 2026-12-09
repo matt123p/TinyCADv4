@@ -15,8 +15,6 @@ const supply = (island: ComposeIsland) =>
   island.terminals.some((p) => p.kind === 'point' &&
     (p.power || /^(?:GND|GROUND|VSS|VCC|VDD|VEE|VBAT)$/i.test(p.name ?? '')));
 const driven = (electrical: number) => [1, 2, 3, 12].includes(electrical);
-const componentKey = (symbol: dsnSymbol) =>
-  symbol._symbol.name.value + '\0' + (symbol.text.find((t) => t.description === 'Ref')?.value ?? '');
 
 export function placementObstacles(problem: ComposeProblem) {
   const result = problem.fixed.flatMap((item) =>
@@ -123,7 +121,8 @@ function layers(problem: ComposeProblem) {
         receivers.add(pin.id);
     }
   }
-  const order = [...problem.movable].sort((a, b) => componentKey(a).localeCompare(componentKey(b)));
+  const order = [...problem.movable].sort((a, b) =>
+    a._symbol.name.value.localeCompare(b._symbol.name.value) || a._id - b._id);
   const rank = new Map<number, number>();
   const traversed = new Set<ComposeIsland>();
   const walk = (roots: number[]) => {
