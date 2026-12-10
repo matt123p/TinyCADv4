@@ -2,28 +2,27 @@
 
 ## Auto-layout
 
-Use the **Auto-layout** toolbar button beside **Simulation** while editing a schematic, or **Tools → Auto-layout** in Electron. The dialog
-offers **Tidy existing layout** and **Compose schematic**. Both can run on the
-**Whole sheet** or **Selected Items**. An eligible selection is the default scope.
-
-In **Tidy existing layout**, choose how much the drawing can change.
+Use the **Auto-layout** toolbar button beside **Simulation** while editing a
+schematic, or **Tools → Auto-layout** in Electron. Choose **Whole sheet** or
+**Selected Items**. An eligible selection is the default scope. Strength
+controls how much of the drawing can change.
 
 - **Low** keeps large components fixed.
 - **Medium** allows at most two large components to move.
-- **High** allows all eligible components to move.
+- **High** allows all eligible components to move. It also tries a fresh
+  arrangement from the circuit connections and uses it when it improves
+  readability.
 
-Small components, wires, and labels can be adjusted at every level. The tool
-tidies symbol text and net labels, repairs and simplifies routing, and compacts
-placement. It preserves electrical connections and keeps items outside the
-selection fixed. Some layouts may already satisfy the Tidy checks.
+Small components, wires, and labels can be adjusted at every level. Auto-layout
+shares its search time between wiring, labels and component placement so each
+can improve during the same run. It preserves electrical connections and
+keeps items outside the selection fixed.
 
-**Compose schematic** arranges components from their pin connections and draws
-editable wires and junctions. Components can have duplicate or unassigned
-reference designators, and separate pin contacts can share a printed number.
-Compose can recognize RC, feedback, common-emitter and
-repeated-channel arrangements and can lay out a simple digital chain. Compose
-keeps sheet ports fixed. A selected wire can meet a fixed wire at a preserved
-boundary junction. Bus and hierarchy attachments need manual layout.
+A fresh arrangement keeps sheet ports fixed and produces editable wires and
+junctions. Auto-layout works with duplicate or unassigned reference designators
+and with separate pin contacts that share a printed number. It can reroute
+selected wires around existing junctions and connections to fixed wires.
+Bus and hierarchy attachments need manual layout.
 
 Routing also checks local down–across–up and sideways reversals, even when
 obstacles prevent rerouting the entire wire. A shorter corner is accepted only
@@ -32,10 +31,9 @@ from artwork, annotations, and other wires. Necessary detours remain in place.
 Hidden connection points do not acquire artificial pin stems or inward lead
 requirements; their native symbol metadata is preserved.
 
-Click **Preview** to compare the original with the verified proposal. **Apply**
-updates the drawing in one undo step. **Cancel** stops the worker or discards
-the preview. An edit to the source document invalidates the preview. The worker
-checks the proposal through native save and reload before enabling Apply.
+Click **Apply** to run Auto-layout. The editor checks the result through native
+save and reload and applies it as one undo step. **Cancel** stops a running
+layout. An edit to the source document invalidates the pending result.
 
 The editor and offline tools share the layout engine. The pure API is exported from `src/layout`:
 `optimiseLayout(sheet, { disturbance, selectedIds })` returns proposed item
@@ -122,8 +120,8 @@ All tools leave their input unchanged. Optimisation returns `sheet`, `changes`
 (before/after item pairs), `wireOrigins`, before/after analysis, evaluation count,
 stop reason and a connectivity result. No editor state, files, undo history or
 simulation parameters are written. For an editor command, take a snapshot of the
-sheet, run in a worker, preview changes and diagnostics, check that the source
-sheet is still current, then apply the changes as one undoable transaction.
+sheet, run in a worker, check that the source sheet is still current, then
+apply the verified changes as one undoable transaction.
 
 Options:
 

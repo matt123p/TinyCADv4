@@ -278,6 +278,9 @@ export function placeCompose(problem: ComposeProblem, gap: number, circuitRules:
 
 export function placementOrigin(problem: ComposeProblem, gap: number): Point {
   const margin = Math.max(22, 3 * problem.grid);
+  if (problem.selectionOrigin) return [
+    Math.max(margin, problem.selectionOrigin[0]), Math.max(margin, problem.selectionOrigin[1]),
+  ];
   const input = problem.islands.map((net) => named(net, inputName)).find((p) => p?.kind === 'point');
   return input?.kind === 'point' ? [
     Math.max(margin, input.point[0] + gap),

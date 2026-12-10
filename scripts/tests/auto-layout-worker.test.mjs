@@ -6,14 +6,18 @@ import { readFile } from 'node:fs/promises';
 
 const api = await layoutRuntime();
 
-function workerHarness({ optimise = api.optimiseLayout, loadFont = async face => face } = {}) {
-  const responses = [], fonts = [], faces = [], calls = [];
+function workerHarness({ optimise = api.optimiseLayout, compose = api.composeLayout, loadFont = async face => face } = {}) {
+  const responses = [], fonts = [], faces = [], calls = [], redraws = [];
   const { sandbox } = loadLayoutModule('src/web-worker/main.ts', {
-    '../layout': { composeLayout: api.composeLayout, optimiseLayout(sheet, options) {
+    '../layout': { analyseLayout: api.analyseLayout, composeLayout(sheet, options) {
+      redraws.push({ sheet, options });
+      return compose(sheet, options);
+    }, optimiseLayout(sheet, options) {
       assert.equal(fonts.length, 3, 'register bundled fonts before measuring the layout');
       calls.push({ sheet, options });
       return optimise(sheet, options);
     } },
+    '../layout/compose': { isBetterRedraw: api.isBetterRedraw },
     '../layout/verifyNativeLayout': { verifyNativeLayout: api.verifyNativeLayout },
     './netlistState': { NetlistWorkerState: class {
       init(drawing) { return { drawing }; }
@@ -30,7 +34,7 @@ function workerHarness({ optimise = api.optimiseLayout, loadFont = async face =>
       load() { return loadFont(this); }
     },
   });
-  return { responses, fonts, faces, calls,
+  return { responses, fonts, faces, calls, redraws,
     send: request => sandbox.onmessage({ data: structuredClone(request) }),
   };
 }
@@ -44,6 +48,40 @@ test('worker returns a verified native Compose patch when given the full drawing
   assert.equal(response.data.verified, true);
   assert.ok(response.data.changes.length);
   assert.ok(response.data.timings.verifyMs > 0);
+});
+
+test('High can choose a verified redraw when local cleanup offers no improvement', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const h = workerHarness({ optimise: (sheet, options) => api.optimiseLayout(sheet, { ...options, maxEvaluations: 0 }) });
+  await h.send({ id: 10, command: 'auto-layout', payload: { drawing, sheet: drawing.sheets[0], options: { disturbance: 'high' } } });
+  const result = h.responses[0].data;
+  assert.equal(h.redraws.length, 1);
+  assert.equal(h.calls[0].options.balancePhases, true);
+  assert.equal(result.verified, true);
+  assert.ok(result.changes.some((change) => !change.before && change.after.NodeName === 'wire'));
+});
+
+test('the editor tries a fresh arrangement only at High and keeps a verified local result when it fails', async () => {
+  const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+  const h = workerHarness({ compose: () => ({ ok: false, reason: 'routing', candidates: 0 }) });
+  for (const disturbance of ['low', 'medium', 'high']) {
+    await h.send({ id: 11, command: 'auto-layout', payload: { drawing, sheet: drawing.sheets[0], options: { disturbance } } });
+    assert.equal(h.redraws.length, disturbance === 'high' ? 1 : 0);
+  }
+  assert.equal(h.responses.at(-1).data.verified, true);
+  assert.ok(h.responses.at(-1).data.changes.length);
+});
+
+test('a redraw needs a clear improvement and must preserve each readability criterion', () => {
+  const current = api.analyseLayout(circuit());
+  const withMetrics = (metrics) => ({ ...current, metrics: { ...current.metrics, ...metrics } });
+  const crowded = withMetrics({ bends: 2, textCollisions: 1 });
+  assert.equal(api.isBetterRedraw(withMetrics({ bends: 2 }), crowded), true);
+  assert.equal(api.isBetterRedraw(withMetrics({ bends: 0, crossings: 1 }), crowded), false);
+  const longWiring = withMetrics({ wireLength: 400 });
+  assert.equal(api.isBetterRedraw(withMetrics({ wireLength: 399 }), longWiring), false);
+  assert.equal(api.isBetterRedraw(withMetrics({ wireLength: 320 }), longWiring), true);
+  assert.equal(api.isBetterRedraw(withMetrics({ wireLength: 320, bends: 1 }), longWiring), false);
 });
 
 function circuit() {

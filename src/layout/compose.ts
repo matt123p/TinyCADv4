@@ -39,6 +39,22 @@ const hardFaults = (analysis: LayoutAnalysis) => {
     m.diagonalSegments, m.junctionIssues, m.textCollisions];
 };
 
+/** A fresh arrangement must earn its extra movement through a visible improvement. */
+export function isBetterRedraw(candidate: LayoutAnalysis, current: LayoutAnalysis) {
+  const readability = (analysis: LayoutAnalysis) => {
+    const { crossings, labelOverhangs, powerOrientationIssues } = analysis.metrics;
+    return [...hardFaults(analysis), crossings, labelOverhangs, powerOrientationIssues];
+  };
+  const next = readability(candidate), old = readability(current);
+  const { bends, wireLength, area } = candidate.metrics;
+  const baseline = current.metrics;
+  const noticeablyShorter = wireLength < baseline.wireLength * 0.85;
+  const noticeablySmaller = area < baseline.area * 0.8 && wireLength <= baseline.wireLength;
+  return next.every((value, index) => value <= old[index]) &&
+    (next.some((value, index) => value < old[index]) || bends < baseline.bends ||
+      (bends === baseline.bends && (noticeablyShorter || noticeablySmaller)));
+}
+
 function prefer(a: LayoutAnalysis, b: LayoutAnalysis) {
   const scores = ({ metrics: m }: LayoutAnalysis) => [
     m.crossings, m.labelOverhangs, m.powerOrientationIssues, m.bends, m.wireLength, m.area,
@@ -62,6 +78,7 @@ export function routeComposePlacement(
   const routes = routeCompose(problem, placed, order, available, obstructed);
   if (!routes) return null;
   const fixedIds = new Set(problem.fixed.map((item) => item._id));
+  const fixedDots = new Set(problem.fixed.flatMap((item) => item.NodeName === T.Junction ? [item.point.join(',')] : []));
   const positions = new Map(placed.map((symbol) => [symbol._id, symbol]));
   const items: DocItem[] = source.items.flatMap((item) =>
     positions.has(item._id) ? [positions.get(item._id)] : fixedIds.has(item._id) ? [item] : [],
@@ -69,7 +86,10 @@ export function routeComposePlacement(
   let nextId = Math.max(0, ...source.items.map((item) => item._id));
   for (const { island, edges, dots } of routes) {
     for (const edge of edges) items.push(composedWire(++nextId, edge, island.netType));
-    for (const p of dots) items.push({ _id: ++nextId, NodeName: T.Junction, point: p });
+    for (const p of dots) {
+      if (fixedDots.has(p.join(','))) continue;
+      items.push({ _id: ++nextId, NodeName: T.Junction, point: p });
+    }
   }
   return { ...source, items };
 }

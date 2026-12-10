@@ -3,8 +3,8 @@ import { DocItemTypes as T } from '../model/dsnItem';
 import { LayoutChange } from './types';
 
 /**
- * Compile a sheet-local patch using the same ID allocation rules in preview and
- * in the reducer. The only inserted native objects are wires and junctions.
+ * Compile a sheet-local patch for native verification and the document reducer.
+ * The only inserted native objects are wires and junctions.
  */
 export function applyLayoutChanges(
   drawing: dsnDrawing,

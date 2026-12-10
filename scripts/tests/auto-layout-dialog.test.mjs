@@ -45,8 +45,6 @@ function dialogHarness({ items = [{ _id: 1, NodeName: 'wire' }], selectedIds = [
     '../../state/dispatcher/AppDispatcher': { actionCancelDialog: () => ({ type: 'cancel-dialog' }) },
     '../../state/actions/docActions': { DocActionTypes: { ApplyAutoLayout: 'apply-layout' } },
     '../../io/analytics': { trackFeature: (name, { feature_name }) => events.push([name, feature_name]) },
-    '../../layout/applyLayout': { applyLayoutChanges: () => source },
-    './layoutPreview': { __esModule: true, default: 'LayoutPreview' },
   }, {
     Worker: class {
       constructor(url, options) {
@@ -66,8 +64,7 @@ function dialogHarness({ items = [{ _id: 1, NodeName: 'wire' }], selectedIds = [
   const node = (type, prop, value) => descendants(render()).find(n => n.type === type && n.props[prop] === value);
   return {
     source, state, dispatched, workers, render, events,
-    go: () => node('Button', 'children', 'autoLayout.preview').props.onClick(),
-    apply: () => node('Button', 'children', 'common.apply').props.onClick(),
+    apply: () => node('Button', 'children', 'autoLayout.apply').props.onClick(),
     cancel: () => node('Button', 'children', 'common.cancel').props.onClick(),
     node,
     choose: (label, value) => node('RadioGroup', 'aria-label', label).props.onChange({}, { value }),
@@ -85,6 +82,7 @@ test('dialog explains layout and defaults to whole sheet / medium without select
   assert.equal(h.node('Radio', 'value', 'selected').props.disabled, true);
   assert.equal(h.node('RadioGroup', 'aria-label', 'autoLayout.scope').props.value, 'whole');
   assert.equal(h.node('RadioGroup', 'aria-label', 'autoLayout.disturbance').props.value, 'medium');
+  assert.equal(descendants(h.render()).filter((node) => node.type === 'RadioGroup').length, 2);
   for (const level of ['high', 'medium', 'low']) {
     const radio = h.node('Radio', 'value', level);
     const description = h.node('div', 'id', radio.props['aria-describedby']);
@@ -110,11 +108,11 @@ for (const selectedIds of [[], [99], [2]]) {
 }
 
 for (const scope of ['whole', 'selected']) for (const disturbance of ['high', 'medium', 'low']) {
-  test(`Go sends ${scope} scope and ${disturbance} level to the real worker entry point`, () => {
+  test(`Apply sends ${scope} scope and ${disturbance} level to the real worker entry point`, () => {
     const h = dialogHarness({ selectedIds: [1] });
     h.choose('autoLayout.scope', scope);
     h.choose('autoLayout.disturbance', disturbance);
-    h.go();
+    h.apply();
     const worker = h.workers[0];
     assert.ok(worker.url.pathname.endsWith('/src/web-worker/main.ts'));
     assert.equal(worker.options.type, 'module');
@@ -127,11 +125,11 @@ for (const scope of ['whole', 'selected']) for (const disturbance of ['high', 'm
   });
 }
 
-test('running disables scope, levels and Go, shows progress, and prevents duplicate jobs', () => {
-  const h = dialogHarness(); h.go(); h.go();
+test('running disables scope, levels and Apply, shows progress, and prevents duplicate jobs', () => {
+  const h = dialogHarness(); h.apply(); h.apply();
   assert.equal(h.workers.length, 1);
   assert.deepEqual(h.events, [['advanced_feature_used', 'auto_layout']]);
-  assert.equal(h.node('Button', 'children', 'autoLayout.preview').props.disabled, true);
+  assert.equal(h.node('Button', 'children', 'autoLayout.apply').props.disabled, true);
   for (const label of ['autoLayout.scope', 'autoLayout.disturbance']) {
     assert.equal(h.node('RadioGroup', 'aria-label', label).props.disabled, true);
   }
@@ -143,16 +141,14 @@ test('running disables scope, levels and Go, shows progress, and prevents duplic
 test('losing the selection prevents an unintended whole-sheet run', () => {
   const h = dialogHarness({ selectedIds: [1] }); h.render();
   h.state.docStore.present.view._selected_array = [];
-  assert.equal(h.node('Button', 'children', 'autoLayout.preview').props.disabled, true);
-  h.go(); assert.equal(h.workers.length, 0);
+  assert.equal(h.node('Button', 'children', 'autoLayout.apply').props.disabled, true);
+  h.apply(); assert.equal(h.workers.length, 0);
 });
 
-test('a verified preview applies once with its original document snapshot', () => {
-  const h = dialogHarness(); h.go();
+test('a verified result applies directly once with its original document snapshot', () => {
+  const h = dialogHarness(); h.apply();
   const result = success(); h.workers[0].respond(result);
   assert.equal(h.workers[0].terminated, true);
-  assert.equal(h.dispatched.length, 0);
-  h.apply();
   assert.equal(h.dispatched.length, 2);
   assert.equal(h.dispatched[0].type, 'apply-layout');
   assert.equal(h.dispatched[0].source, h.source);
@@ -162,40 +158,38 @@ test('a verified preview applies once with its original document snapshot', () =
 });
 
 test('no improvements leaves the dialog open and document untouched', () => {
-  const h = dialogHarness(); h.go(); h.workers[0].respond(success([]));
+  const h = dialogHarness(); h.apply(); h.workers[0].respond(success([]));
   assert.equal(h.message(), 'autoLayout.noChanges');
   assert.equal(h.dispatched.length, 0);
   assert.equal(h.workers[0].terminated, true);
-  assert.equal(h.node('Button', 'children', 'autoLayout.preview').props.disabled, false);
+  assert.equal(h.node('Button', 'children', 'autoLayout.apply').props.disabled, false);
 });
 
-test('Compose uses the same preview transaction and refuses a stale result after another sheet changes', () => {
+test('High refuses a stale result after another sheet changes', () => {
   const h = dialogHarness();
-  h.choose('autoLayout.mode', 'compose');
-  assert.equal(h.node('RadioGroup', 'aria-label', 'autoLayout.disturbance'), undefined);
-  h.go();
-  assert.equal(h.workers[0].request.command, 'compose-layout');
-  assert.deepEqual(h.workers[0].request.payload.options, {});
-  h.workers[0].respond(success());
+  h.choose('autoLayout.disturbance', 'high');
+  h.apply();
+  assert.equal(h.workers[0].request.command, 'auto-layout');
+  assert.deepEqual(h.workers[0].request.payload.options, { disturbance: 'high' });
   const doc = h.state.docStore.present;
   doc.drawing = { ...doc.drawing, sheets: [h.source, { ...doc.drawing.sheets[1], name: 'New name' }] };
-  h.apply();
+  h.workers[0].respond(success());
   assert.equal(h.message(), 'autoLayout.sheetChanged');
   assert.equal(h.dispatched.length, 0);
 });
 
-test('a rejected native verification never enables Apply', () => {
+test('a rejected native verification never applies a result', () => {
   const h = dialogHarness();
-  h.go();
+  h.apply();
   h.workers[0].respond({ ok: true, data: { changes: [], connectivityPreserved: false, reason: 'electrical' } });
-  assert.equal(h.node('Button', 'children', 'common.apply'), undefined);
+  assert.equal(h.node('Button', 'children', 'autoLayout.apply').props.disabled, false);
   assert.equal(h.dispatched.length, 0);
   assert.equal(h.message(), 'autoLayout.electrical');
 });
 
 for (const scenario of ['sheet edit', 'sheet switch', 'symbol editor', 'library editor']) {
   test(`a pending result is discarded after ${scenario}`, () => {
-    const h = dialogHarness(); h.go();
+    const h = dialogHarness(); h.apply();
     const current = h.state.docStore.present;
     if (scenario === 'sheet edit') current.drawing.sheets[0] = { ...h.source };
     if (scenario === 'sheet switch') current.view.selected_sheet = 1;
@@ -215,7 +209,7 @@ for (const [name, response] of [
   ['missing changes', { ok: true, data: { connectivityPreserved: true } }],
 ]) {
   test(`${name} displays failure without changing the document`, () => {
-    const h = dialogHarness(); h.go(); h.workers[0].respond(response);
+    const h = dialogHarness(); h.apply(); h.workers[0].respond(response);
     assert.equal(h.message(), 'autoLayout.failed');
     assert.equal(h.dispatched.length, 0);
     assert.equal(h.workers[0].terminated, true);
@@ -223,28 +217,27 @@ for (const [name, response] of [
 }
 
 for (const failure of ['constructor', 'postMessage']) {
-  test(`worker ${failure} errors leave Go enabled and the document untouched`, () => {
-    const h = dialogHarness({ failure }); h.go();
+  test(`worker ${failure} errors leave Apply enabled and the document untouched`, () => {
+    const h = dialogHarness({ failure }); h.apply();
     assert.equal(h.message(), 'autoLayout.failed');
-    assert.equal(h.node('Button', 'children', 'autoLayout.preview').props.disabled, false);
+    assert.equal(h.node('Button', 'children', 'autoLayout.apply').props.disabled, false);
     assert.equal(h.dispatched.length, 0);
     assert.ok(h.workers.every(w => w.terminated));
   });
 }
 
 test('a worker crash can be retried successfully', () => {
-  const h = dialogHarness(); h.go(); h.workers[0].onerror(new Error('Worker crashed'));
+  const h = dialogHarness(); h.apply(); h.workers[0].onerror(new Error('Worker crashed'));
   assert.equal(h.message(), 'autoLayout.failed');
-  h.go(); assert.equal(h.workers.length, 2);
+  h.apply(); assert.equal(h.workers.length, 2);
   assert.equal(h.message(), undefined);
   h.workers[1].respond(success());
-  h.apply();
   assert.deepEqual(h.dispatched.map(a => a.type), ['apply-layout', 'cancel-dialog']);
 });
 
 for (const running of [false, true]) {
-  test(`Cancel ${running ? 'during computation' : 'before Go'} never applies changes`, () => {
-    const h = dialogHarness(); if (running) h.go(); h.cancel();
+  test(`Cancel ${running ? 'during computation' : 'before Apply'} never applies changes`, () => {
+    const h = dialogHarness(); if (running) h.apply(); h.cancel();
     assert.deepEqual(h.dispatched.map(a => a.type), ['cancel-dialog']);
     assert.ok(h.workers.every(w => w.terminated));
     if (running) h.workers[0].respond(success());
@@ -253,13 +246,13 @@ for (const running of [false, true]) {
 }
 
 test('dialog dismissal and unmount stop the worker', () => {
-  const h = dialogHarness(); h.go();
+  const h = dialogHarness(); h.apply();
   h.render().props.onOpenChange({}, { open: true });
   assert.equal(h.workers[0].terminated, false);
   h.render().props.onOpenChange({}, { open: false });
   assert.equal(h.workers[0].terminated, true);
   assert.deepEqual(h.dispatched.map(a => a.type), ['cancel-dialog']);
-  const unmounted = dialogHarness(); unmounted.go(); unmounted.unmount();
+  const unmounted = dialogHarness(); unmounted.apply(); unmounted.unmount();
   assert.equal(unmounted.workers[0].terminated, true);
   assert.equal(unmounted.dispatched.length, 0);
 });

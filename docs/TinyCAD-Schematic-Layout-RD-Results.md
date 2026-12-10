@@ -49,11 +49,13 @@ The corpus runner writes `report.json`, same-scale SVGs, fit views and verified 
 
 ## Demo
 
-Open `scripts/tests/fixtures/layout/rc-low-pass.dsn` or `nand-chain.dsn`. Choose **Auto-layout**, **Compose schematic**, then **Preview**. Inspect the shared-scale original and verified drawing. Apply, undo, redo, save, close and reopen. In the RC drawing follow IN through the resistor to OUT and down through the capacitor to GND. In the NAND drawing follow the first output through the T to both receiver pins. For Tidy, open the bundled AMP drawing and choose a movement strength before previewing.
+Open `scripts/tests/fixtures/layout/rc-low-pass.dsn` or `nand-chain.dsn`. Choose **Auto-layout**, set Strength to **High**, then choose **Apply**. Inspect the result on the schematic. Undo, redo, save, close and reopen. In the RC drawing follow IN through the resistor to OUT and down through the capacitor to GND. In the NAND drawing follow the first output through the T to both receiver pins. To see local cleanup, open the bundled AMP drawing and apply Auto-layout at **Medium** strength.
 
 The RC fixture uses the resistor and capacitor designs from the bundled Mono amplifier sheet. NAND uses `library-sources/digital/nand-reference.xml`. The source drawings and the generated fixture topology are recorded in the generator.
 
 ## Qualification results
+
+The measurements below come from the original qualification runs, when the editor exposed Tidy and Compose separately.
 
 ### Tidy
 

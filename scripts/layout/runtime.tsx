@@ -39,7 +39,7 @@ export { verifyNativeLayout } from '../../src/layout/verifyNativeLayout';
 export { placementBounds, placementOrigin, placeCompose, placeComposeLettering, rcPair } from '../../src/layout/composePlacement';
 export { composeSignalGroups } from '../../src/layout/composePlacement';
 export { recognizeComposeGroups } from '../../src/layout/composePatterns';
-export { routeComposePlacement } from '../../src/layout/compose';
+export { isBetterRedraw, routeComposePlacement } from '../../src/layout/compose';
 export { visibilityRoute } from '../../src/layout/visibilityRoute';
 export { analysePrepared, LayoutGeometry } from '../../src/layout/analyse';
 

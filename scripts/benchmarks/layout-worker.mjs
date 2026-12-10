@@ -28,8 +28,7 @@ try {
     const Native = window.Worker;
     window.Worker = class extends Native {
       postMessage(request, ...rest) {
-        const tracked = request?.command === 'auto-layout' || request?.command === 'compose-layout';
-        if (!tracked) return super.postMessage(request, ...rest);
+        if (request?.command !== 'auto-layout') return super.postMessage(request, ...rest);
         const start = performance.now();
         this.addEventListener('message', ({ data }) => {
           window.workerResult = { start, received: performance.now(), postMs, response: data };
@@ -47,29 +46,28 @@ try {
     const drawing = await api.decodeDrawing(bytes);
     const source = drawing.sheets[0];
     const xml = new api.ioXML().to_dsn(drawing, true, true).tostring();
-    for (const mode of ['Tidy existing layout', 'Compose schematic']) {
-      await page.evaluate((xml) => window.layoutTest.reopenXml(xml), xml);
+    for (const strength of ['Medium', 'High']) {
       const times = [];
       for (let trial = 0; trial <= tries; trial++) {
+        await page.evaluate((xml) => window.layoutTest.reopenXml(xml), xml);
         await toolbar.click();
         const dialog = page.getByRole('dialog', { name: 'Auto-layout' });
-        await dialog.getByRole('radio', { name: mode, exact: true }).check();
+        await dialog.getByRole('radio', { name: strength, exact: true }).check();
         await page.evaluate(() => {
           window.workerResult = null;
-          window.previewResult = null;
+          window.resultFrame = null;
           // Capture the first frame with either a verified layout or a status.
           function frame() {
             const panel = document.querySelector('[role=dialog]');
-            const done = Array.from(panel?.querySelectorAll('button') ?? [])
-              .some((button) => button.textContent === 'Apply') || Boolean(panel?.querySelector('[role=status]'));
-            if (done && window.workerResult) window.previewResult = performance.now();
+            const done = !panel || Boolean(panel.querySelector('p[role=status]'));
+            if (done && window.workerResult) window.resultFrame = performance.now();
             else requestAnimationFrame(frame);
           }
           requestAnimationFrame(frame);
         });
-        await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
         const sample = await page.waitForFunction(() =>
-          window.previewResult && { worker: window.workerResult, rendered: window.previewResult });
+          window.resultFrame && { worker: window.workerResult, rendered: window.resultFrame });
         const { worker, rendered } = await sample.jsonValue();
         const { timings, verified, changes, reason } = worker.response.data ?? {};
         const elapsed = worker.received - worker.start;
@@ -80,12 +78,12 @@ try {
           status: verified ? 'verified' : reason ?? (changes?.length === 0 ? 'unchanged' : 'error'),
           changes: changes?.length ?? 0,
         });
-        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       }
       const [cold, ...warm] = times;
       const latency = warm.map((trial) => trial.elapsedMs).sort((a, b) => a - b);
       records.push({
-        name, file, mode, cold, warm, warmP50Ms: latency[Math.ceil(tries / 2) - 1],
+        name, file, strength, cold, warm, warmP50Ms: latency[Math.ceil(tries / 2) - 1],
         warmP95Ms: latency[Math.ceil(tries * 0.95) - 1],
         inputSha256: createHash('sha256').update(bytes).digest('hex'),
         components: source.items.filter((i) => i.NodeName === 'symbol').length,
@@ -93,14 +91,14 @@ try {
         wireSegments: source.items.filter((i) => i.NodeName === 'wire').length,
       });
       const result = records.at(-1);
-      console.log(`${name} · ${mode} · p95 ${result.warmP95Ms.toFixed(0)} ms`);
+      console.log(`${name} · ${strength} · p95 ${result.warmP95Ms.toFixed(0)} ms`);
     }
   }
   await fs.writeFile(output, JSON.stringify({
     head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     os: os.type() + ' ' + os.release(), node: process.version,
     chromium: browser.version(), cpu: os.cpus()[0]?.model, memoryBytes: os.totalmem(),
-    measurement: 'Preview click to first visible verified preview or result. The app creates a fresh worker for each trial.',
+    measurement: 'Apply click to the first frame with the verified layout or a status message. Each trial loads the original drawing and creates a fresh worker.',
     records,
   }, null, 2) + '\n');
 } finally {

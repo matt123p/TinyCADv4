@@ -67,10 +67,7 @@ async function openDrawing(page, name = 'Layout test') {
   await expect.poll(async () => (await snapshot(page)).drawing.sheets[0].name).toBe(name);
 }
 async function runLayout(page, timeout = 10000) {
-  await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
-  const apply = dialog(page).getByRole('button', { name: 'Apply', exact: true });
-  await expect(apply).toBeEnabled({ timeout });
-  await apply.click();
+  await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0, { timeout });
 }
 function geometry(items) {
@@ -112,7 +109,7 @@ for (const [slug, name, duplicateReferences] of [
   ['nand-chain', 'NAND chain', true],
 ]) {
   const scope = duplicateReferences ? ' with duplicate references in Selected Items' : ' with repeated pin numbers';
-  test(`Compose previews, applies, saves and reopens ${name}${scope} through the editor`, async ({ page }, info) => {
+  test(`High Auto-layout applies, saves and reopens ${name}${scope}`, async ({ page }) => {
     const fixture = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
     const xml = duplicateReferences ? fixture.replaceAll(/value="U\d+" description="Ref"/g,
       'value="U?" description="Ref"') : fixture.replaceAll('number="2"', 'number="1"');
@@ -124,13 +121,8 @@ for (const [slug, name, duplicateReferences] of [
     await openDialog(page);
     if (duplicateReferences)
       await expect(dialog(page).getByRole('radio', { name: 'Selected Items', exact: true })).toBeChecked();
-    await dialog(page).getByRole('radio', { name: 'Compose schematic', exact: true }).check();
-    await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
-    await expect(dialog(page).getByRole('img', { name: 'Verified preview' })).toBeVisible();
-    expect(await snapshot(page)).toEqual(before);
-    await dialog(page).screenshot({ path: info.outputPath(`${slug}-preview.png`) });
-    await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(dialog(page)).toHaveCount(0);
+    await dialog(page).getByRole('radio', { name: 'High', exact: true }).check();
+    await runLayout(page);
     const applied = await snapshot(page);
     expect(applied.drawing.sheets[0].items).not.toEqual(before.drawing.sheets[0].items);
     if (duplicateReferences) {
@@ -177,7 +169,7 @@ test('toolbar opens the explanation, scopes, levels and default settings', async
   await expect(dialog(page).getByRole('radio', { name: 'Selected Items', exact: true })).toBeDisabled();
   await expect(dialog(page).getByRole('radio', { name: 'Medium', exact: true })).toBeChecked();
   for (const [level, description] of [
-    ['High', 'Allows all components to move, and adjusts wires and labels.'],
+    ['High', 'Can try a fresh arrangement and redraw the wiring.'],
     ['Medium', 'Allows up to two large components to move, while adjusting smaller components, wires, and labels.'],
     ['Low', 'Keeps large components fixed, while adjusting smaller components, wires, and labels.'],
   ]) {
@@ -191,7 +183,7 @@ test('toolbar opens the explanation, scopes, levels and default settings', async
 test('a real worker reports a no-op without changing a blank drawing', async ({ page }) => {
   const before = await snapshot(page);
   await openDialog(page);
-  await dialog(page).getByRole('button', { name: 'Preview', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog(page).getByRole('status')).toHaveText('No layout improvements were found.');
   const after = await snapshot(page);
   expect(after.drawing).toEqual(before.drawing);
@@ -259,7 +251,7 @@ test('auto-layout is hidden while editing library symbols', async ({ page }) => 
 });
 
 for (const running of [false, true]) {
-  test(`Cancel ${running ? 'during computation' : 'before Go'} leaves the drawing and history untouched`, async ({ page }) => {
+  test(`Cancel ${running ? 'during computation' : 'before Apply'} leaves the drawing and history untouched`, async ({ page }) => {
     await openDrawing(page);
     const before = await snapshot(page);
     await openDialog(page);
@@ -267,7 +259,7 @@ for (const running of [false, true]) {
       // Both clicks occur in one task, before any worker response can be handled.
       await dialog(page).evaluate(node => {
         const buttons = [...node.querySelectorAll('button')];
-        buttons.find(button => button.textContent === 'Preview').click();
+        buttons.find(button => button.textContent === 'Apply').click();
         buttons.find(button => button.textContent === 'Cancel').click();
       });
     } else await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -290,7 +282,7 @@ test('Escape dismisses the dialog without changing the drawing', async ({ page }
 test('changing the document during computation discards the pending result', async ({ page }) => {
   await openDrawing(page); await openDialog(page);
   await dialog(page).evaluate(node => {
-    [...node.querySelectorAll('button')].find(button => button.textContent === 'Preview').click();
+    [...node.querySelectorAll('button')].find(button => button.textContent === 'Apply').click();
     window.layoutTest.replaceSheet();
   });
   const replaced = await snapshot(page);

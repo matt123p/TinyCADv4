@@ -1,7 +1,7 @@
 import { NetlistGenerator } from '../io/netlists/netlistGenerator';
 import { updateSymbol } from '../manipulators/updateSymbol';
 import { dsnSheet } from '../model/dsnDrawing';
-import { DocItem, DocItemTypes as T, dsnSymbol, dsnSymbolHint, dsnWire } from '../model/dsnItem';
+import { Coordinate, DocItem, DocItemTypes as T, dsnSymbol, dsnSymbolHint, dsnWire } from '../model/dsnItem';
 import { makeNetForSheet } from '../web-worker/netlist';
 import { UtilityService } from '../util/utilityService';
 import { hasUnverifiedAttachments } from './equivalence';
@@ -19,6 +19,7 @@ export interface ComposeIsland {
   readonly netType?: string;
   readonly frozen: boolean;
   readonly boundaries: readonly Point[];
+  readonly junctionBranches?: ReadonlyMap<string, number>;
 }
 
 export interface ComposeProblem {
@@ -29,6 +30,37 @@ export interface ComposeProblem {
   readonly titleBlock: boolean;
   readonly grid: number;
   readonly pinLead: number;
+  readonly selectionOrigin?: Point;
+}
+
+const hasEnd = (wire: dsnWire, at: Coordinate) => wire.d_points.some((p) => same(p, at));
+const onWire = (wire: dsnWire, at: Coordinate) => onSegment(at, wire.d_points[0], wire.d_points[1]);
+
+function wireRays(wires: dsnWire[], at: Point) {
+  return new Set(wires.filter((wire) => onWire(wire, at)).flatMap(({ d_points }) =>
+    d_points.filter((p) => !same(p, at)).map(([x, y]) => [Math.sign(x - at[0]), Math.sign(y - at[1])].join(',')),
+  )).size;
+}
+
+/** Split a mixed net at fixed sections so each editable branch can be routed. */
+function editableSections(wires: dsnWire[], joins: Point[]): dsnWire[][] {
+  const unseen = new Set(wires);
+  const sections: dsnWire[][] = [];
+  for (const start of unseen) {
+    unseen.delete(start);
+    const section = [start];
+    for (const wire of section) {
+      const taps = joins.filter((at) => onWire(wire, at));
+      for (const next of unseen) {
+        if (wire.d_points.some((p) => hasEnd(next, p)) || taps.some((p) => onWire(next, p))) {
+          unseen.delete(next);
+          section.push(next);
+        }
+      }
+    }
+    sections.push(section);
+  }
+  return sections;
 }
 
 export function extractComposeProblem(sheet: dsnSheet, options: LayoutOptions): ComposeProblem | null {
@@ -51,7 +83,6 @@ export function extractComposeProblem(sheet: dsnSheet, options: LayoutOptions): 
   }, builder, false);
 
   const immovable = new Set<number>();
-  const frozenDots = new Set<number>();
   const routedWires = new Set<number>();
   const routedDots = new Set<number>();
   const islands: ComposeIsland[] = [];
@@ -96,87 +127,89 @@ export function extractComposeProblem(sheet: dsnSheet, options: LayoutOptions): 
       if (terminals.size > 1 || dots.size) pinTerminals.forEach(({ id }) => immovable.add(id));
       continue;
     }
-    const wireIds = [...wires.keys()];
-    const dotIds = [...dots];
     const wireItems = [...wires.values()];
     const editable = wireItems.filter(({ _id }) => canMove(_id));
-    const unselected = wireItems.filter(({ _id }) => !canMove(_id));
-    const contains = (wire: dsnWire, at: Point) => onSegment(at, wire.d_points[0], wire.d_points[1]);
-    const onWire = (list: dsnWire[], at: Point) => list.some((wire) => contains(wire, at));
-    const boundaryDots = [...dotPoints].filter(([, at]) => onWire(unselected, at));
-    const keepDots = new Set(boundaryDots.map(([id]) => id));
-    const boundaries = new Map<string, Point>();
-    const anchors = [
-      ...unselected.flatMap(({ d_points }) => d_points.map(point)),
-      ...editable.flatMap(({ d_points }) => d_points.map(point)),
-    ];
-    for (const at of anchors) {
-      const endsOn = (list: dsnWire[]) => list.some(({ d_points }) => d_points.some((p) => same(p, at)));
-      if (endsOn(unselected) && endsOn(editable)) boundaries.set(at.join(','), at);
+    if (!editable.length || wireItems.some(({ d_points }) => d_points.length !== 2 ||
+        !onSegment(d_points[0], d_points[0], d_points[1]))) {
+      pinTerminals.forEach(({ id }) => immovable.add(id));
+      islands.push({ terminals: [...terminals.keys()], wireIds: [...wires.keys()],
+        dotIds: [...dots], frozen: true, boundaries: [] });
+      continue;
     }
-    for (const [, at] of boundaryDots) {
-      if (onWire(editable, at)) boundaries.set(at.join(','), at);
+
+    const fixed = wireItems.filter(({ _id }) => !canMove(_id));
+    const touchesFixed = (at: Coordinate) => fixed.some((wire) => onWire(wire, at));
+    for (const [terminal, at] of terminals) {
+      if (terminal.kind === 'pin' && touchesFixed(at)) immovable.add(terminal.id);
     }
-    const reachable = editable.slice(0, 1);
-    const unseen = new Set(unselected.length ? editable.slice(1) : []);
-    for (let i = 0; i < reachable.length; i++) {
-      const wire = reachable[i];
-      for (const other of unseen) {
-        const connected = wire.d_points.some((p) => other.d_points.some((q) => same(p, q))) ||
-          [...dotPoints.values()].some((at) => contains(wire, at) && contains(other, at));
-        if (connected) {
-          reachable.push(other);
-          unseen.delete(other);
+    const joins = [...dotPoints.values(), ...terminals.values()];
+    const sections = fixed.length ? editableSections(editable, joins) : [editable];
+    for (const section of sections) {
+      const touchesSection = (at: Coordinate) => section.some((wire) => onWire(wire, at));
+      const sectionDots = [...dotPoints].filter(([, at]) => touchesSection(at));
+      const keepDots = sectionDots.filter(([id, at]) => !canMove(id) || touchesFixed(at));
+      const junctionBranches = new Map(keepDots.map(([, at]) => [at.join(','),
+        Math.max(1, Math.min(wireRays(section, at), 3 - wireRays(fixed, at))),
+      ]));
+      const boundaryPoints = [
+        ...keepDots.map(([, at]) => at),
+        ...section.flatMap(({ d_points }) => d_points.filter(touchesFixed).map(point)),
+        ...fixed.flatMap(({ d_points }) => d_points.filter(touchesSection).map(point)),
+        ...joins.filter((at) => touchesFixed(at) && touchesSection(at)),
+      ];
+      const boundaries = new Map(boundaryPoints.map((at) => [at.join(','), at]));
+      const sectionTerminals = [...terminals].filter(([, at]) => !fixed.length || touchesSection(at));
+      const routeTerminals = sectionTerminals.map(([terminal]) => terminal);
+      for (const at of boundaries.values()) {
+        // A movable pin that coincides with a fixed dot needs a separate port at
+        // the dot, while a stationary label or power terminal already serves as one.
+        if (!sectionTerminals.some(([terminal, p]) => terminal.kind === 'point' && same(p, at)))
+          routeTerminals.push({ kind: 'point', point: at });
+      }
+      const ends = new Map<string, { at: Point; count: number }>();
+      for (const { d_points } of section) {
+        for (const p of d_points) {
+          const end = p.join(',');
+          ends.set(end, { at: point(p), count: (ends.get(end)?.count ?? 0) + 1 });
         }
       }
-    }
-    const routeTerminals: ComposeTerminal[] = [];
-    for (const [terminal, at] of terminals) {
-      if (terminal.kind === 'pin' && onWire(unselected, at)) immovable.add(terminal.id);
-      if (!unselected.length || onWire(editable, at)) routeTerminals.push(terminal);
-    }
-    for (const at of boundaries.values()) {
-      if (![...terminals.values()].some((p) => same(p, at))) routeTerminals.push({ kind: 'point', point: at });
-    }
-    const types = new Set(editable.map((wire) => wire.net_type));
-    const ends = new Map<string, { at: Point; count: number }>();
-    for (const wire of editable) {
-      for (const p of wire.d_points) {
-        const entry = ends.get(p.join(',')) ?? { at: point(p), count: 0 };
-        ends.set(p.join(','), { at: entry.at, count: entry.count + 1 });
+      for (const [end, { at, count }] of ends) {
+        if (count === 1 && !boundaries.has(end) && !joins.some((p) => same(p, at)))
+          routeTerminals.push({ kind: 'point', point: at });
       }
+      const frozen = !pinTerminals.length || routeTerminals.length < 2 ||
+        new Set(section.map((wire) => wire.net_type)).size !== 1 || (fixed.length > 0 && !boundaries.size);
+      if (frozen) {
+        for (const [terminal] of sectionTerminals) {
+          if (terminal.kind === 'pin') immovable.add(terminal.id);
+        }
+      } else {
+        section.forEach(({ _id }) => routedWires.add(_id));
+        const fixedIds = new Set(keepDots.map(([id]) => id));
+        sectionDots.forEach(([id]) => { if (!fixedIds.has(id)) routedDots.add(id); });
+      }
+      islands.push({
+        terminals: frozen ? sectionTerminals.map(([terminal]) => terminal) : routeTerminals,
+        wireIds: section.map(({ _id }) => _id), dotIds: sectionDots.map(([id]) => id),
+        frozen, netType: section[0].net_type, boundaries: [...boundaries.values()], junctionBranches,
+      });
     }
-    for (const { at, count } of ends.values()) {
-      if (count === 1 && !boundaries.has(at.join(',')) &&
-          ![...terminals.values(), ...dotPoints.values()].some((p) => same(p, at)))
-        routeTerminals.push({ kind: 'point', point: at });
-    }
-    const frozen = !pinTerminals.length || routeTerminals.length < 2 || types.size !== 1 ||
-      wireItems.some(({ d_points }) => d_points.length !== 2 ||
-        !onSegment(d_points[0], d_points[0], d_points[1])) ||
-      unseen.size > 0 || (unselected.length > 0 && !boundaries.size) ||
-      dotIds.some((id) => !canMove(id) && !keepDots.has(id));
-    if (frozen) {
-      pinTerminals.forEach(({ id }) => immovable.add(id));
-      dotIds.forEach((id) => frozenDots.add(id));
-    } else {
-      editable.forEach(({ _id }) => routedWires.add(_id));
-      dotIds.filter((id) => !keepDots.has(id)).forEach((id) => routedDots.add(id));
-    }
-    islands.push({
-      terminals: frozen ? [...terminals.keys()] : routeTerminals,
-      wireIds, dotIds, frozen, netType: editable[0]?.net_type, boundaries: [...boundaries.values()],
-    });
   }
 
   const movable: dsnSymbol[] = [];
   const fixed: DocItem[] = [];
+  const origins: Point[] = [];
   for (const item of sheet.items) {
     if (item.NodeName === T.Symbol && canMove(item._id) && !immovable.has(item._id)) {
+      origins.push(point(item.point));
       movable.push(refresh({ ...item, point: [0, 0] }) as dsnSymbol);
-    } else if (!routedWires.has(item._id) && (!routedDots.has(item._id) || frozenDots.has(item._id))) {
+    } else if (!routedWires.has(item._id) && !routedDots.has(item._id)) {
       fixed.push(item);
     }
   }
-  return { movable, fixed, islands, page: point(sheet.details.page_size), titleBlock: sheet.details.show_details, grid, pinLead };
+  const selectionOrigin: Point | undefined = selected && origins.length ? [
+    Math.min(...origins.map(([x]) => x)), Math.min(...origins.map(([, y]) => y)),
+  ] : undefined;
+  return { movable, fixed, islands, page: point(sheet.details.page_size), titleBlock: sheet.details.show_details, grid, pinLead,
+    selectionOrigin };
 }

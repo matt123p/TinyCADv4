@@ -166,6 +166,9 @@ class Search {
     }
     return analysis;
   }
+  editableWirePaths(ports?: ReturnType<typeof pins>) {
+    return wirePaths(this.sheet, ports, (wire) => movable(wire, this.o));
+  }
   available() {
     if (this.o.cancelled?.()) {
       this.stopped = 'cancelled';
@@ -482,8 +485,7 @@ function simplifyBacktracks(search: Search) {
   let improved = true;
   while (improved && search.available()) {
     improved = false;
-    for (const path of wirePaths(search.sheet)) {
-      if (!path.members.every((w) => movable(w, search.o))) continue;
+    for (const path of search.editableWirePaths()) {
       const ps = clean(path.points);
       for (let i = 0; i + 3 < ps.length; i++) {
         const [a, b, c, d] = ps.slice(i, i + 4);
@@ -517,12 +519,8 @@ function simplifyBacktracks(search: Search) {
 
 function routeWires(search: Search) {
   straightenFreeTails(search);
-  for (const path of wirePaths(search.sheet)) {
-    if (
-      path.members.length < 2 ||
-      !path.members.every((w) => movable(w, search.o))
-    )
-      continue;
+  for (const path of search.editableWirePaths()) {
+    if (path.members.length < 2) continue;
     const ps = path.points;
     for (const route of routeCandidates(
       search.sheet,
@@ -562,9 +560,8 @@ function routeWires(search: Search) {
  * removing elbows left behind after components move away from obstacles. */
 function straightenFreeTails(search: Search) {
   const ports = symbols(search.sheet).flatMap(pins);
-  for (const path of wirePaths(search.sheet)) {
+  for (const path of search.editableWirePaths(ports)) {
     if (!search.available()) return;
-    if (!path.members.every((w) => movable(w, search.o))) continue;
     const ends = [path.points[0], path.points[path.points.length - 1]];
     const attached = ends.map((p) => ports.filter((port) => same(port.p, p)));
     const start =
@@ -642,8 +639,7 @@ function straightenFreeTails(search: Search) {
 
 function routeBundles(search: Search) {
   const { o } = search;
-  for (const group of wireBundles(search.sheet)) {
-    if (!group.every((w) => w.members.every((m) => movable(m, o)))) continue;
+  for (const group of wireBundles(search.sheet, search.editableWirePaths())) {
     const first = group[0].points,
       axis =
         Math.abs(first[0][0] - first[first.length - 1][0]) >=
@@ -695,9 +691,9 @@ function repairWirePaths(search: Search) {
       d.code === 'wire-body' || d.code === 'wire-pin' ? d.itemIds.slice(0, 1) : []));
   let obstructed = problemWires();
   const ports = symbols(search.sheet).flatMap(pins);
-  for (const path of wirePaths(search.sheet)) {
+  for (const path of search.editableWirePaths(ports)) {
     if (!search.available()) return;
-    if (!path.members.some(w => obstructed.has(w._id)) || !path.members.every(w => movable(w, o))) continue;
+    if (!path.members.some(w => obstructed.has(w._id))) continue;
     const original = search.sheet;
     const ids = new Set(path.members.map(w => w._id));
     const routingSheet = { ...search.sheet, items: search.sheet.items.filter(item =>

@@ -52,7 +52,8 @@ export function routeCompose(
       hotspots.push(...ports.map(({ p }) => p));
       const { body, pinStems } = symbolArtwork(item);
       obstacles.push({ bounds: body }, ...pinStems.map(({ bounds }) => ({ bounds })));
-    } else if (item.NodeName === T.NoConnect || item.NodeName === T.Power || item.NodeName === T.Label) {
+    } else if (item.NodeName === T.NoConnect || item.NodeName === T.Power || item.NodeName === T.Label ||
+        item.NodeName === T.Junction) {
       const contact = point(item.point);
       hotspots.push(contact);
       const bounds = bodyRect(item);
@@ -91,21 +92,26 @@ export function routeCompose(
       ] } : null;
     });
     if (sourcePorts.some((p) => p === null)) return null;
+    const minimumDegree = (at: Point) => island.junctionBranches?.get(at.join(',')) ?? 0;
     const ports = [...new Map(sourcePorts.map((p) => [p.at.join(','), p])).values()]
-      .sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]);
+      .sort((a, b) => minimumDegree(b.at) - minimumDegree(a.at) || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
     if (ports.length < 2) return null;
     const root = ports.shift();
     const tree: Edge[] = [];
     const attached = new Set<string>();
+    const branchCount = (at: Point) => tree.filter((edge) => atEnd(at, edge)).length;
+    const needsBranch = (at: Point) => {
+      const minimum = minimumDegree(at);
+      return Number(minimum > 0 && branchCount(at) < minimum);
+    };
 
     while (ports.length) {
       if (!available()) return null;
       const goals = new Map<string, { port: Port; split?: Edge }>();
       const next = ports.shift();
       const addGoal = (at: Point, split?: Edge) => {
-        if (attached.has(at.join(','))) return;
-        const degree = tree.filter((edge) => atEnd(at, edge)).length;
-        if (!goals.has(at.join(',')) && degree < 3) goals.set(at.join(','), { port: { at, lead: at }, split });
+        if (attached.has(at.join(',')) && !needsBranch(at)) return;
+        if (!goals.has(at.join(',')) && branchCount(at) < 3) goals.set(at.join(','), { port: { at, lead: at }, split });
       };
       if (!tree.length) goals.set(root.at.join(','), { port: root });
       for (const edge of tree) {
@@ -117,14 +123,14 @@ export function routeCompose(
         const mid: Point = [snap((edge.a[0] + edge.b[0]) / 2, grid), snap((edge.a[1] + edge.b[1]) / 2, grid)];
         if (!atEnd(mid, edge) && onSegment(mid, edge.a, edge.b)) addGoal(mid, edge);
       }
-      let best: { edges: Edge[]; cost: number; split?: Edge; at: Point };
+      let best: { edges: Edge[]; cost: number; priority: number; split?: Edge; at: Point };
       const clear = (edge: Edge, target: Point, last: boolean) =>
         onSegment(edge.a, edge.a, edge.b) &&
         ![edge.a, edge.b].some(([x, y]) => x < 17 || y < 17 || x > width - 17 || y > height - 17) &&
         !tree.some((existing) => wireContact(edge, existing, true, last ? target : undefined)) &&
         !foreign.some((existing) => {
           const boundary = island.boundaries.find((at) => atEnd(at, edge) &&
-            (same(at, next.at) || same(at, target)));
+            (same(at, next.at) || same(at, target)) && onSegment(at, existing.a, existing.b));
           return wireContact(edge, existing, false, boundary);
         }) &&
         !hotspots.some((p) => !same(p, next.at) && !same(p, target) && onSegment(p, edge.a, edge.b)) &&
@@ -142,10 +148,12 @@ export function routeCompose(
         if (edges.some((edge, i) => !clear(edge, end.at, i === edges.length - 1) ||
           (i > 1 && edges.slice(0, i - 1).some((previous) => wireContact(edge, previous, true))))) return;
         const cost = edges.reduce((length, { a, b }) => length + distance(a, b), 0) + edges.length * grid * 2;
-        if (!best || cost < best.cost) best = { edges, cost, split: goal.split, at: end.at };
+        const priority = needsBranch(end.at);
+        if (!best || priority > best.priority || (priority === best.priority && cost < best.cost))
+          best = { edges, cost, priority, split: goal.split, at: end.at };
       };
       const nearest = [...goals.values()].sort((a, b) =>
-        distance(next.lead, a.port.lead) - distance(next.lead, b.port.lead),
+        needsBranch(b.port.at) - needsBranch(a.port.at) || distance(next.lead, a.port.lead) - distance(next.lead, b.port.lead),
       ).slice(0, 16);
       for (const goal of nearest) {
         const a = next.lead, b = goal.port.lead;
@@ -178,6 +186,7 @@ export function routeCompose(
       attached.add(root.at.join(','));
       attached.add(next.at.join(','));
     }
+    if (sourcePorts.some(({ at }) => needsBranch(at))) return null;
     const degree = new Map<string, { p: Point; n: number }>();
     for (const { a, b } of tree) for (const p of [a, b]) {
       const k = p.join(',');

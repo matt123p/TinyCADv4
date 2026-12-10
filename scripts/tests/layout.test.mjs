@@ -163,6 +163,28 @@ test('Compose reports a fixed boundary when all attached wires are locked', asyn
   assert.equal(api.composeLayout(source, { lockedIds }).reason, 'fixed-boundary');
 });
 
+for (const excludeWire of [false, true]) {
+  test(`Compose redraws selected components around ${excludeWire ? 'a fixed stretch of wire' : 'an unselected junction'}`, async () => {
+    const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
+    const source = drawing.sheets[0];
+    const tap = source.items.find((item) => item.NodeName === 'junction');
+    const fixedWire = excludeWire && source.items.find((item) => item.NodeName === 'wire' &&
+      item.d_points.every(([x, y]) => x <= tap.point[0] && y === tap.point[1]));
+    const selectedIds = source.items.filter((item) => item !== fixedWire &&
+      ['symbol', 'wire'].includes(item.NodeName)).map((item) => item._id);
+    const problem = api.extractComposeProblem(source, { selectedIds });
+    assert.equal(problem.movable.length, 2);
+    const result = api.composeLayout(source, { selectedIds, timeLimitMs: 5000 });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.ok(result.changes.some(({ before }) => before?.NodeName === 'symbol'));
+    assert.ok(result.changes.every(({ id, before }) => !before || selectedIds.includes(id)));
+    assert.deepEqual(result.sheet.items.filter((item) => item.NodeName === 'junction' &&
+      item.point.join() === tap.point.join()), [tap]);
+    if (fixedWire) assert.ok(result.sheet.items.includes(fixedWire));
+    assert.equal(api.verifyNativeLayout(drawing, source, result.changes).ok, true);
+  });
+}
+
 test('Compose uses an unselected T junction as a fixed routing boundary', async () => {
   const drawing = await api.decodeDrawing(await readFile(new URL('./fixtures/layout/rc-low-pass.dsn', import.meta.url)));
   const source = drawing.sheets[0];
@@ -1692,11 +1714,22 @@ test('a fixed branch along a reversal remains connected while a neighbouring det
   assert.ok(api.sameConnectivity(input, r.sheet, r.wireOrigins));
 });
 
-test('local reversal removal respects locks, selections, cancellation and evaluation budgets', () => {
+test('cleanup can simplify the editable part of a wire chain at a selection boundary', () => {
   const input = backtrackFixture();
   for (const options of [
     { lockedIds: [13] },
     { selectedIds: [10, 11, 12, 14, 15, 16] },
+  ]) {
+    const r = solve(input, { phases: ['routing'], ...options });
+    assert.ok(r.after.metrics.bends < r.before.metrics.bends);
+    assert.equal(r.sheet.items.find((item) => item._id === 13), input.items.find((item) => item._id === 13));
+    assert.ok(api.sameConnectivity(input, r.sheet, r.wireOrigins));
+  }
+});
+
+test('local reversal removal respects cancellation and evaluation budgets', () => {
+  const input = backtrackFixture();
+  for (const options of [
     { maxEvaluations: 0 },
     { maxPasses: 0 },
     { cancelled: () => true },
