@@ -20,6 +20,12 @@ export interface docDrawing {
   altStore: altStore;
 }
 
+function isAnnotationEdit(action: AppActionTypes, state: docStore) {
+  return action.type === DialogActionTypes.SetAnnotate ||
+    (action.type === MenuActionTypes.MenuEditor && state.view.menu_command === 'reference_painter' &&
+      (action.event_name === 'lbuttondown' || action.event_name === 'rbuttonup'));
+}
+
 const reduceWithHistory = undoable(DocStoreReducer, {
   filter: (
     action: AppActionTypes,
@@ -37,6 +43,7 @@ const reduceWithHistory = undoable(DocStoreReducer, {
       (action.type === SymbolActionTypes.SymbolEditSymbol &&
         currentState.editSymbol?.Attributes !== previousHistory._latestUnfiltered?.editSymbol?.Attributes);
     let undoCheckpoint = now.getTime() - lastEvent.getTime() > 500;
+    if (isAnnotationEdit(action, currentState)) undoCheckpoint = true;
     if (action.type === MenuActionTypes.MenuSetStyle && action.style.image) undoCheckpoint = true;
     if (action.type.startsWith('simulation/') || action.type === MenuActionTypes.MenuCommand || action.type === DocActionTypes.ApplyAutoLayout || action.type === DocActionTypes.ApplyChatEdit || action.type === DocActionTypes.ApplyChatLibrary) {
       undoCheckpoint = true;
@@ -83,7 +90,8 @@ export function DocStoreWithHistory(
   state: StateWithHistory<docStore> | undefined,
   action: AppActionTypes,
 ): StateWithHistory<docStore> {
-  if (state && (action.type === DocActionTypes.SetBomColumns ||
+  if (state && (isAnnotationEdit(action, state.present) ||
+      action.type === DocActionTypes.SetBomColumns ||
       action.type === DocActionTypes.SetBomColumnWidth ||
       action.type === SymbolActionTypes.SetPropertyFonts ||
       (action.type === SymbolActionTypes.SymbolEditSymbol &&

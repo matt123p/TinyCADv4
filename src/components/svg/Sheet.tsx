@@ -66,6 +66,7 @@ interface TSheetProps {
   display_add: boolean;
   add: DocItem;
   cursor: string;
+  paintingReferences: boolean;
   page_size: Coordinate;
   details: SheetDetails;
   hover_obj: DocItem | DocItem[];
@@ -252,6 +253,13 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   componentDidUpdate(prevProps: TSheetProps) {
     // Re-attach resize observer if the div ref changed
     this.attachResizeObserver();
+
+    if (this.props.paintingReferences && !prevProps.paintingReferences) {
+      // Let the dialog finish restoring focus before enabling canvas shortcuts.
+      requestAnimationFrame(() => {
+        if (this.props.paintingReferences) this._div?.focus({ preventScroll: true });
+      });
+    }
 
     if (prevProps.zoom !== this.props.zoom) {
       this.applyPendingZoomAnchor();

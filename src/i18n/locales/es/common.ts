@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Historial de chats",
+      "backToChatHistory": "Volver al historial de chats",
+      "noChatHistoryYet": "Aún no hay historial de chats",
       "continueSavedChat": "Continuar el chat",
       "projectChatHistoryLoadFailed": "No se pudo cargar el historial de chat.",
       "projectChatHistorySaveFailed": "No se pudo guardar el historial de chat.",
@@ -1615,6 +1618,13 @@ const common = {
     place: 'Colocar {{file}}',
   },
   autoLayout: {
+    attachments: "La distribución automática no está disponible en hojas con conexiones a buses o conexiones jerárquicas.",
+    fixedBoundary: "No se pudo mejorar la distribución sin mover las conexiones fijas.",
+    routingFailed: "No se encontró una ruta libre para la nueva distribución.",
+    quality: "La nueva distribución añadiría un conflicto al dibujo.",
+    identity: "No se pudo identificar de forma inequívoca cada componente y cada pin físico.",
+    timedOut: "Se agotó el tiempo para la distribución. Prueba con una selección más pequeña.",
+    electrical: "La distribución propuesta no superó la comprobación de conectividad integrada.",
     title: "Distribución automática",
     explanation: "Reorganiza componentes, ordena cables y recoloca etiquetas conservando las conexiones eléctricas. Con los elementos seleccionados, todo lo que queda fuera de la selección permanece fijo. El resultado se puede deshacer en un paso.",
     scope: "Aplicar a",
@@ -1738,7 +1748,7 @@ const common = {
     clipboardFailure: { title: 'No se puede acceder al portapapeles', message1: 'Esta aplicación no puede acceder directamente al portapapeles. Las versiones recientes de Chrome, Edge y Safari ofrecen una mejor experiencia.', message2: 'Aún puedes usar el portapapeles con Ctrl-X, Ctrl-V y Ctrl-C o Cmd-X, Cmd-V y Cmd-C' },
     ioFailure: { title: 'No se puede acceder al archivo', message: 'La operación de archivo falló. Verifica tu conexión a Internet, inicia sesión correctamente e inténtalo de nuevo.' },
     editSheet: { renameTitle: 'Renombrar hoja', newTitle: 'Nueva hoja', sheetName: 'Nombre de la hoja' },
-    annotate: { title: 'Anotar símbolos', action: 'Acción', addReferences: 'Agregar referencias', removeReferences: 'Eliminar referencias', startValue: 'Valor inicial (0 = predeterminado)', references: 'Referencias', allReferences: 'Todas las referencias', unnumberedReferences: 'Referencias sin numerar', referencesMatching: 'Referencias coincidentes', matching: 'Coincidencia', sheets: 'Hojas', thisSheet: 'Esta hoja', allSheets: 'Todas las hojas' },
+    annotate: { title: 'Anotar símbolos', painter: "Asignar referencias con un clic", stopPainter: "Terminar la asignación de referencias", painterHint: "Haz clic en un símbolo de esta hoja para numerarlo. Haz clic derecho para borrar el número. Pulsa Esc para terminar.", action: 'Acción', addReferences: 'Agregar referencias', removeReferences: 'Eliminar referencias', startValue: 'Valor inicial (0 = predeterminado)', references: 'Referencias', allReferences: 'Todas las referencias', unnumberedReferences: 'Referencias sin numerar', referencesMatching: 'Referencias coincidentes', matching: 'Coincidencia', sheets: 'Hojas', thisSheet: 'Esta hoja', allSheets: 'Todas las hojas' },
     colours: { title: 'Colores', sections: { sheet: 'Hoja', schematic: 'Esquemático', annotations: 'Anotaciones' }, items: { background: 'Color de fondo', bus: 'Color de bus', hiddenPin: 'Color de pin oculto', junction: 'Color de unión', label: 'Color de etiqueta', noConnect: 'Color de no conectado', pin: 'Color de pin', power: 'Color de alimentación', wire: 'Color de cable', noteTextFill: 'Relleno del texto de nota', noteTextLine: 'Línea del texto de nota', noteText: 'Texto de nota' }, selected: 'Seleccionado: {{item}}', resetToDefault: 'Restablecer', showLabelConnectionPointMarker: 'Mostrar marcador del punto de conexión de la etiqueta', showLabelConnectionPointMarkerHelp: 'Muestra el pequeño rectángulo rojo que indica el punto de conexión de una etiqueta.' },
     pageSize: { title: 'Tamaño de página', paperSize: 'Tamaño de papel', orientation: 'Orientación', portrait: 'Vertical', landscape: 'Horizontal', width: 'Ancho', height: 'Alto' },
     settings: { title: 'Configuración', grid: 'Cuadrícula', showGrid: 'Mostrar cuadrícula', snapToGrid: 'Ajustar a cuadrícula', gridSpacing: 'Espaciado de cuadrícula', normalGridSpacing: 'Espaciado normal', fineGridSpacing: 'Espaciado fino', userGridSpacing: 'Espaciado personalizado', units: 'Unidades', millimeters: 'mm', inches: 'Pulgadas' },

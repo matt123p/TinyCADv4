@@ -462,6 +462,17 @@ const ScrollableToolbarWrapper: React.FC<{ children: React.ReactNode; className?
   );
 };
 
+function ToolbarSurface({ children, label }: { children: React.ReactNode; label?: string }) {
+  const styles = useStyles();
+  return (
+    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
+      <FluentToolbar className={styles.toolbarContent} aria-label={label}>
+        {children}
+      </FluentToolbar>
+    </ScrollableToolbarWrapper>
+  );
+}
+
 export function EditorToolbarFrame({
   children,
   label,
@@ -477,8 +488,7 @@ export function EditorToolbarFrame({
   const { t, i18n } = useTranslation();
   const currentLanguage = normalizeLanguageCode(i18n.language);
   return (
-    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-      <FluentToolbar className={styles.toolbarContent} aria-label={label}>
+    <ToolbarSurface label={label}>
         {children}
         <div className={styles.spacer} />
         {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') && onToggleChat && (
@@ -569,8 +579,7 @@ export function EditorToolbarFrame({
             </MenuPopover>
           </Menu>
         )}
-      </FluentToolbar>
-    </ScrollableToolbarWrapper>
+    </ToolbarSurface>
   );
 }
 
@@ -637,6 +646,17 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
     onAbout: () => { props.dispatch(actionSelectDialog('about', null)); },
   };
   const m = props.menu_command;
+
+  if (m === 'reference_painter') {
+    return (
+      <ToolbarSurface label={t('dialogues.annotate.title')}>
+        <ToolbarButton icon={<DismissRegular />} onClick={() => props.dispatch(actionCommand('escape'))}>
+          {t('dialogues.annotate.stopPainter')}
+        </ToolbarButton>
+        <span role="status" style={{ whiteSpace: 'nowrap' }}>{t('dialogues.annotate.painterHint')}</span>
+      </ToolbarSurface>
+    );
+  }
 
   // BOM sheet toolbar
   if (props.selected_sheet === -1) {

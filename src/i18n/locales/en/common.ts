@@ -1618,6 +1618,13 @@ const common = {
     place: 'Place {{file}}',
   },
   autoLayout: {
+    attachments: "Layout is unavailable on sheets with bus or hierarchy attachments.",
+    fixedBoundary: "No layout improvement could keep the fixed connections in place.",
+    routingFailed: "No clear route was found for the new arrangement.",
+    quality: "The new arrangement would add a drawing conflict.",
+    identity: "Layout could not identify each component and physical pin uniquely.",
+    timedOut: "Layout reached its time limit. Try a smaller selection.",
+    electrical: "The proposed layout failed the native connectivity check.",
     title: "Auto-layout",
     explanation: "This tool will rearrange components and tidy up wires and labels.",
     scope: "Apply to",
@@ -1908,6 +1915,9 @@ const common = {
     },
     annotate: {
       title: 'Annotate Symbols',
+      painter: 'Use reference painter',
+      stopPainter: 'Stop reference painter',
+      painterHint: 'Click to number a symbol on this sheet. Right-click to clear it. Esc to finish.',
       action: 'Action',
       addReferences: 'Add References',
       removeReferences: 'Remove references',

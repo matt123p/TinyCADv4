@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Cronologia chat",
+      "backToChatHistory": "Torna alla cronologia chat",
+      "noChatHistoryYet": "Ancora nessuna chat",
       "continueSavedChat": "Riprendi la conversazione",
       "projectChatHistoryLoadFailed": "Impossibile caricare la cronologia delle chat.",
       "projectChatHistorySaveFailed": "Impossibile salvare la cronologia delle chat.",
@@ -1615,6 +1618,13 @@ const common = {
     place: 'Posiziona {{file}}',
   },
   autoLayout: {
+    attachments: "La disposizione automatica non è disponibile sui fogli con collegamenti a bus o collegamenti gerarchici.",
+    fixedBoundary: "Impossibile migliorare la disposizione senza spostare i collegamenti fissi.",
+    routingFailed: "Nessun percorso libero trovato per la nuova disposizione.",
+    quality: "La nuova disposizione aggiungerebbe un conflitto al disegno.",
+    identity: "Impossibile identificare in modo univoco ogni componente e ogni pin fisico.",
+    timedOut: "Tempo scaduto per la disposizione. Prova con una selezione più piccola.",
+    electrical: "La disposizione proposta non ha superato il controllo di connettività integrato.",
     title: "Disposizione automatica",
     explanation: "Riorganizza componenti, fili ed etichette preservando i collegamenti elettrici. Con gli elementi selezionati, tutto ciò che è fuori dalla selezione resta fisso. Il risultato si può annullare in un solo passaggio.",
     scope: "Applica a",
@@ -1738,7 +1748,7 @@ const common = {
     clipboardFailure: { title: 'Impossibile accedere agli appunti', message1: 'Questa applicazione non può accedere direttamente agli appunti. Le versioni più recenti di Chrome, Edge e Safari offrono un’esperienza migliore.', message2: 'Puoi comunque usare gli appunti con Ctrl-X, Ctrl-V e Ctrl-C oppure Cmd-X, Cmd-V e Cmd-C' },
     ioFailure: { title: 'Impossibile accedere al file', message: 'L’operazione sul file non è riuscita. Verifica la connessione Internet e l’accesso, poi riprova.' },
     editSheet: { renameTitle: 'Rinomina foglio', newTitle: 'Nuovo foglio', sheetName: 'Nome foglio' },
-    annotate: { title: 'Annota simboli', action: 'Azione', addReferences: 'Aggiungi riferimenti', removeReferences: 'Rimuovi riferimenti', startValue: 'Valore iniziale (0 = predefinito)', references: 'Riferimenti', allReferences: 'Tutti i riferimenti', unnumberedReferences: 'Riferimenti non numerati', referencesMatching: 'Riferimenti corrispondenti', matching: 'Corrispondenza', sheets: 'Fogli', thisSheet: 'Questo foglio', allSheets: 'Tutti i fogli' },
+    annotate: { title: 'Annota simboli', painter: "Assegna riferimenti con un clic", stopPainter: "Termina assegnazione riferimenti", painterHint: "Fai clic su un simbolo del foglio per numerarlo. Fai clic destro per cancellare il numero. Premi Esc per terminare.", action: 'Azione', addReferences: 'Aggiungi riferimenti', removeReferences: 'Rimuovi riferimenti', startValue: 'Valore iniziale (0 = predefinito)', references: 'Riferimenti', allReferences: 'Tutti i riferimenti', unnumberedReferences: 'Riferimenti non numerati', referencesMatching: 'Riferimenti corrispondenti', matching: 'Corrispondenza', sheets: 'Fogli', thisSheet: 'Questo foglio', allSheets: 'Tutti i fogli' },
     colours: { title: 'Colori', sections: { sheet: 'Foglio', schematic: 'Schema', annotations: 'Annotazioni' }, items: { background: 'Colore di sfondo', bus: 'Colore bus', hiddenPin: 'Colore pin nascosto', junction: 'Colore giunzione', label: 'Colore etichetta', noConnect: 'Colore no-connect', pin: 'Colore pin', power: 'Colore alimentazione', wire: 'Colore filo', noteTextFill: 'Riempimento testo nota', noteTextLine: 'Linea testo nota', noteText: 'Testo nota' }, selected: 'Selezionato: {{item}}', resetToDefault: 'Ripristina predefinito', showLabelConnectionPointMarker: 'Mostra indicatore del punto di connessione dell\'etichetta', showLabelConnectionPointMarkerHelp: 'Mostra il piccolo rettangolo rosso usato per indicare il punto di connessione di un\'etichetta.' },
     pageSize: { title: 'Dimensione pagina', paperSize: 'Formato carta', orientation: 'Orientamento', portrait: 'Verticale', landscape: 'Orizzontale', width: 'Larghezza', height: 'Altezza' },
     settings: { title: 'Impostazioni', grid: 'Griglia', showGrid: 'Mostra griglia', snapToGrid: 'Aggancia alla griglia', gridSpacing: 'Spaziatura griglia', normalGridSpacing: 'Spaziatura normale', fineGridSpacing: 'Spaziatura fine', userGridSpacing: 'Spaziatura personalizzata', units: 'Unità', millimeters: 'mm', inches: 'Pollici' },

@@ -202,7 +202,12 @@ export function DocStoreReducer(
   state: docStore = intialState,
   action: AppActionTypes,
 ): docStore {
-  const next = reduceDocument(state, action);
+  let next = reduceDocument(state, action);
+  if (next.view.menu_command === 'reference_painter' &&
+      (next.view.selected_sheet !== state.view.selected_sheet || action.type === DocActionTypes.SetDocument ||
+       next.editLibrary || next.view.add)) {
+    next = { ...next, view: new updateView().command_escape(next.view, activeSheet(next)).view };
+  }
   const drawing = next.drawing === state.drawing
     ? next.drawing
     : syncSymbolPropertyFonts(next.drawing, state.drawing);
@@ -590,6 +595,8 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
           }
           break;
         }
+        if (action.command === 'reference_painter' &&
+            (state.editLibrary || state.editSymbol || sheet?.hierarchicalSymbol)) break;
         if (action.command) {
           let fname = 'command_' + action.command;
           if (fname in update_view && sheet) {

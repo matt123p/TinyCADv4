@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "聊天记录",
+      "backToChatHistory": "返回聊天记录",
+      "noChatHistoryYet": "暂无聊天记录",
       "continueSavedChat": "继续聊天",
       "projectChatHistoryLoadFailed": "无法加载聊天记录。",
       "projectChatHistorySaveFailed": "无法保存聊天记录。",
@@ -1615,6 +1618,13 @@ const common = {
     place: '放置 {{file}}',
   },
   autoLayout: {
+    attachments: "带有总线连接或层次连接的图页无法使用自动布局。",
+    fixedBoundary: "无法在保持固定连接位置不变的情况下改进布局。",
+    routingFailed: "未找到适合新布局的无障碍布线路径。",
+    quality: "新布局会在图中引入新的冲突。",
+    identity: "无法唯一识别每个元件和物理引脚。",
+    timedOut: "布局超时。请缩小选择范围后重试。",
+    electrical: "建议的布局未通过内置连通性检查。",
     title: "自动布局",
     explanation: "在保持电气连接的同时，重新排列元件、整理导线并调整标签位置。选择“选中项目”时，选区外的所有项目保持不动。结果可以一步撤销。",
     scope: "应用范围",
@@ -1737,7 +1747,7 @@ const common = {
     clipboardFailure: { title: '无法访问剪贴板', message1: '此应用无法直接访问剪贴板。Chrome、Edge 和 Safari 新版本可提供更好的剪贴板体验。', message2: '你仍可通过 Ctrl-X、Ctrl-V、Ctrl-C 或 Cmd-X、Cmd-V、Cmd-C 使用剪贴板' },
     ioFailure: { title: '无法访问文件', message: '文件操作失败。请检查网络连接并确认已正确登录后重试。' },
     editSheet: { renameTitle: '重命名图纸', newTitle: '新建图纸', sheetName: '图纸名称' },
-    annotate: { title: '符号标注', action: '操作', addReferences: '添加位号', removeReferences: '移除位号', startValue: '起始值（0 = 默认）', references: '位号', allReferences: '全部位号', unnumberedReferences: '未编号位号', referencesMatching: '匹配位号', matching: '匹配', sheets: '图纸', thisSheet: '当前图纸', allSheets: '所有图纸' },
+    annotate: { title: '符号标注', painter: "点击分配位号", stopPainter: "结束位号分配", painterHint: "单击此页上的符号进行编号。右键单击可清除编号。按 Esc 键结束。", action: '操作', addReferences: '添加位号', removeReferences: '移除位号', startValue: '起始值（0 = 默认）', references: '位号', allReferences: '全部位号', unnumberedReferences: '未编号位号', referencesMatching: '匹配位号', matching: '匹配', sheets: '图纸', thisSheet: '当前图纸', allSheets: '所有图纸' },
     colours: { title: '颜色', sections: { sheet: '图纸', schematic: '原理图', annotations: '注释' }, items: { background: '背景颜色', bus: '总线颜色', hiddenPin: '隐藏引脚颜色', junction: '连接点颜色', label: '标签颜色', noConnect: '无连接颜色', pin: '引脚颜色', power: '电源颜色', wire: '导线颜色', noteTextFill: '注释文本填充', noteTextLine: '注释文本线条', noteText: '注释文本' }, selected: '已选择：{{item}}', resetToDefault: '重置为默认', showLabelConnectionPointMarker: '显示标签连接点标记', showLabelConnectionPointMarkerHelp: '显示用于指示标签连接点的小红色矩形。' },
     pageSize: { title: '页面尺寸', paperSize: '纸张大小', orientation: '方向', portrait: '纵向', landscape: '横向', width: '宽度', height: '高度' },
     settings: { title: '设置', grid: '网格', showGrid: '显示网格', snapToGrid: '吸附到网格', gridSpacing: '网格间距', normalGridSpacing: '标准网格间距', fineGridSpacing: '细网格间距', userGridSpacing: '用户设置网格间距', units: '单位', millimeters: 'mm', inches: '英寸' },

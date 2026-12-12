@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Historia czatów",
+      "backToChatHistory": "Wróć do historii czatów",
+      "noChatHistoryYet": "Brak historii czatów",
       "continueSavedChat": "Wznów czat",
       "projectChatHistoryLoadFailed": "Nie udało się wczytać historii czatu.",
       "projectChatHistorySaveFailed": "Nie udało się zapisać historii czatu.",
@@ -1615,6 +1618,13 @@ const common = {
     place: 'Umieść {{file}}',
   },
   autoLayout: {
+    attachments: "Automatyczne rozmieszczanie jest niedostępne na arkuszach z połączeniami z magistralą lub połączeniami hierarchicznymi.",
+    fixedBoundary: "Nie udało się poprawić rozmieszczenia bez przesuwania stałych połączeń.",
+    routingFailed: "Nie znaleziono wolnej trasy dla nowego układu.",
+    quality: "Nowe rozmieszczenie spowodowałoby dodatkowy konflikt na rysunku.",
+    identity: "Nie udało się jednoznacznie zidentyfikować każdego elementu i każdego fizycznego wyprowadzenia.",
+    timedOut: "Przekroczono limit czasu rozmieszczania. Spróbuj zaznaczyć mniej elementów.",
+    electrical: "Proponowany układ nie przeszedł wbudowanej kontroli połączeń.",
     title: "Automatyczny układ",
     explanation: "Rozmieść elementy, uporządkuj przewody i etykiety, zachowując połączenia elektryczne. Dla zaznaczonych elementów wszystko poza zaznaczeniem pozostaje nieruchome. Wynik można cofnąć w jednym kroku.",
     scope: "Zastosuj do",
@@ -1905,6 +1915,9 @@ const common = {
     },
     annotate: {
       title: 'Numeruj symbole',
+      painter: "Nadawaj oznaczenia kliknięciem",
+      stopPainter: "Zakończ nadawanie oznaczeń",
+      painterHint: "Kliknij symbol na tym arkuszu, aby nadać mu numer. Kliknij prawym przyciskiem myszy, aby usunąć numer. Naciśnij Esc, aby zakończyć.",
       action: 'Działanie',
       addReferences: 'Dodaj oznaczenia',
       removeReferences: 'Usuń oznaczenia',

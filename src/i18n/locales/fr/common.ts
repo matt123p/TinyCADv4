@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Historique des discussions",
+      "backToChatHistory": "Retour à l’historique des discussions",
+      "noChatHistoryYet": "Aucune discussion pour le moment",
       "continueSavedChat": "Reprendre la conversation",
       "projectChatHistoryLoadFailed": "Impossible de charger l’historique des conversations.",
       "projectChatHistorySaveFailed": "Impossible d’enregistrer l’historique des conversations.",
@@ -1615,6 +1618,13 @@ const common = {
     place: 'Placer {{file}}',
   },
   autoLayout: {
+    attachments: "Le placement automatique est indisponible sur les feuilles comportant des connexions à un bus ou des connexions hiérarchiques.",
+    fixedBoundary: "Impossible d’améliorer le placement sans déplacer les connexions fixes.",
+    routingFailed: "Aucun chemin libre n’a été trouvé pour le nouveau placement.",
+    quality: "Le nouveau placement créerait un conflit supplémentaire dans le dessin.",
+    identity: "Impossible d’identifier sans ambiguïté chaque composant et chaque broche physique.",
+    timedOut: "Le délai de placement est dépassé. Essayez une sélection plus petite.",
+    electrical: "Le placement proposé a échoué au contrôle de connectivité intégré.",
     title: "Disposition automatique",
     explanation: "Réorganise les composants, les fils et les étiquettes en préservant les connexions électriques. Avec les éléments sélectionnés, tout ce qui est hors de la sélection reste fixe. Le résultat peut être annulé en une étape.",
     scope: "Appliquer à",
@@ -1738,7 +1748,7 @@ const common = {
     clipboardFailure: { title: 'Impossible d’accéder au presse-papiers', message1: 'Cette application ne peut pas accéder directement au presse-papiers. Les versions récentes de Chrome, Edge et Safari offrent une meilleure expérience.', message2: 'Vous pouvez toujours utiliser le presse-papiers avec Ctrl-X, Ctrl-V, Ctrl-C ou Cmd-X, Cmd-V, Cmd-C' },
     ioFailure: { title: 'Impossible d’accéder au fichier', message: 'L’opération de fichier a échoué. Vérifiez votre accès internet, votre connexion, puis réessayez.' },
     editSheet: { renameTitle: 'Renommer la feuille', newTitle: 'Nouvelle feuille', sheetName: 'Nom de la feuille' },
-    annotate: { title: 'Annoter les symboles', action: 'Action', addReferences: 'Ajouter les références', removeReferences: 'Supprimer les références', startValue: 'Valeur de départ (0 = défaut)', references: 'Références', allReferences: 'Toutes les références', unnumberedReferences: 'Références non numérotées', referencesMatching: 'Références correspondantes', matching: 'Correspondance', sheets: 'Feuilles', thisSheet: 'Cette feuille', allSheets: 'Toutes les feuilles' },
+    annotate: { title: 'Annoter les symboles', painter: "Attribuer les références par clic", stopPainter: "Terminer l’attribution des références", painterHint: "Cliquez sur un symbole de cette feuille pour le numéroter. Un clic droit efface le numéro. Appuyez sur Échap pour terminer.", action: 'Action', addReferences: 'Ajouter les références', removeReferences: 'Supprimer les références', startValue: 'Valeur de départ (0 = défaut)', references: 'Références', allReferences: 'Toutes les références', unnumberedReferences: 'Références non numérotées', referencesMatching: 'Références correspondantes', matching: 'Correspondance', sheets: 'Feuilles', thisSheet: 'Cette feuille', allSheets: 'Toutes les feuilles' },
     colours: { title: 'Couleurs', sections: { sheet: 'Feuille', schematic: 'Schéma', annotations: 'Annotations' }, items: { background: 'Couleur de fond', bus: 'Couleur du bus', hiddenPin: 'Couleur de broche masquée', junction: 'Couleur de jonction', label: 'Couleur de l\'étiquette', noConnect: 'Couleur de no-connect', pin: 'Couleur de broche', power: 'Couleur d\'alimentation', wire: 'Couleur du fil', noteTextFill: 'Remplissage du texte de note', noteTextLine: 'Ligne du texte de note', noteText: 'Texte de note' }, selected: 'Sélectionné : {{item}}', resetToDefault: 'Réinitialiser', showLabelConnectionPointMarker: 'Afficher le marqueur du point de connexion de l\'étiquette', showLabelConnectionPointMarkerHelp: 'Affiche le petit rectangle rouge indiquant le point de connexion d\'une étiquette.' },
     pageSize: { title: 'Taille de page', paperSize: 'Format papier', orientation: 'Orientation', portrait: 'Portrait', landscape: 'Paysage', width: 'Largeur', height: 'Hauteur' },
     settings: { title: 'Paramètres', grid: 'Grille', showGrid: 'Afficher la grille', snapToGrid: 'Magnétiser à la grille', gridSpacing: 'Espacement de la grille', normalGridSpacing: 'Espacement normal', fineGridSpacing: 'Espacement fin', userGridSpacing: 'Espacement personnalisé', units: 'Unités', millimeters: 'mm', inches: 'Pouces' },

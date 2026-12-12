@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Chatgeschiedenis",
+      "backToChatHistory": "Terug naar de chatgeschiedenis",
+      "noChatHistoryYet": "Nog geen chatgeschiedenis",
       "continueSavedChat": "Chat voortzetten",
       "projectChatHistoryLoadFailed": "De chatgeschiedenis kon niet worden geladen.",
       "projectChatHistorySaveFailed": "De chatgeschiedenis kon niet worden opgeslagen.",
@@ -1615,6 +1618,13 @@ const common = {
     place: '{{file}} plaatsen',
   },
   autoLayout: {
+    attachments: "Automatisch schikken is niet beschikbaar op bladen met busaansluitingen of hiërarchische aansluitingen.",
+    fixedBoundary: "De indeling kon niet worden verbeterd zonder vaste verbindingen te verplaatsen.",
+    routingFailed: "Er is geen vrije route gevonden voor de nieuwe indeling.",
+    quality: "De nieuwe indeling zou een extra conflict in de tekening veroorzaken.",
+    identity: "Niet alle componenten en fysieke pinnen konden eenduidig worden geïdentificeerd.",
+    timedOut: "De tijd voor automatisch schikken is verstreken. Probeer een kleinere selectie.",
+    electrical: "De voorgestelde indeling is niet door de ingebouwde verbindingscontrole gekomen.",
     title: "Automatische indeling",
     explanation: "Herschik componenten, werk draden bij en verplaats labels met behoud van elektrische verbindingen. Bij geselecteerde items blijft alles buiten de selectie vaststaan. U kunt het resultaat in één stap ongedaan maken.",
     scope: "Toepassen op",
@@ -1905,6 +1915,9 @@ const common = {
     },
     annotate: {
       title: 'Symbolen annoteren',
+      painter: "Referenties toewijzen met een klik",
+      stopPainter: "Toewijzing beëindigen",
+      painterHint: "Klik op een symbool op dit blad om het te nummeren. Klik met rechts om het nummer te wissen. Druk op Esc om te stoppen.",
       action: 'Actie',
       addReferences: 'Referenties toevoegen',
       removeReferences: 'Referenties verwijderen',

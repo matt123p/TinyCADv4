@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "チャット履歴",
+      "backToChatHistory": "チャット履歴に戻る",
+      "noChatHistoryYet": "チャット履歴はまだありません",
       "continueSavedChat": "チャットを続ける",
       "projectChatHistoryLoadFailed": "チャット履歴を読み込めませんでした。",
       "projectChatHistorySaveFailed": "チャット履歴を保存できませんでした。",
@@ -1615,6 +1618,13 @@ const common = {
     place: '{{file}} を配置',
   },
   autoLayout: {
+    attachments: "バス接続や階層接続があるシートでは自動配置を使用できません。",
+    fixedBoundary: "固定接続を動かさずに配置を改善することはできませんでした。",
+    routingFailed: "新しい配置で障害物を避ける配線経路が見つかりませんでした。",
+    quality: "新しい配置では図面上の干渉が増えます。",
+    identity: "各部品と物理ピンを一意に識別できませんでした。",
+    timedOut: "自動配置が制限時間に達しました。選択範囲を小さくして再試行してください。",
+    electrical: "提案された配置は内蔵の接続チェックに合格しませんでした。",
     title: "自動配置",
     explanation: "電気的な接続を維持したまま、部品、配線、ラベルの配置を整理します。「選択した項目」では、選択範囲外の項目は移動しません。結果は1回の操作で元に戻せます。",
     scope: "対象",
@@ -1738,7 +1748,7 @@ const common = {
     clipboardFailure: { title: 'クリップボードにアクセスできません', message1: 'このアプリはクリップボードへ直接アクセスできません。Chrome、Edge、Safari の最新版では改善された体験が利用できます。', message2: 'Ctrl-X / Ctrl-V / Ctrl-C または Cmd-X / Cmd-V / Cmd-C で引き続き利用できます' },
     ioFailure: { title: 'ファイルにアクセスできません', message: 'ファイル操作に失敗しました。インターネット接続とサインイン状態を確認して再試行してください。' },
     editSheet: { renameTitle: 'シート名変更', newTitle: '新規シート', sheetName: 'シート名' },
-    annotate: { title: 'シンボル注釈', action: '操作', addReferences: '参照を追加', removeReferences: '参照を削除', startValue: '開始値 (0 = 既定)', references: '参照', allReferences: 'すべての参照', unnumberedReferences: '未番号の参照', referencesMatching: '一致する参照', matching: '一致条件', sheets: 'シート', thisSheet: 'このシート', allSheets: 'すべてのシート' },
+    annotate: { title: 'シンボル注釈', painter: "クリックで参照番号を割り当てる", stopPainter: "参照番号の割り当てを終了", painterHint: "このシートのシンボルをクリックすると番号を割り当てます。右クリックで番号を消去し、Esc キーで終了します。", action: '操作', addReferences: '参照を追加', removeReferences: '参照を削除', startValue: '開始値 (0 = 既定)', references: '参照', allReferences: 'すべての参照', unnumberedReferences: '未番号の参照', referencesMatching: '一致する参照', matching: '一致条件', sheets: 'シート', thisSheet: 'このシート', allSheets: 'すべてのシート' },
     colours: { title: '色', sections: { sheet: 'シート', schematic: '回路図', annotations: '注釈' }, items: { background: '背景色', bus: 'バス色', hiddenPin: '非表示ピン色', junction: '接続点色', label: 'ラベル色', noConnect: 'No Connect 色', pin: 'ピン色', power: '電源色', wire: '配線色', noteTextFill: '注釈テキスト塗りつぶし', noteTextLine: '注釈テキスト線色', noteText: '注釈テキスト' }, selected: '選択中: {{item}}', resetToDefault: '既定に戻す', showLabelConnectionPointMarker: 'ラベル接続点マーカーを表示', showLabelConnectionPointMarkerHelp: 'ラベルの接続点を示す小さな赤い長方形を表示します。' },
     pageSize: { title: 'ページサイズ', paperSize: '用紙サイズ', orientation: '向き', portrait: '縦', landscape: '横', width: '幅', height: '高さ' },
     settings: { title: '設定', grid: 'グリッド', showGrid: 'グリッドを表示', snapToGrid: 'グリッドにスナップ', gridSpacing: 'グリッド間隔', normalGridSpacing: '通常グリッド間隔', fineGridSpacing: '細かいグリッド間隔', userGridSpacing: 'ユーザー設定グリッド間隔', units: '単位', millimeters: 'mm', inches: 'インチ' },

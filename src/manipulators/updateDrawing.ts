@@ -53,7 +53,25 @@ function bomEntry(symbol: dsnSymbol, reference: string): dsnBomEntry {
   };
 }
 
-// Constructor
+// Match TinyCAD v3's reading order using symbol centres, independent of label
+// positions. Sort a separate list so the sheet keeps its original drawing order.
+function annotationOrder(sheet: dsnSheet, adding: boolean) {
+  const symbols: { symbol: dsnSymbol; index: number; x: number; y: number }[] = [];
+  sheet.items.forEach((symbol, index) => {
+    if (symbol.NodeName !== DocItemTypes.Symbol) return;
+    let [x, y] = symbol.point;
+    const updater = new updateSymbol(symbol);
+    if (adding && symbol._symbol?.outlines && updater.outline()) {
+      const bounds = updater.getBoundingRect();
+      x = (bounds.x1 + bounds.x2) / 2;
+      y = (bounds.y1 + bounds.y2) / 2;
+    }
+    symbols.push({ symbol, index, x, y });
+  });
+  if (adding) symbols.sort((a, b) => a.y - b.y || a.x - b.x);
+  return symbols;
+}
+
 export class updateDrawing {
   constructor() {}
 
@@ -559,7 +577,7 @@ export class updateDrawing {
   }
 
   //
-  // Generate netlists
+  // Number or clear the references in the requested scope.
   //
   global_annotate(
     drawing: dsnDrawing,
@@ -573,7 +591,7 @@ export class updateDrawing {
         all_sheets: true, // All sheets?
         start_value: 0 // 0 = Default, otherwise the starting value
     */
-    let match = options.matching.replace('?', '').toLowerCase();
+    const match = options.matching.trim().replace('?', '').toLowerCase();
     let sheets = drawing.sheets.slice();
     let indexes: { [key: string]: { number: number; part: number } } = {};
 
@@ -585,7 +603,8 @@ export class updateDrawing {
           let s = sheet.items[j];
           if (s.NodeName === DocItemTypes.Symbol) {
             // What do we do with this symbol?
-            let ref = s.text.find((r) => r.description === 'Ref');
+            const ref = s.text.find((r) => r.description === 'Ref');
+            if (!ref) continue;
             let base = ref.value.replace(/\d/g, '');
             base = base.replace('?', '');
             let n = ref.value.replace(/\D/g, '');
@@ -626,55 +645,53 @@ export class updateDrawing {
     for (let i = 0; i < drawing.sheets.length; ++i) {
       if (options.all_sheets || i === selected_sheet) {
         let sheet = drawing.sheets[i];
-        let items = sheet.items.slice();
-        for (let j = 0; j < sheet.items.length; ++j) {
-          let s = sheet.items[j];
-          if (s.NodeName === DocItemTypes.Symbol) {
-            // What do we do with this symbol?
-            let ref_index = s.text.findIndex((r) => r.description === 'Ref');
-            let ref = s.text[ref_index];
-            let matching = false;
-            switch (options.which_references) {
-              case 0: // All
-                matching = true;
-                break;
-              case 1: // Un-numbered
-                matching = ref.value.indexOf('?') !== -1;
-                break;
-              case 2: // Matching
-                matching = ref.value.toLowerCase().indexOf(match) === 0;
-                break;
-            }
-            let value = ref.value;
-            let part = s.part;
-            if (options.add_references) {
-              let base = ref.value.replace(/\d/g, '');
-              base = base.replace('?', '');
-              value = base + indexes[base.toLowerCase()].number;
-              part = indexes[base.toLowerCase()].part;
+        const items = sheet.items.slice();
+        for (const { symbol: s, index } of annotationOrder(sheet, options.add_references)) {
+          const ref_index = s.text.findIndex((r) => r.description === 'Ref');
+          if (ref_index < 0) continue;
+          const ref = s.text[ref_index];
+          let matching = false;
+          switch (options.which_references) {
+            case 0: // All
+              matching = true;
+              break;
+            case 1: // Un-numbered
+              matching = ref.value.indexOf('?') !== -1;
+              break;
+            case 2: // Matching
+              matching = !!match && ref.value.toLowerCase().startsWith(match);
+              break;
+          }
+          if (!matching) continue;
+          let value = ref.value;
+          let part = s.part;
+          if (options.add_references) {
+            let base = ref.value.replace(/\d/g, '');
+            base = base.replace('?', '');
+            value = base + indexes[base.toLowerCase()].number;
+            part = indexes[base.toLowerCase()].part;
 
-              ++indexes[base.toLowerCase()].part;
-              const update_symbol_s = new updateSymbol(s);
-              if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
-                ++indexes[base.toLowerCase()].number;
-                indexes[base.toLowerCase()].part = 0;
-              }
-            } else {
-              // Remove the reference
-              value = ref.value.replace(/\d+/g, '?');
+            ++indexes[base.toLowerCase()].part;
+            const update_symbol_s = new updateSymbol(s);
+            if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
+              ++indexes[base.toLowerCase()].number;
+              indexes[base.toLowerCase()].part = 0;
             }
-            if (value !== ref.value || part !== s.part) {
-              const symbol = update(s, {
-                text: {
-                  [ref_index]: {
-                    value: { $set: value },
-                  },
+          } else {
+            // Remove the reference
+            value = ref.value.replace(/\d+/g, '?');
+          }
+          if (value !== ref.value || part !== s.part) {
+            const symbol = update(s, {
+              text: {
+                [ref_index]: {
+                  value: { $set: value },
                 },
-                part: { $set: part },
-              });
-              const updater = new updateSymbol(symbol);
-              items[j] = updater.post_construction();
-            }
+              },
+              part: { $set: part },
+            });
+            const updater = new updateSymbol(symbol);
+            items[index] = updater.post_construction();
           }
         }
 

@@ -46,6 +46,7 @@ const mapStateToProps = (state: docDrawing) => {
     hover_pins: view.hover_pins,
     hover_point: view.hover_point,
     cursor: view.cursor,
+    paintingReferences: view.menu_command === 'reference_painter',
     details: sheet.details,
     options: sheet.options,
     markers,

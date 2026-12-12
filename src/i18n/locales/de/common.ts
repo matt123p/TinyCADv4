@@ -1,5 +1,8 @@
 const common = {
   ui: {
+      "chatHistory": "Chatverlauf",
+      "backToChatHistory": "Zurück zum Chatverlauf",
+      "noChatHistoryYet": "Noch kein Chatverlauf",
       "continueSavedChat": "Chat fortsetzen",
       "projectChatHistoryLoadFailed": "Der Chatverlauf konnte nicht geladen werden.",
       "projectChatHistorySaveFailed": "Der Chatverlauf konnte nicht gespeichert werden.",
@@ -1615,6 +1618,13 @@ const common = {
     place: '{{file}} platzieren',
   },
   autoLayout: {
+    attachments: "Auf Blättern mit Bus- oder Hierarchieanschlüssen ist die automatische Anordnung nicht verfügbar.",
+    fixedBoundary: "Die Anordnung ließ sich nicht verbessern, ohne feste Verbindungen zu verschieben.",
+    routingFailed: "Für die neue Anordnung wurde kein freier Leitungsweg gefunden.",
+    quality: "Die neue Anordnung würde einen zusätzlichen Konflikt in der Zeichnung verursachen.",
+    identity: "Nicht alle Bauteile und physischen Pins konnten eindeutig zugeordnet werden.",
+    timedOut: "Zeitlimit für die Anordnung erreicht. Versuchen Sie es mit einer kleineren Auswahl.",
+    electrical: "Die vorgeschlagene Anordnung hat die integrierte Verbindungsprüfung nicht bestanden.",
     title: "Automatisches Layout",
     explanation: "Bauteile anordnen, Leitungen aufräumen und Beschriftungen verschieben, wobei elektrische Verbindungen erhalten bleiben. Bei ausgewählten Objekten bleiben alle anderen Objekte unverändert. Das Ergebnis lässt sich in einem Schritt rückgängig machen.",
     scope: "Anwenden auf",
@@ -1746,7 +1756,7 @@ const common = {
     clipboardFailure: { title: 'Kein Zugriff auf Zwischenablage', message1: 'Diese Anwendung kann nicht direkt auf die Zwischenablage zugreifen. Neuere Versionen von Chrome, Edge und Safari bieten eine bessere Erfahrung.', message2: 'Sie können die Zwischenablage weiterhin mit Strg-X, Strg-V, Strg-C oder Cmd-X, Cmd-V, Cmd-C verwenden' },
     ioFailure: { title: 'Kein Zugriff auf Datei', message: 'Der Dateivorgang ist fehlgeschlagen. Prüfen Sie Ihre Internetverbindung und Anmeldung und versuchen Sie es erneut.' },
     editSheet: { renameTitle: 'Blatt umbenennen', newTitle: 'Neues Blatt', sheetName: 'Blattname' },
-    annotate: { title: 'Symbole annotieren', action: 'Aktion', addReferences: 'Referenzen hinzufügen', removeReferences: 'Referenzen entfernen', startValue: 'Startwert (0 = Standard)', references: 'Referenzen', allReferences: 'Alle Referenzen', unnumberedReferences: 'Unnummerierte Referenzen', referencesMatching: 'Passende Referenzen', matching: 'Muster', sheets: 'Blätter', thisSheet: 'Dieses Blatt', allSheets: 'Alle Blätter' },
+    annotate: { title: 'Symbole annotieren', painter: "Referenzen per Klick vergeben", stopPainter: "Referenzvergabe beenden", painterHint: "Symbol auf diesem Blatt anklicken, um es zu nummerieren. Rechtsklick löscht die Nummer. Esc beendet die Vergabe.", action: 'Aktion', addReferences: 'Referenzen hinzufügen', removeReferences: 'Referenzen entfernen', startValue: 'Startwert (0 = Standard)', references: 'Referenzen', allReferences: 'Alle Referenzen', unnumberedReferences: 'Unnummerierte Referenzen', referencesMatching: 'Passende Referenzen', matching: 'Muster', sheets: 'Blätter', thisSheet: 'Dieses Blatt', allSheets: 'Alle Blätter' },
     colours: { title: 'Farben', sections: { sheet: 'Blatt', schematic: 'Schaltplan', annotations: 'Anmerkungen' }, items: { background: 'Hintergrundfarbe', bus: 'Busfarbe', hiddenPin: 'Versteckte Pin-Farbe', junction: 'Verbindungspunktfarbe', label: 'Beschriftungsfarbe', noConnect: 'No-Connect-Farbe', pin: 'Pin-Farbe', power: 'Versorgungsfarbe', wire: 'Leitungsfarbe', noteTextFill: 'Notiztext-Füllung', noteTextLine: 'Notiztext-Linie', noteText: 'Notiztext' }, selected: 'Ausgewählt: {{item}}', resetToDefault: 'Auf Standard zurücksetzen', showLabelConnectionPointMarker: 'Markierung für Label-Anschlusspunkt anzeigen', showLabelConnectionPointMarkerHelp: 'Zeigt das kleine rote Rechteck an, das den Anschlusspunkt eines Labels markiert.' },
     pageSize: { title: 'Seitengröße', paperSize: 'Papierformat', orientation: 'Ausrichtung', portrait: 'Hochformat', landscape: 'Querformat', width: 'Breite', height: 'Höhe' },
     settings: { title: 'Einstellungen', grid: 'Raster', showGrid: 'Raster anzeigen', snapToGrid: 'Am Raster ausrichten', gridSpacing: 'Rasterabstand', normalGridSpacing: 'Normaler Rasterabstand', fineGridSpacing: 'Feiner Rasterabstand', userGridSpacing: 'Benutzerdefinierter Rasterabstand', units: 'Einheiten', millimeters: 'mm', inches: 'Zoll' },

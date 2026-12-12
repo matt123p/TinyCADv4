@@ -63,6 +63,7 @@ import { PointToPointWireRouter } from './pointToPointWireRouter';
 import { ioXML } from '../io/ioXml';
 import { dragObject } from './dragObject';
 import { updateSymbol } from './updateSymbol';
+import { paintReference } from './referencePainter';
 import { updatePower } from './updatePower';
 import { updatePin } from './updatePin';
 import { updateLabel } from './updateLabel';
@@ -874,6 +875,19 @@ export class updateView {
   ): viewResult {
     const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
 
+    if (view.menu_command === 'reference_painter') {
+      const item = is_inside?.item;
+      const symbol = item?.NodeName === DocItemTypes.Symbol ? item : null;
+      if (symbol && (event_name === 'lbuttondown' || event_name === 'rbuttonup')) {
+        const painted = paintReference(sheet.items, symbol, view.referencePainterStart, event_name === 'rbuttonup');
+        if (painted !== symbol) {
+          sheet = { ...sheet, items: sheet.items.map(i => i === symbol ? painted : i) };
+        }
+        return { sheet, view: { ...view, selectable: painted, hover_obj: painted } };
+      }
+      return { sheet, view: { ...view, selectable: symbol, hover_obj: symbol } };
+    }
+
     // Do we append?
     const append = key === 2;
 
@@ -1410,7 +1424,22 @@ export class updateView {
 
   ////////////////// MENU HANDLERS //////////////////
 
+  command_reference_painter(view: dsnView, sheet: dsnSheet, start = 0): viewResult {
+    const cleared = this.unselect(this.cancel_add(view, sheet).view, sheet).view;
+    return {
+      sheet,
+      view: {
+        ...cleared, menu_command: 'reference_painter', referencePainterStart: Math.max(1, start),
+        cursor: 'crosshair', selectable: null, hover_obj: null, drag: null, _in_select_rect: false,
+      },
+    };
+  }
+
   command_escape(view: dsnView, sheet: dsnSheet): viewResult {
+    if (view.menu_command === 'reference_painter') {
+      return { sheet, view: { ...view, menu_command: '', referencePainterStart: undefined,
+        cursor: 'auto', selectable: null, hover_obj: null } };
+    }
     if (view.add) {
       return this.cancel_add(view, sheet);
     }
