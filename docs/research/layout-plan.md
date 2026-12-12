@@ -2,7 +2,9 @@
 
 **Owner brief · 9 December 2026 · Target repository: [matt123p/TinyCADv4](https://github.com/matt123p/TinyCADv4)**
 
-## Start here — instructions for the implementing agent
+> Historical brief. See the [qualification results](layout-results.md) for measurements and [Editor tools](../editor-tools.md#auto-layout) for current behaviour.
+
+## Original implementation brief
 
 > Implement this plan in the TinyCADv4 checkout. Own the research experiments, production changes, tests, benchmark runs and visual evidence. Start with M0 and M1, then proceed through the milestones whose dependencies are satisfied. Make working code available through TinyCAD’s normal editor. Use measured results to choose algorithms. Preserve the circuit, native file format, selection boundaries and one-step undo. At each milestone record the commit, exact commands, results, remaining failures and next action. Continue after each passing gate. When an experiment fails, retain the evidence, try the specified fallback, and continue independent work. Deliver the implementation and a reproducible account of its limits. Human preference tests and physical laptop measurements can remain explicitly pending when those resources are unavailable.
 

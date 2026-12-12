@@ -10,9 +10,9 @@ These are component-side views, with labelled connection points centred on the c
 
 The views use compact drawing sizes with contacts snapped to the normal grid; they are not dimensioned PCB footprints. Controller bodies are about one third of the original drawing dimensions and sensor/display bodies about one quarter. Pin labels are rebuilt at a readable size rather than scaled down with the artwork. An ESP32 DevKitC body is 30 × 46 mm on paper; a Raspberry Pi body is about 77 × 51 mm. All terminal IDs, names, electrical types and header orders are preserved.
 
-The [A4 placement preview](embedded-smart-home-a4.png) shows 18 mixed controllers, sensors and a display at native size, with space between them. Generate the editable review sheet with `npm run preview:layout-pages` (`build/layout-pages/embedded-smart-home-a4.dsn`). Existing drawings retain their embedded symbol definitions; replace a placed component from the updated library to use the compact version.
+The [A4 placement preview](images/libraries/embedded-smart-home-a4.png) shows 18 mixed controllers, sensors and a display at native size, with space between them. Generate the editable review sheet with `npm run preview:layout-pages` (`build/layout-pages/embedded-smart-home-a4.dsn`). Existing drawings retain their embedded symbol definitions; replace a placed component from the updated library to use the compact version.
 
-![Eighteen embedded components at native size on A4](embedded-smart-home-a4.png)
+![Eighteen embedded components at native size on A4](images/libraries/embedded-smart-home-a4.png)
 
 Board revisions are part of the names because similar-looking modules can have different connector orders. In particular, the original and STEMMA QT revisions of TSL2591 and VL53L0X differ. Both QT sockets are wired explicitly on the selected AHT20, BH1750, MPU6050 and SCD41 boards. Grove and STEMMA connectors have different pin orders.
 
@@ -22,7 +22,7 @@ These symbols have no SPICE models and do not run firmware. Controller 3V3/5V ra
 
 ## Controller boards
 
-![Controller board views](embedded-controllers.png)
+![Controller board views](images/libraries/embedded-controllers.png)
 
 | Board / revision                        | Wiring contacts | Manufacturer pinout                                                                                                  |
 | --------------------------------------- | --------------: | -------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ The ESP32 choices cover the classic WROOM board and the S3 generation. The ESP82
 
 ## Sensors and actuators
 
-![Smart home sensor and actuator PCB views](smart-home-modules.png)
+![Smart home sensor and actuator PCB views](images/libraries/smart-home-modules.png)
 
 | PCB module / revision                                        | Function    | Wiring contacts | Manufacturer reference                                                                                                  |
 | ------------------------------------------------------------ | ----------- | --------------: | ----------------------------------------------------------------------------------------------------------------------- |
@@ -74,7 +74,7 @@ The ESP32 choices cover the classic WROOM board and the S3 generation. The ESP82
 
 ## LCD, touch and e-paper displays
 
-![Display modules with front and rear wiring views](smart-home-displays.png)
+![Display modules with front and rear wiring views](images/libraries/smart-home-displays.png)
 
 These eight entries represent purchasable display assemblies with controller PCBs and documented host interfaces. Each symbol shows **two views of one device**: the screen face on the left and rear wiring contacts on the right. Only the rear contacts are electrical connection points. Connector pitch is enlarged onto the normal grid; both views use original vector artwork, including the character LCD's dot-matrix glyphs and illustrative touchscreen controls.
 
@@ -120,4 +120,4 @@ Local validation also checks all generated definitions against TinyCAD's publish
 
 ## Bundled example
 
-Open **Open Example → Examples → ESP32 climate and display station** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/embedded-climate-station.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/embedded-climate-station.dsn) · [Preview](../bundled-examples/images/embedded-climate-station.png).
+Choose **Open Example → Electronics → ESP32 climate and display station** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/embedded-climate-station.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/embedded-climate-station.dsn) · [Preview](../bundled-examples/images/embedded-climate-station.png).

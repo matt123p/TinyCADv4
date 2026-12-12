@@ -129,7 +129,7 @@ await gallery(
   3,
   520,
   610,
-  path.join(root, 'docs/embedded-controllers.png'),
+  path.join(root, 'docs/images/libraries/embedded-controllers.png'),
   'Embedded processors — physical wiring headers',
 );
 await gallery(
@@ -137,7 +137,7 @@ await gallery(
   4,
   390,
   340,
-  path.join(root, 'docs/smart-home-modules.png'),
+  path.join(root, 'docs/images/libraries/smart-home-modules.png'),
   'Smart home modules — PCB views and function icons',
 );
 
@@ -148,7 +148,7 @@ await gallery(
   2,
   760,
   470,
-  path.join(root, 'docs/smart-home-displays.png'),
+  path.join(root, 'docs/images/libraries/smart-home-displays.png'),
   'LCD, touch and e-paper modules — front and rear wiring views',
 );
 

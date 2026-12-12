@@ -2,6 +2,8 @@
 
 ## Auto-layout
 
+For the original benchmarks and test corpus, see the [layout qualification results](research/layout-results.md).
+
 Use the **Auto-layout** toolbar button beside **Simulation** while editing a
 schematic, or **Tools → Auto-layout** in Electron. Choose **Whole sheet** or
 **Selected Items**. An eligible selection is the default scope. Strength

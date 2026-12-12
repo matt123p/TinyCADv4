@@ -1,7 +1,7 @@
 # Mac App Store builds
 
 Run on macOS with Node 22+, Xcode command-line tools, Python 3 and the native
-engine build prerequisites described in `docs/spice-engine.md`. The script builds
+engine build prerequisites described in [SPICE engine](spice-engine.md). The script builds
 the host Node architecture (arm64 or x64), including ngspice. It does not upload.
 
 ## Apple setup

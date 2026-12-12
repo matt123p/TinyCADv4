@@ -1,6 +1,6 @@
 # TinyCAD schematic layout implementation and qualification
 
-The implementation is in the working tree based on `90f29313add371a0995f1c66ae364e82416e3d31`. The plan file was already present as an untracked user file when work began. The measurements below were taken on Linux x86-64 with Node 24.22.3 and Chromium 158. The host exposed four Intel Xeon E3-1226 v3 cores and about 30 GiB RAM. The laptop qualification target calls for a separate measurement.
+This report records the [layout research](layout-plan.md) based on commit `90f29313add371a0995f1c66ae364e82416e3d31`. See [Editor tools](../editor-tools.md#auto-layout) for current behaviour. The measurements below were taken on Linux x86-64 with Node 24.22.3 and Chromium 158. The host exposed four Intel Xeon E3-1226 v3 cores and about 30 GiB RAM. The laptop qualification target calls for a separate measurement.
 
 ## Checkpoints
 

@@ -58,7 +58,7 @@ CSV and numerical exports use retained full-resolution data independently of cha
 
 ## Storage adapters
 
-Filesystem, Google Drive and Electron adapters carry drawing bytes. Electron writes a temporary sibling file before renaming it into place. A local format change requests a new destination and preserves the original; a successful save updates the open file association. Drive updates content, filename and MIME metadata on the existing file ID through a resumable upload.
+Local files, [cloud providers](cloud-storage.md), the [workspace server](self-hosted-container.md) and Electron all use the same drawing formats. Electron writes a temporary sibling file before renaming it into place. A local format change requests a new destination and preserves the original; a successful save updates the open file association. Drive updates content, filename and MIME metadata on the existing file ID through a resumable upload.
 
 Electron and filesystem dialogs accept `.dsn` and `.dzn`. Drive's Open-with registration is external configuration: [google-drive-ui.json](../config/google-drive-ui.json) records the expected extensions and MIME types. Keep `dzn` alongside `dsn` and `tclib` in the Google Cloud Console Drive UI integration. XML uploads use `application/xml`; ZIP uploads use the internal ZIP MIME above.
 
