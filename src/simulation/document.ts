@@ -145,7 +145,7 @@ export function storedResultBytes(drawing: dsnDrawing): number {
     (sum, sheet) =>
       sum +
       (sheet.simulation?.runs || []).reduce((n, run) => {
-        const result = run.dataState === 'available' && getResult(run.id);
+        const result = run.dataState === 'available' && getResult(run.id, drawing);
         return n + (result ? resultBytes(result) : 0);
       }, 0),
     0,

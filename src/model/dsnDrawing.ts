@@ -1,6 +1,7 @@
 import { DocItem, Coordinate, dsnPin, SymbolPropertyFontDefault } from './dsnItem';
 import { Snap } from '../manipulators/snap';
 import type { SimulationSetup } from '../simulation/contracts';
+import { resultScope } from '../simulation/resultStore';
 
 export interface SheetDetails {
   author: string;
@@ -219,6 +220,7 @@ export interface DsnSettings {
 }
 
 export interface dsnDrawing {
+  [resultScope]: object;
   spiceModelPacks?: import('../simulation/catalogBindings').SpiceModelPack[];
   documentId?: string;
   representation?: 'zip-v1' | 'xml';

@@ -99,7 +99,7 @@ export async function runSimulation(
       'A simulation is already running. Stop it before starting another.',
     );
   const epoch = documentEpoch;
-  activateResultDocument(drawing.documentId);
+  activateResultDocument(drawing);
   const data: ResultData = { vectors: [], scale: '', log: '' };
   let plot: ResultPlot = data;
   let cancelled = false,
@@ -250,7 +250,7 @@ export async function runSimulation(
       if (event.state === 'stopped') run.stopMethod = 'terminated';
       try {
         if (data.vectors.length && samples) {
-          putResult(run.id, data);
+          putResult(run.id, data, drawing);
           run.dataState = 'available';
         }
       } catch (error) {

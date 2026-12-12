@@ -161,7 +161,7 @@ for (const id of chosen) {
     const hash = (text) => createHash('sha256').update(text).digest('hex'),
       setup = sim.simulation,
       runId = randomUUID();
-    api.putResult(runId, data);
+    api.putResult(runId, data, drawing);
     setup.runs = [
       {
         id: runId,

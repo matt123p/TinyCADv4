@@ -4,7 +4,7 @@ import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
-import { browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { browserProjectHost, isProjectSchematicPath, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
 import { newProjectDocument, projectFilesChanged } from './projectStorage';
 import { newProjectDesign, startupMode } from './projectMode';
@@ -406,15 +406,23 @@ export async function saveSchematicFile(
     console.warn('Saving with existing netlist hints.', error);
   }
   const projectSave = supportsProjects && file.projectVersion && !saveAs;
-  let bytes = await encodeDrawing(updated, projectSave ? (/\.dzn$/i.test(file.name) ? 'zip-v1' : 'xml') : undefined);
+  const existingCompressed = /\.dzn$/i.test(file.name);
+  let bytes = await encodeDrawing(updated, existingCompressed ? 'zip-v1' : undefined);
+  const compressed = isCompressedDrawing(bytes);
+  const name = drawingFileName(file.name, compressed);
+  // Create a sibling on upgrade. Project writes without a file ID never replace a file.
+  const projectUpgrade = projectSave && compressed && !existingCompressed;
   if (project) {
     const { hasProjectHierarchy, rebaseProjectHierarchy } = await import('./projectHierarchy');
-    const { projectRequest, isProjectSchematicPath } = await import('./projects');
     const owner = typeof file.id === 'string' ? file.id : undefined;
     if (hasProjectHierarchy(drawing) && (saveAs || !owner || isProjectSchematicPath(project, owner))) {
-      const compressed = isCompressedDrawing(bytes);
       const destination = projectSave
-        ? { id: owner, name: file.name, folder: file.folderId, version: file.projectVersion }
+        ? {
+            id: projectUpgrade ? drawingFileName(owner, true) : owner,
+            name: projectUpgrade ? name : file.name,
+            folder: file.folderId,
+            version: projectUpgrade ? undefined : file.projectVersion,
+          }
         : await projectRequest({
             operation: 'choose-hierarchical-save', project, owner, name: file.name, compressed,
           });
@@ -430,16 +438,17 @@ export async function saveSchematicFile(
     }
   }
   if (projectSave) {
-    const { projectRequest } = await import('./projects');
-    return projectRequest({
-      operation: 'write', id: file.id as string, folder: file.folderId,
-      name: file.name, version: file.projectVersion, data: bytes,
+    const saved = await projectRequest({
+      operation: 'write', folder: file.folderId,
+      ...(projectUpgrade ? { name } : { id: file.id as string, name: file.name, version: file.projectVersion }),
+      data: bytes,
     });
+    return { ...saved, folderId: file.folderId };
   }
   const manager = await saveFileManager(file, saveAs || !file.id && !file.folderId, project);
   return manager.saveFile(bytes, {
     ...saveTarget(file, manager, saveAs),
-    name: drawingFileName(file.name, isCompressedDrawing(bytes)),
+    name,
   });
 }
 

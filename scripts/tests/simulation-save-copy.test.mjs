@@ -109,3 +109,55 @@ test('save-copy ignores requests while saving or editing a library', async () =>
   assert.deepEqual(f.saves, []);
   assert.deepEqual(f.actions, []);
 });
+
+test('project Save upgrades simulation drawings to a new DZN in the same folder', async () => {
+  const writes = [];
+  const rebased = [];
+  const zip = Uint8Array.of(80, 75, 3, 4);
+  const xml = new TextEncoder().encode('<TinyCADSheets/>');
+  const files = loadComponent('src/io/files.tsx', {
+    '../../shared/drawingFiles.js': { drawingFileName, isCompressedDrawing },
+    './projects': {
+      supportsProjects: true,
+      isProjectSchematicPath: () => true,
+      async projectRequest(request) {
+        writes.push(request);
+        return { id: `${request.folder}/${request.name}`, name: request.name, version: 'new' };
+      },
+    },
+    './projectHierarchy': {
+      hasProjectHierarchy: (drawing) => drawing.sheets === drawingWithLinks.sheets,
+      async rebaseProjectHierarchy(drawing, project, owner, destination) {
+        rebased.push({ project, owner, destination });
+        return { ...drawing };
+      },
+    },
+    '../web-worker/worker': { async wkrGenerateNetlistForSave() {} },
+    '../manipulators/updateDrawing': { updateDrawing: class {
+      updateNetlistHints(drawing) { return drawing; }
+    } },
+    './dsnCodec': {
+      async encodeDrawing(drawing, format = drawing.sheets.length ? 'zip-v1' : 'xml') {
+        return format === 'zip-v1' ? zip : xml;
+      },
+    },
+  });
+  const file = { id: '/project/lesson.dsn', name: 'lesson.dsn', folderId: '/project', projectVersion: 'old' };
+  const ordinary = { sheets: [] };
+  const simulation = { sheets: [{ simulation: {} }] };
+  const drawingWithLinks = { sheets: [{ items: [{ hierarchicalFile: 'child.dsn' }], simulation: {} }] };
+
+  await files.saveSchematicFile(file, ordinary, false);
+  const upgraded = await files.saveSchematicFile(file, simulation, false);
+  await files.saveSchematicFile({ ...file, id: upgraded.id, name: upgraded.name, projectVersion: upgraded.version }, ordinary, false);
+  await files.saveSchematicFile(file, drawingWithLinks, false, false, '/project');
+
+  assert.deepEqual(writes, [
+    { operation: 'write', id: file.id, folder: '/project', name: 'lesson.dsn', version: 'old', data: xml },
+    { operation: 'write', folder: '/project', name: 'lesson.dzn', data: zip },
+    { operation: 'write', id: '/project/lesson.dzn', folder: '/project', name: 'lesson.dzn', version: 'new', data: zip },
+    { operation: 'write', id: undefined, folder: '/project', name: 'lesson.dzn', version: undefined, data: zip },
+  ]);
+  assert.deepEqual(rebased, [{ project: '/project', owner: '/project/lesson.dsn', destination: '/project/lesson.dzn' }]);
+  assert.equal(upgraded.folderId, '/project');
+});

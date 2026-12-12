@@ -1,6 +1,7 @@
 import { createSimulationSheet, validateSetup } from '../simulation/document';
 import { mergeDrawingModelPacks, parseSpiceModelPacks, referencedSpiceModelPacks } from '../simulation/catalogBindings';
 import { newIdentity } from '../simulation/contracts';
+import { resultScope } from '../simulation/resultStore';
 import { XMLBuilder } from '../util/xmlbuilder';
 import { bomColumnLabels, BomColumn, normalizeBomColumns, validBomColumnWidth } from '../model/dsnBomEntry';
 import {
@@ -157,6 +158,7 @@ export class ioXML {
   // Read in a TinyCAD document (or sheets)
   public from_dsn(xmlBuilder: XMLBuilder) {
     let r: dsnDrawing = {
+      [resultScope]: {},
       sheets: [],
       documentId: newIdentity(),
       settings: {

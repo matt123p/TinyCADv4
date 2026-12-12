@@ -26,18 +26,17 @@ import { drawingAnalytics } from './state/drawingAnalytics';
 import { registerEditorDispatch } from './state/editorEffects';
 
 const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next => action => {
-  const previous = getState().docStore.present.drawing.documentId;
-  if (action.type === DocActionTypes.SetDocument) {
+  const state = getState();
+  const incoming = action.type === DocActionTypes.SetDocument
+    ? action.doc
+    : action.type === 'schematic-tabs/activate' && !state.altStore.saveInProgress
+      ? state.schematicTabs?.inactive[action.key]?.history.present.drawing
+      : undefined;
+  if (incoming) {
     invalidateSimulationDocument();
-    activateResultDocument(action.doc.documentId);
+    activateResultDocument(incoming);
   }
-  const result = next(action);
-  const current = getState().docStore.present.drawing.documentId;
-  if (action.type === 'schematic-tabs/activate' && current !== previous) {
-    invalidateSimulationDocument();
-    activateResultDocument(current);
-  }
-  return result;
+  return next(action);
 };
 
 const editorReducer = combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer });

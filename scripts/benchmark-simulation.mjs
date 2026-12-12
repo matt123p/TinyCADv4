@@ -36,22 +36,22 @@ await build({
         const run = {id,created:new Date().toISOString(),state:'complete',backend:'native',buildId:'storage-benchmark',
           circuitHash:'benchmark',setupHash:'benchmark',analysis:{...defaultAnalysis(),kind:'ac'},parameters:{},samples,pinned:false,dataState:'available'};
         sheet.simulation.runs.push(run);
-        let start = performance.now(); putResult(id,data);
+        let start = performance.now(); putResult(id,data,drawing);
         const insertMs = performance.now()-start;
         start=performance.now(); const saved=await encodeDrawing(drawing,representation);
         const encodeMs=performance.now()-start;
         assert.equal(saved[0],representation==='zip-v1'?80:60,'Requested container format must be used');
         start=performance.now(); const reopened=await decodeDrawing(saved);
         const decodeMs=performance.now()-start;
-        const restored=getResult(id);
+        const restored=getResult(id,reopened);
         assert.equal(restored.vectors[2].imaginary.length,samples);
         assert.equal(restored.vectors[2].real[samples-1],data.vectors[2].real[samples-1]);
         assert.equal(restored.vectors[2].imaginary[samples-1],data.vectors[2].imaginary[samples-1]);
         reopened.sheets[1].simulation.runs[0].dataState='removed';
-        assert.ok(getResult(id),'Removed history keeps session buffers available to Undo');
+        assert.ok(getResult(id,reopened),'Removed history keeps session buffers available to Undo');
         start=performance.now();const compact=await encodeDrawing(reopened,representation);
-        await decodeDrawing(compact);const compactRoundTripMs=performance.now()-start;
-        assert.equal(getResult(id),undefined,'Reopening compact drawing releases result/Undo cache');
+        const compactDrawing=await decodeDrawing(compact);const compactRoundTripMs=performance.now()-start;
+        assert.equal(getResult(id,compactDrawing),undefined,'The compact drawing has no retained result buffers');
         console.log(JSON.stringify({samples,representation,resultBytes:resultBytes(data),archiveBytes:saved.length,compactBytes:compact.length,
           insertMs,encodeMs,decodeMs,compactRoundTripMs,peakRSSMiB:process.resourceUsage().maxRSS/1024}));
       }
