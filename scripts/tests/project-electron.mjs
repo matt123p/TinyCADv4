@@ -146,7 +146,7 @@ try {
       let items = Menu.getApplicationMenu().items;
       let target;
       for (const name of labels) {
-        target = items.find(({ label }) => label.replaceAll('&', '') === name);
+        target = items.find(({ label }) => label.replaceAll('&', '').replace(/ \(Ctrl-[A-Z]\)$/, '') === name);
         items = target.submenu?.items;
       }
       target.click(undefined, BrowserWindow.getAllWindows()[0]);
@@ -184,38 +184,24 @@ try {
   await activityBar().getByRole('button', { name: 'Git' }).click();
   await button('Initialize Repository').click();
   await expect(button('Stage project files')).toBeEnabled();
-  await expect(button('Unstage project files')).toBeDisabled();
-  await expect(button('Review Commit')).toBeDisabled();
-  await button('Synchronize repository').click();
-  for (const name of ['Fetch', 'Pull', 'Push', 'Sync Changes']) {
-    await expect(
-      page.getByRole('menuitem', { name, exact: true }),
-    ).toBeDisabled();
-  }
-  await page.keyboard.press('Escape');
-  await button('Repository actions').click();
-  await expect(
-    page.getByRole('menuitem', { name: 'Initialize Repository' }),
-  ).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await expect(button('Unstage project files')).toHaveCount(0);
+  await expect(button('Commit (0)')).toBeDisabled();
+  await expect(button('Synchronize repository')).toHaveCount(0);
   git('config', 'user.name', 'TinyCAD Test');
   git('config', 'user.email', 'test@example.invalid');
   git('add', '.');
   git('commit', '-qm', 'Initial project');
   await button('Refresh source control').click();
-  await expect(button('Stage project files')).toBeDisabled();
+  await expect(button('Stage project files')).toHaveCount(0);
   const initialBranch = git('branch', '--show-current');
   await button(`Current branch ${initialBranch}`).click();
-  await expect(page.getByRole('list', { name: 'Branch graph' })).toContainText(
-    'Initial project',
-  );
   await page.getByRole('textbox', { name: 'Branch name' }).fill('experiment');
   await button('Create branch').click();
-  await expect(button('experiment')).toBeVisible();
-  await page
-    .getByRole('dialog', { name: 'Branches' })
-    .getByRole('button', { name: 'Close' })
-    .click();
+  await expect(button('Current branch experiment')).toBeEnabled();
+  assert.equal(git('branch', '--show-current'), 'experiment');
+  await button('Current branch experiment').click();
+  await button(initialBranch).click();
+  await expect(button('Current branch ' + initialBranch)).toBeEnabled();
   await activityBar().getByRole('button', { name: 'Files' }).click();
 
   await open('Config.json');
@@ -293,9 +279,9 @@ try {
   await chat.click();
   await expect(page.locator('#tinycad-chat')).toBeHidden();
   await toolbar().getByRole('button', { name: 'Language menu' }).click();
-  await page.getByRole('menuitem', { name: 'Français', exact: true }).click();
-  await toolbar().getByRole('button', { name: 'Menu de langue' }).click();
-  await page.getByRole('menuitem', { name: 'English', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Français', exact: true }).click();
+  await page.getByRole('button', { name: 'Menu de langue' }).click();
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
   await expect(
     toolbar().getByRole('button', { name: 'Language menu' }),
   ).toBeVisible();
@@ -451,7 +437,7 @@ try {
   await expect(tab('Divider.dzn')).toHaveAttribute('aria-pressed', 'true');
   const bomFile = path.join(project, 'Divider.csv');
   await menu('Tools', 'Bill of Materials');
-  const bomOptions = page.getByRole('dialog', { name: 'Choose BOM columns' });
+  let bomOptions = page.getByRole('dialog', { name: 'Choose BOM columns' });
   await expect(tabs().getByRole('button', { name: 'Divider.csv •', exact: true })).toHaveCount(0);
   const quantity = bomOptions.getByRole('listitem').filter({ hasText: 'Quantity' });
   const reference = bomOptions.getByRole('listitem').filter({ hasText: 'Reference' });
@@ -473,7 +459,7 @@ try {
   await expect(tab('Divider.csv')).toHaveAttribute('aria-pressed', 'true');
   assert.match(await readFile(bomFile, 'utf8'), /^Quantity,Reference,Name,/);
   await button('Close Divider.csv').click();
-  await tab('Divider.dzn').click();
+  await tab(/^Divider\.dzn(?: •)?$/).click();
   const originalDrawing = await readFile(path.join(project, 'Divider.dzn'));
   await desktop.evaluate(({ BrowserWindow, Menu }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -619,7 +605,12 @@ try {
     code: 'ENOENT',
   });
 
-  await row('Renamed.dzn').dragTo(row('Assets renamed'));
+  // Dispatch HTML drag events directly so this also works in background windows.
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  await row('Renamed.dzn').dispatchEvent('dragstart', { dataTransfer: transfer });
+  for (const event of ['dragover', 'drop'])
+    await row('Assets renamed').dispatchEvent(event, { dataTransfer: transfer });
+  await transfer.dispose();
   await expect(
     row('Assets renamed')
       .locator('xpath=..')
@@ -642,13 +633,15 @@ try {
     shell.trashItem = async (filename) =>
       fs.renameSync(filename, directory + '/trashed');
   }, scratch);
-  await context('Empty.tclib', 'Reveal in File Manager');
+  const manager = process.platform === 'win32' ? 'File Explorer' :
+    process.platform === 'darwin' ? 'Finder' : 'File Manager';
+  await context('Empty.tclib', 'Reveal in ' + manager);
   await expect
     .poll(() => readFile(path.join(scratch, 'revealed'), 'utf8'))
     .toBe(path.join(project, 'Empty.tclib'));
   await button('Project file actions').click();
   await page
-    .getByRole('menuitem', { name: 'Open in File Manager', exact: true })
+    .getByRole('menuitem', { name: 'Open in ' + manager, exact: true })
     .click();
   await expect
     .poll(() => readFile(path.join(scratch, 'opened'), 'utf8'))
@@ -692,7 +685,9 @@ try {
   const changedNotes = working.locator('.project-git-file').filter({
     hasText: 'Notes.md',
   }).first();
-  await expect(changedNotes.getByRole('button', { name: 'Notes.md' })).toHaveCount(0);
+  await changedNotes.getByRole('button', { name: 'Notes.md' }).click();
+  await expect(page.locator('.git-patch')).toContainText('Reopened notes');
+  await tab('Notes.md').click();
   await expect(source.getByText('Open Saved Changes', { exact: true })).toHaveCount(0);
   if (process.env.TINYCAD_TEST_PROJECT_SCREENSHOTS)
     await page.screenshot({
@@ -719,12 +714,12 @@ try {
   await source.getByRole('textbox', { name: 'Commit message' }).fill('Update notes');
 
   const commitReview = page.getByRole('dialog', { name: 'Commit staged changes' });
-  await source.getByRole('button', { name: 'Review Commit' }).click();
-  await expect(commitReview.getByRole('alert')).toContainText('unsaved edits');
+  await source.getByRole('button', { name: 'Commit (1)' }).click();
+  await expect(commitReview).toContainText('Unsaved edits');
   await commitReview.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(git('log', '-1', '--format=%s'), 'Initial project');
 
-  await source.getByRole('button', { name: 'Review Commit' }).click();
+  await source.getByRole('button', { name: 'Commit (1)' }).click();
   await commitReview.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect.poll(() => git('log', '-1', '--format=%s')).toBe('Update notes');
   assert.equal(git('show', 'HEAD:Notes.md'), '# Reopened notes');
@@ -735,10 +730,10 @@ try {
   await button('Files').click();
   await row('Notes.md').click({ button: 'right' });
   await expect(deleteItem).toBeVisible();
-  await expect(
-    page.getByRole('menuitem', { name: /^(File|Line) History$/ }),
-  ).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Git', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'File history and restore' }).click();
+  await expect(page.locator('.git-log')).toContainText('Update notes');
+  await tab('Notes.md').click();
 
   await desktop.close();
   desktop = undefined;
@@ -772,6 +767,7 @@ try {
   await desktop.close();
   desktop = undefined;
   page = await launch(resistorDrawing);
+  bomOptions = page.getByRole('dialog', { name: 'Choose BOM columns' });
   await menu('Tools', 'Bill of Materials');
   await bomOptions.getByText('Purchasing Notes', { exact: true }).click();
   await bomOptions.getByRole('button', { name: 'Remove Purchasing Notes', exact: true }).click();
@@ -784,7 +780,10 @@ try {
   await expect(bomTable.getByRole('row').filter({ hasText: 'R57, R58' }).getByRole('cell'))
     .toHaveText(['R57, R58', '2', '2.2M HV', 'Mouser UK', '594-VR68000002204JAC', '', '']);
 
-  await desktop.close();
+  // Changing the exported columns also changes this temporary drawing.
+  const closing = desktop.close();
+  await page.getByRole('button', { name: 'Continue Without Saving' }).click();
+  await closing;
   desktop = undefined;
   page = await launch(marker);
   await expect(

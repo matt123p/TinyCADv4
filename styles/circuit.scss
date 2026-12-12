@@ -1,4 +1,5 @@
 @use 'common';
+@use 'sass:meta';
 
 ::-webkit-scrollbar {
   width: 9px;
@@ -748,99 +749,7 @@
 
 .project-source-control { padding: 0 12px 8px; }
 
-.project-git-branch-header {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  margin-block: 8px;
-}
-
-.project-git-branch-header .project-current-branch {
-  flex: 1;
-  justify-content: flex-start;
-  text-align: start;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.project-current-branch > span:not(.fui-Button__icon) {
-  display: grid;
-  padding-block: 4px;
-  gap: 2px;
-}
-
-.project-current-branch small {
-  color: var(--colorNeutralForeground3);
-  font-weight: 400;
-}
-
-.fui-DialogSurface.project-branch-dialog {
-  width: min(820px, calc(100vw - 32px));
-  max-width: none;
-}
-.project-branch-current {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  border-radius: var(--borderRadiusMedium);
-  background: var(--colorBrandBackground2);
-  padding: 10px 12px;
-  margin-block-end: 16px;
-  overflow-wrap: anywhere;
-}
-
-.project-branch-layout {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 20px;
-}
-
-.project-branch-layout > section { min-width: 0; }
-.project-branch-layout h3 { font-size: 14px; margin: 0; }
-.project-branch-list {
-  list-style: none;
-  display: grid;
-  gap: 4px;
-  margin: 8px 0;
-  padding: 4px;
-  max-height: 190px;
-  overflow: auto;
-  border: 1px solid var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusMedium);
-}
-
-.project-branch-list .fui-Button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.project-branch-list .fui-Badge { margin-inline-start: auto; }
-.project-branch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.project-branch-create {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--colorNeutralStroke2);
-}
-.project-branch-create .fui-Field { width: 100%; }
-.project-branch-create p { margin: 0; }
-.project-branch-graph {
-  background: var(--colorNeutralBackground2);
-  border-radius: var(--borderRadiusMedium);
-  padding: 12px;
-}
-.project-branch-graph .project-git-graph {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  max-height: 390px;
-  overflow: auto;
-}
+@include meta.load-css('git');
 
 .project-git-graph-label {
   display: flex;

@@ -97,6 +97,7 @@ import type { ProjectTextEditor } from './ProjectDocumentEditor';
 import ProjectFileBrowser from './ProjectFileBrowser';
 import ProjectHierarchyBrowser from './ProjectHierarchyBrowser';
 import type { BrowserFile, ProjectFileBrowserHandle } from './ProjectFileBrowser';
+import { Review, reviewTitle } from './gitTools';
 import ProjectSourceControl from './ProjectSourceControl';
 import ProjectFileTabs from './ProjectFileTabs';
 import type { ChatProject } from '../../chat/project-context';
@@ -187,6 +188,14 @@ export default function ProjectWorkspace({
   const [showSidebar, setShowSidebar] = useState(true);
   const [panel, setPanel] = useState<ProjectPanel>('files');
   const [error, setError] = useState('');
+  const [review, setReview] = useState<Review>();
+  const [reviewActive, focusReview] = useState(false);
+  const [reviewTarget, setTarget] = useState<HTMLDivElement>();
+  const gitMenu = useRef<(id: string) => React.ReactNode>();
+  function leaveReview() {
+    focusReview(false);
+    setReview(undefined);
+  }
   const [gitCount, setGitCount] = useState(0);
   const [gitSnapshot, setGitSnapshot] = useState<GitSnapshot>();
   const [saving, setSaving] = useState(false);
@@ -335,6 +344,7 @@ export default function ProjectWorkspace({
   }
 
   function activate(key: string) {
+    focusReview(false);
     opening.current++;
     documents.select();
     dispatch(activateSchematicTab(key));
@@ -350,6 +360,7 @@ export default function ProjectWorkspace({
       store.getState().altStore.saveInProgress ||
       (mode !== 'restore' && (transition.current || documents.isSaving()));
     if (blocked()) return;
+    focusReview(false);
     const epoch = ++opening.current;
     setError('');
     if (/\.tclib$/i.test(file.name)) {
@@ -414,6 +425,7 @@ export default function ProjectWorkspace({
     trackFeature('project_mode_entered');
     setPanel('files');
     setShowSidebar(true);
+    leaveReview();
     setGitCount(0);
     setGitSnapshot(undefined);
     if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('project');
@@ -926,6 +938,7 @@ export default function ProjectWorkspace({
         dirty: dirtyProjectDocument(file),
         select: () => {
           opening.current++;
+          focusReview(false);
           documents.select(file.id);
         },
         location: file.draft ? undefined : {
@@ -942,12 +955,17 @@ export default function ProjectWorkspace({
     ...order.flatMap((key) => allTabs.filter((tab) => tab.key === key)),
     ...allTabs.filter(({ key }) => !order.includes(key)),
   ];
-  const selection = documents.active ? 'file:' + documents.active : activeKey;
+  if (review) allTabs.push({
+    key: 'git:review', name: reviewTitle(review), dirty: false,
+    select: () => focusReview(true),
+  });
+  const selection = reviewActive ? 'git:review' : documents.active ? 'file:' + documents.active : activeKey;
 
   function closeTabs(keys: string[]) {
     const current = store.getState();
     if (transition.current || saveLock.current || current.altStore.saveInProgress || documents.isSaving()) return;
     const closing = new Set(keys);
+    if (closing.has('git:review')) leaveReview();
     const dirty = tabs.filter((tab) => closing.has(tab.key) && tab.dirty);
     if (dirty.length && !window.confirm(
       uiText("Discard unsaved changes in {{value0}}?", { value0: (dirty.map(({ name }) => name).join(', ')) }),
@@ -958,7 +976,7 @@ export default function ProjectWorkspace({
         tabs.slice(0, index).findLast(({ key }) => !closing.has(key))
       : tabs[index];
     opening.current++;
-    closeSchematics(new Set(keys.filter((key) => !key.startsWith('file:'))));
+    closeSchematics(new Set(keys.filter((key) => key !== 'git:review' && !key.startsWith('file:'))));
     documents.removeWhere((id) => closing.has('file:' + id), false);
     forgetClosed(closing);
     if (next) next.select();
@@ -1010,7 +1028,7 @@ export default function ProjectWorkspace({
     ({ id }) => id === documents.active,
   );
   const sheet = state.docStore.present.view.selected_sheet;
-  const editor = openDocument?.kind ?? (root && !tabs.length
+  const editor = reviewActive ? 'empty' : openDocument?.kind ?? (root && !tabs.length
     ? 'empty'
     : sheet === -1 ? 'bom' : sheet < -1 ? 'web' : 'design');
   useEffect(() => {
@@ -1326,6 +1344,7 @@ export default function ProjectWorkspace({
               edited={rememberLibraries}
               insertHierarchy={canInsertHierarchy ? insertHierarchy : undefined}
               report={report}
+              gitActions={gitSnapshot ? (id) => gitMenu.current?.(id) : undefined}
               gitChanges={
                 gitSnapshot &&
                 new Map(
@@ -1359,6 +1378,27 @@ export default function ProjectWorkspace({
               key={root.id}
               root={root}
               openFolder={openFolder}
+              view={review}
+              target={reviewTarget}
+              menuRef={gitMenu}
+              openReview={(view) => {
+                setReview(view);
+                focusReview(true);
+              }}
+              closeReview={leaveReview}
+              isDirty={(path) => {
+                if (!gitSnapshot) return true;
+                const id =
+                  gitSnapshot.root.replace(/[\\/]$/, '') +
+                  pathSeparator(gitSnapshot.root) +
+                  path.replaceAll('/', pathSeparator(gitSnapshot.root));
+                return (
+                  documents.hasDirty((file) => file === id) ||
+                  openSchematicTabs(store.getState()).some(
+                    ({ tab }) => tab.file.id === id && schematicTabDirty(tab),
+                  )
+                );
+              }}
               setCount={setGitCount}
               onSnapshot={setGitSnapshot}
               schematicDirty={hasDirtyDrawings}
@@ -1409,7 +1449,7 @@ export default function ProjectWorkspace({
       />
     ),
     saveBlocked: saveAllAction?.disabled,
-    documentToolbar: root && (openDocument || !tabs.length) && (
+    documentToolbar: root && reviewActive ? <strong>{reviewTitle(review)}</strong> : root && (openDocument || !tabs.length) && (
       <>
         {browserProjectHost && <WorkspaceDocumentMenus />}
         <ToolbarButton
@@ -1438,8 +1478,31 @@ export default function ProjectWorkspace({
         />
       </>
     ),
-    document: root && (documents.files.length > 0 || !tabs.length) && (
-      <div className="project-document-area" hidden={!openDocument && !!tabs.length}>
+    document: root && <>
+      {review && (
+        <div
+          className="git-tab-host"
+          ref={setTarget}
+          hidden={!reviewActive}
+        />
+      )}
+      {gitSnapshot && (
+        <button
+          className="git-status-bar"
+          title="Show Source Control"
+          onClick={() => {
+            selectPanel('git');
+            setShowSidebar(true);
+          }}
+        >
+          ⑂ {gitSnapshot.branch}　
+          {gitSnapshot.upstream &&
+            '↓ ' + gitSnapshot.behind + '　↑ ' + gitSnapshot.ahead}
+          　{gitCount} changes
+        </button>
+      )}
+      {(documents.files.length > 0 || !tabs.length) && (
+      <div className="project-document-area" hidden={reviewActive || (!openDocument && !!tabs.length)}>
         {!tabs.length && (
           <div className="project-empty-editor">
             <p>{uiText("Open a project file to get started.")}</p>
@@ -1465,7 +1528,7 @@ export default function ProjectWorkspace({
             <ProjectDocumentEditor
               key={file.id}
               file={file}
-              active={file === openDocument}
+              active={!reviewActive && file === openDocument}
               editorRef={setTextEditor}
               onPdfPageChange={setPdfPage}
               columnWidths={source?.columns.map((column) => drawing?.settings.bomColumnWidths?.[column])}
@@ -1486,6 +1549,6 @@ export default function ProjectWorkspace({
           );
         })}
       </div>
-    ),
+    )}</>,
   });
 }

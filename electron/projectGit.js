@@ -4,7 +4,10 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { devNull } from 'node:os';
-import { isProjectLocalDirectory, validProjectName } from '../shared/projectFiles.js';
+import {
+  isProjectLocalDirectory,
+  validProjectName,
+} from '../shared/projectFiles.js';
 
 const maxOutput = 8 * 1024 * 1024;
 const maxMergeText = 512 * 1024;
@@ -17,7 +20,12 @@ function git(
   args,
   { input, accept = [0], timeout = 30000, encoding = 'utf8' } = {},
 ) {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+  const env = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_OPTIONAL_LOCKS: '0',
+    LC_ALL: 'C',
+  };
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -92,7 +100,8 @@ export function parseGitStatus(text, scope = '') {
     const fields = record.split(' ');
     const offset = kind === '1' ? 8 : kind === '2' ? 9 : kind === 'u' ? 10 : 1;
     const filename = fields.slice(offset).join(' ');
-    if (kind === '?' && filename.split('/').some(isProjectLocalDirectory)) continue;
+    if (kind === '?' && filename.split('/').some(isProjectLocalDirectory))
+      continue;
     const original = kind === '2' ? entries[++i] : undefined;
     const [index, working] = kind === '?' ? ['.', '?'] : fields[1];
     changes.push({
@@ -113,6 +122,7 @@ export function parseGitStatus(text, scope = '') {
   const stagedToken = digest(
     JSON.stringify([
       head,
+      branch,
       staged.map((entry) => [
         entry.path,
         entry.original,
@@ -140,7 +150,7 @@ async function repository(folder) {
 
 async function status(root, folder) {
   const scope = path.relative(root, folder).split(path.sep).join('/');
-  const [changes, refs, remotes] = await Promise.all([
+  const [changes, refs, remotes, merging] = await Promise.all([
     git(root, [
       'status',
       '--porcelain=v2',
@@ -154,11 +164,15 @@ async function status(root, folder) {
       'refs/heads',
     ]),
     git(root, ['remote']),
+    git(root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], {
+      accept: [0, 1],
+    }),
   ]);
   return {
     root,
     scope,
     ...parseGitStatus(changes, scope),
+    merging: merging.trim() || undefined,
     branches: refs
       .trimEnd()
       .split('\n')
@@ -319,13 +333,14 @@ function pathsFor(entries, stage) {
 function historyRecords(raw) {
   const fields = raw.split('\0');
   const commits = [];
-  for (let i = 0; i + 4 < fields.length; i += 5) {
+  for (let i = 0; i + 5 < fields.length; i += 6) {
     commits.push({
       id: fields[i],
       short: fields[i + 1],
       parents: fields[i + 2].split(' ').filter(Boolean),
       date: fields[i + 3],
       subject: fields[i + 4],
+      author: fields[i + 5],
     });
   }
   return commits;
@@ -619,10 +634,131 @@ function projectFilePath(snapshot, name) {
   if (
     typeof name !== 'string' ||
     !inside(snapshot.scope, name) ||
-    name.split('/').some((part) => !validProjectName(part))
+    name
+      .split('/')
+      .some((part) => !validProjectName(part) || part.toLowerCase() === '.git')
   )
     throw new Error('This file is outside the project.');
   return name;
+}
+
+async function checkName(root, name, prefix) {
+  if (
+    typeof name !== 'string' ||
+    !name ||
+    name.startsWith('-') ||
+    name.includes('@{')
+  )
+    throw new Error('Enter a valid Git name.');
+  await git(root, ['check-ref-format', prefix + name]);
+}
+
+// Only read objects reachable through a named ref or the currently checked-out tree.
+async function reviewRevision(root, value) {
+  if (value === 'HEAD')
+    return (await git(root, ['rev-parse', '--verify', 'HEAD'])).trim();
+  if (/^[0-9a-f]{40,64}$/.test(value)) {
+    const refs = await git(root, [
+      'for-each-ref',
+      '--contains=' + value,
+      '--count=1',
+      '--format=%(refname)',
+      'refs/heads',
+      'refs/remotes',
+      'refs/tags',
+    ]);
+    if (!refs) await visibleRevision(root, await status(root, root), value);
+  } else if (!(await comparisonReferences(root)).some((r) => r.ref === value)) {
+    throw new Error('Select an existing branch, tag or revision.');
+  }
+  return (
+    await git(root, ['rev-parse', '--verify', value + '^{commit}'])
+  ).trim();
+}
+
+async function reviewFile(root, name, source) {
+  if (!source) return null;
+  if (source === 'working') {
+    const filename = path.join(root, name);
+    await assertConflictParent(root, path.dirname(filename));
+    try {
+      const st = await fs.lstat(filename);
+      if (!st.isFile() || st.size > maxOutput)
+        throw new Error('Preview requires a regular file up to 8 MB.');
+      return await fs.readFile(filename, {
+        flag: constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+      });
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+  const entry =
+    source === 'index'
+      ? await git(root, ['ls-files', '--stage', '-z', '--', name])
+      : await git(root, ['ls-tree', '-z', source, '--', name]);
+  if (!entry) return null;
+  const match = /^100(?:644|755) (?:blob )?([0-9a-f]+)(?: 0)?\t/.exec(entry);
+  if (!match) throw new Error('Select a regular project file.');
+  return git(root, ['cat-file', 'blob', match[1]], { encoding: 'buffer' });
+}
+
+async function reviewRange(root, snapshot, request) {
+  const to = await reviewRevision(root, request.id);
+  const info = await git(root, [
+    'show',
+    '-s',
+    '--format=%P%x00%an%x00%aI%x00%B',
+    to,
+  ]);
+  const [parents, author, date, message] = info.split('\0');
+  const from = request.base
+    ? await reviewRevision(root, request.base)
+    : parents.split(' ')[0];
+  const files = (
+    await git(root, [
+      'diff-tree',
+      '--no-commit-id',
+      '--root',
+      '-r',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      ...(from ? [from] : []),
+      to,
+      '--',
+      snapshot.scope || '.',
+    ])
+  )
+    .split('\0')
+    .filter(Boolean);
+  return { from, to, files, author, date, message: message.trim() };
+}
+
+async function backupConflict(root, entry, request) {
+  const conflict = await readConflict(root, entry);
+  if (conflict.token !== request.token)
+    throw new Error('Reopen the changed conflict.');
+  const ext = path.extname(entry.path);
+  const base = conflict.filename.slice(
+    0,
+    conflict.filename.length - ext.length,
+  );
+  const files = [];
+  for (const [index, label] of [
+    [1, 'current'],
+    [2, 'incoming'],
+  ]) {
+    const version = conflict.versions[index];
+    if (!version) continue;
+    const bytes = await git(root, ['cat-file', 'blob', version.id], {
+      encoding: 'buffer',
+    });
+    const filename = base + '.' + label + '-' + version.id.slice(0, 8) + ext;
+    await fs.writeFile(filename, bytes, { flag: 'wx' });
+    files.push(path.basename(filename));
+  }
+  return files;
 }
 
 export async function runProjectGit(folder, request) {
@@ -642,9 +778,228 @@ export async function runProjectGit(folder, request) {
     return entry;
   };
   switch (request.command) {
+    case 'review':
+      return reviewRange(root, snapshot, request);
+    case 'review-file': {
+      const name = projectFilePath(snapshot, request.path);
+      if (request.id) {
+        const { from, to, files } = await reviewRange(root, snapshot, request);
+        if (!files.includes(name))
+          throw new Error('This file is not in the comparison.');
+        const text = await git(
+          root,
+          from
+            ? ['diff', ...diffOptions, from, to, '--', name]
+            : ['show', '--format=', ...diffOptions, to, '--', name],
+        );
+        return {
+          text,
+          before: await reviewFile(root, name, from),
+          after: await reviewFile(root, name, to),
+        };
+      }
+      const file = find(name);
+      if (file.conflicted) {
+        const conflict = await readConflict(root, file);
+        const read = (v) =>
+          v
+            ? git(root, ['cat-file', 'blob', v.id], { encoding: 'buffer' })
+            : null;
+        return {
+          before: await read(conflict.versions[1]),
+          after: await read(conflict.versions[2]),
+        };
+      }
+      const before = request.staged
+        ? snapshot.head === '(initial)'
+          ? null
+          : snapshot.head
+        : 'index';
+      return {
+        before: await reviewFile(
+          root,
+          (request.staged && file.original) || name,
+          before,
+        ),
+        after: await reviewFile(
+          root,
+          name,
+          request.staged ? 'index' : 'working',
+        ),
+      };
+    }
+    case 'backup-conflict':
+      return backupConflict(root, find(request.path), request);
+    case 'restore-file': {
+      const file = projectFilePath(snapshot, request.path);
+      const id = await reviewRevision(root, request.id);
+      if (snapshot.changes.some((c) => c.path === file || c.original === file))
+        throw new Error(
+          'Commit or stash changes to this file before restoring.',
+        );
+      if (!(await reviewFile(root, file, id)))
+        throw new Error('File missing at this revision.');
+      const current = await reviewFile(root, file, 'working');
+      if (current && !(await reviewFile(root, file, 'index')))
+        throw new Error('A local file already exists.');
+      await git(root, ['restore', '--source=' + id, '--worktree', '--', file]);
+      return status(root, folder);
+    }
+    case 'ignore': {
+      const file = find(request.path);
+      if (file.working !== '?' || /[\r\n]/.test(file.path))
+        throw new Error('Select an untracked file.');
+      const relative = file.path.slice(
+        snapshot.scope ? snapshot.scope.length + 1 : 0,
+      );
+      const target = path.join(folder, '.gitignore');
+      if (relative === '.gitignore')
+        throw new Error('Cannot ignore .gitignore itself.');
+      await assertConflictParent(root, folder);
+      try {
+        if (!(await fs.lstat(target)).isFile())
+          throw new Error('Invalid ignore file.');
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+      }
+      await fs.appendFile(
+        target,
+        '\n/' + relative.replace(/[\\*?[\] ]/g, '\\$&') + '\n',
+        {
+          flag:
+            constants.O_WRONLY |
+            constants.O_APPEND |
+            constants.O_CREAT |
+            (constants.O_NOFOLLOW || 0),
+        },
+      );
+      return status(root, folder);
+    }
+    case 'remote-add':
+    case 'remote-edit':
+    case 'remote-remove': {
+      const { remote, url, command } = request;
+      if (!/^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/.test(remote))
+        throw new Error('Enter a valid remote name.');
+      if (command !== 'remote-add' && !snapshot.remotes.includes(remote))
+        throw new Error('Unknown remote.');
+      if (
+        command !== 'remote-remove' &&
+        (typeof url !== 'string' ||
+          !url.trim() ||
+          /[\0\r\n]|::/.test(url) ||
+          (/\s/.test(url) && !/^(\/|[A-Za-z]:[\\/])/.test(url)) ||
+          !/^(https?:\/\/|ssh:\/\/|git:\/\/|git@[^:]+:|\/|[A-Za-z]:[\\/])/.test(
+            url,
+          ))
+      )
+        throw new Error('Enter an HTTPS, SSH or absolute repository path.');
+      await git(root, [
+        'remote',
+        command === 'remote-add'
+          ? 'add'
+          : command === 'remote-edit'
+          ? 'set-url'
+          : 'remove',
+        remote,
+        ...(command === 'remote-remove' ? [] : [url]),
+      ]);
+      return status(root, folder);
+    }
+    case 'rename-branch':
+    case 'delete-branch': {
+      if (!snapshot.branches.some((b) => b.name === request.branch))
+        throw new Error('Select a local branch.');
+      if (request.command === 'rename-branch') {
+        await checkName(root, request.name, 'refs/heads/');
+        await git(root, ['branch', '-m', '--', request.branch, request.name]);
+      } else {
+        await git(root, [
+          'merge-base',
+          '--is-ancestor',
+          'refs/heads/' + request.branch,
+          'HEAD',
+        ]).catch(() => {
+          throw new Error('Merge the branch before deleting it.');
+        });
+        await git(root, ['branch', '-d', '--', request.branch]);
+      }
+      return status(root, folder);
+    }
+    case 'track-branch': {
+      const remote = (await comparisonReferences(root)).find(
+        (r) => r.ref === request.ref && r.ref.startsWith('refs/remotes/'),
+      );
+      if (!remote) throw new Error('Select a remote branch.');
+      await checkName(root, request.branch, 'refs/heads/');
+      await git(root, ['switch', '--track', '-c', request.branch, remote.ref]);
+      return status(root, folder);
+    }
+    case 'tag':
+    case 'delete-tag':
+    case 'push-tag': {
+      await checkName(root, request.name, 'refs/tags/');
+      if (request.command === 'tag') {
+        const id = await reviewRevision(root, request.id);
+        await git(root, ['tag', '--', request.name, id]);
+      } else if (request.command === 'delete-tag')
+        await git(root, ['tag', '-d', '--', request.name]);
+      else {
+        if (!snapshot.remotes.includes(request.remote))
+          throw new Error('Select a remote.');
+        await git(
+          root,
+          ['push', '--', request.remote, 'refs/tags/' + request.name],
+          { timeout: 180000 },
+        );
+      }
+      return status(root, folder);
+    }
+    case 'remote-list': {
+      return Promise.all(
+        snapshot.remotes.map(async (name) => {
+          const url = (
+            await git(root, ['remote', 'get-url', '--', name])
+          ).trim();
+          return {
+            name,
+            url: url.replace(/^(https?:\/\/)[^/]*@/i, '$1').split(/[?#]/)[0],
+          };
+        }),
+      );
+    }
+    case 'revert': {
+      await visibleRevision(root, snapshot, request.id);
+      if (
+        snapshot.merging ||
+        snapshot.changes.some((c) => c.working !== '?' || c.index !== '.')
+      )
+        throw new Error('Commit or stash tracked changes before reverting.');
+      try {
+        await git(root, ['revert', '--no-edit', request.id]);
+      } catch (error) {
+        if (
+          await git(root, ['rev-parse', '-q', '--verify', 'REVERT_HEAD'], {
+            accept: [0, 1],
+          })
+        )
+          await git(root, ['revert', '--abort']);
+        throw error;
+      }
+      return status(root, folder);
+    }
+    case 'abort-merge':
+      if (!snapshot.merging || snapshot.merging !== request.merge)
+        throw new Error('Merge changed. Refresh first.');
+      await git(root, ['merge', '--abort']);
+      return status(root, folder);
     case 'stage':
     case 'unstage': {
       const stage = request.command === 'stage';
+      if (request.token !== undefined && request.token !== snapshot.stagedToken)
+        throw new Error(
+          'The branch or staged changes have changed. Review them before committing.',
+        );
       const targets =
         request.path === undefined
           ? snapshot.changes.filter(({ outside }) => !outside)
@@ -742,7 +1097,11 @@ export async function runProjectGit(folder, request) {
       );
       return status(root, folder);
     }
+    case 'amend':
     case 'commit': {
+      const amend = request.command === 'amend';
+      if (amend && (snapshot.merging || snapshot.head === '(initial)'))
+        throw new Error('Cannot amend this commit.');
       const message =
         typeof request.message === 'string' ? request.message.trim() : '';
       if (!message || message.length > 10000)
@@ -752,6 +1111,8 @@ export async function runProjectGit(folder, request) {
           'The staged changes changed. Review them before committing.',
         );
       if (
+        !amend &&
+        !snapshot.merging &&
         !snapshot.changes.some(
           ({ index, conflicted }) => index !== '.' && !conflicted,
         )
@@ -759,7 +1120,7 @@ export async function runProjectGit(folder, request) {
         throw new Error('Stage changes before committing.');
       if (snapshot.changes.some(({ conflicted }) => conflicted))
         throw new Error('Resolve conflicts before committing.');
-      await git(root, ['commit', '-m', message]);
+      await git(root, ['commit', ...(amend ? ['--amend'] : []), '-m', message]);
       return status(root, folder);
     }
     case 'create-branch': {
@@ -771,7 +1132,15 @@ export async function runProjectGit(folder, request) {
       )
         throw new Error('Enter a valid branch name.');
       await git(root, ['check-ref-format', '--branch', branch]);
-      await git(root, ['branch', '--', branch]);
+      const start = request.start
+        ? [await reviewRevision(root, request.start)]
+        : [];
+      await git(
+        root,
+        request.checkout
+          ? ['switch', '-c', branch, ...start]
+          : ['branch', '--', branch, ...start],
+      );
       return status(root, folder);
     }
     case 'switch-branch': {
@@ -781,25 +1150,50 @@ export async function runProjectGit(folder, request) {
       return status(root, folder);
     }
     case 'merge-branch': {
-      if (snapshot.branch !== request.into ||
-          !snapshot.branches.some(({ name }) => name === request.into))
+      if (
+        snapshot.branch !== request.into ||
+        !snapshot.branches.some(({ name }) => name === request.into)
+      )
         throw new Error('The current branch changed. Refresh and try again.');
-      if (request.branch === snapshot.branch ||
+      const upstream =
+        request.upstream &&
+        snapshot.upstream &&
+        request.branch === snapshot.upstream;
+      const source = upstream ? '@{upstream}' : 'refs/heads/' + request.branch;
+      if (
+        !upstream &&
+        (request.branch === snapshot.branch ||
           !snapshot.branches.some(({ name }) => name === request.branch))
+      )
         throw new Error('Select a different local branch to merge.');
-      if (snapshot.changes.some(({ index, working }) =>
-        index !== '.' || (working !== '.' && working !== '?')))
+      if (
+        snapshot.changes.some(
+          ({ index, working }) =>
+            index !== '.' || (working !== '.' && working !== '?'),
+        )
+      )
         throw new Error('Commit or stash tracked changes before merging.');
       const mergeHead = () =>
-        git(root, ['rev-parse', '--verify', '-q', 'MERGE_HEAD'], { accept: [0, 1] });
+        git(root, ['rev-parse', '--verify', '-q', 'MERGE_HEAD'], {
+          accept: [0, 1],
+        });
       if (await mergeHead())
-        throw new Error('Finish the existing merge in Git before starting another.');
+        throw new Error(
+          'Finish the existing merge in Git before starting another.',
+        );
       try {
-        await git(root, ['merge', '--no-edit', '--no-autostash', '--', 'refs/heads/' + request.branch]);
+        await git(root, ['merge', '--no-edit', '--no-autostash', '--', source]);
       } catch (error) {
         if (!(await mergeHead())) throw error;
+        if (
+          request.resolve &&
+          (await status(root, folder)).changes.some((c) => c.conflicted)
+        )
+          return status(root, folder);
         await git(root, ['merge', '--abort']);
-        throw new Error('The merge was cancelled because the branches have conflicts.');
+        throw new Error(
+          'The merge was cancelled because the branches have conflicts.',
+        );
       }
       return status(root, folder);
     }
@@ -897,9 +1291,13 @@ export async function runProjectGit(folder, request) {
         await git(root, [
           'log',
           '-n',
-          '50',
+          String(
+            Number.isInteger(request.limit)
+              ? Math.min(2000, Math.max(1, request.limit))
+              : 50,
+          ),
           '-z',
-          '--format=%H%x00%h%x00%P%x00%as%x00%s',
+          '--format=%H%x00%h%x00%P%x00%as%x00%s%x00%an',
           range,
           '--',
         ]),
@@ -913,13 +1311,19 @@ export async function runProjectGit(folder, request) {
           'log',
           '--topo-order',
           '-n',
-          '50',
+          String(
+            Number.isInteger(request.limit)
+              ? Math.min(2000, Math.max(1, request.limit))
+              : 50,
+          ),
           '-z',
-          '--format=%H%x00%h%x00%P%x00%as%x00%s',
+          '--format=%H%x00%h%x00%P%x00%as%x00%s%x00%an',
           'HEAD',
           ...(request.command === 'branch-graph'
             ? ['--branches']
-            : snapshot.upstream ? ['@{upstream}'] : []),
+            : snapshot.upstream
+            ? ['@{upstream}']
+            : []),
           '--',
         ]),
       );
@@ -957,9 +1361,13 @@ export async function runProjectGit(folder, request) {
         await git(root, [
           'log',
           '-n',
-          '50',
+          String(
+            Number.isInteger(request.limit)
+              ? Math.min(2000, Math.max(1, request.limit))
+              : 50,
+          ),
           '-z',
-          '--format=%H%x00%h%x00%P%x00%as%x00%s',
+          '--format=%H%x00%h%x00%P%x00%as%x00%s%x00%an',
           ...(name ? ['--follow', '--', name] : []),
         ]),
       );

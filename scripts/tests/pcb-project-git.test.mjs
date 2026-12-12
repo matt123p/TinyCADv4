@@ -7,6 +7,168 @@ import test from 'node:test';
 import { registerProjectFiles } from '../../electron/projectFiles.js';
 import { runProjectGit } from '../../electron/projectGit.js';
 
+test('reviews saved, staged and historical versions and protects local edits', async (t) => {
+  const { root, git, request, save } = await reviewRepo(t);
+  const first = await request({ command: 'status' });
+  await save('second');
+  git('switch', '-c', 'other');
+  await assert.rejects(
+    request({ command: 'stage', token: first.stagedToken }),
+    /branch or staged/,
+  );
+  git('switch', first.branch);
+  const changes = await request({ command: 'review-file', path: 'Notes.txt' });
+  assert.equal(changes.before.toString().trim(), 'first');
+  assert.equal(changes.after.toString().trim(), 'second');
+  const staged = await request({ command: 'stage', path: 'Notes.txt' });
+  assert.equal(
+    (
+      await request({ command: 'review-file', path: 'Notes.txt', staged: true })
+    ).after
+      .toString()
+      .trim(),
+    'second',
+  );
+  const current = await request({
+    command: 'commit',
+    token: staged.stagedToken,
+    message: 'Second',
+  });
+  const range = await request({ command: 'review', id: current.head });
+  assert.equal(range.author, 'TinyCAD Tests');
+  assert.deepEqual(range.files, ['Notes.txt']);
+  assert.equal(range.from, first.head);
+  assert.match(
+    (
+      await request({
+        command: 'review-file',
+        id: current.head,
+        path: 'Notes.txt',
+      })
+    ).text,
+    /\+second/,
+  );
+  assert.equal(
+    (await request({ command: 'review', id: first.head })).files[0],
+    'Notes.txt',
+  );
+  await request({ command: 'restore-file', path: 'Notes.txt', id: first.head });
+  assert.equal(
+    (await readFile(path.join(root, 'Notes.txt'), 'utf8')).trim(),
+    'first',
+  );
+  await assert.rejects(
+    request({ command: 'restore-file', path: 'Notes.txt', id: current.head }),
+    /stash/,
+  );
+  await assert.rejects(
+    request({ command: 'restore-file', path: '../Other', id: current.head }),
+    /outside/,
+  );
+  git('restore', 'Notes.txt');
+  await request({
+    command: 'amend',
+    message: 'Revised',
+    token: current.stagedToken,
+  });
+  assert.equal(git('log', '-1', '--format=%s'), 'Revised');
+  await request({ command: 'revert', id: git('rev-parse', 'HEAD') });
+  assert.equal(git('show', 'HEAD:Notes.txt'), 'first');
+  await writeFile(path.join(root, 'temp.test'), 'local');
+  await request({ command: 'ignore', path: 'temp.test' });
+  assert.equal(git('check-ignore', 'temp.test'), 'temp.test');
+});
+async function reviewRepo(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'tinycad-git-review-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const request = (options) => runProjectGit(root, options);
+  const save = (value) => writeFile(path.join(root, 'Notes.txt'), value + '\n');
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'TinyCAD Tests');
+  git('config', 'user.email', 'review@example.invalid');
+  git('config', 'commit.gpgSign', 'false');
+  await save('first');
+  git('add', '.');
+  git('commit', '-qm', 'Initial');
+  return { root, git, request, save };
+}
+test('manages local and tracking branches, tags and remotes', async (t) => {
+  const { root, git, request } = await reviewRepo(t);
+  const remote = path.join(root, 'local origin.git');
+  git('init', '--bare', '-q', remote);
+  await request({ command: 'remote-add', remote: 'origin', url: remote });
+  await request({ command: 'remote-edit', remote: 'origin', url: remote });
+  await assert.rejects(
+    request({ command: 'remote-add', remote: 'unsafe', url: 'ext::foo' }),
+  );
+  await request({ command: 'create-branch', branch: 'topic', checkout: true });
+  assert.equal(git('branch', '--show-current'), 'topic');
+  await request({ command: 'rename-branch', branch: 'topic', name: 'feature' });
+  await request({ command: 'publish-branch', remote: 'origin' });
+  await request({ command: 'switch-branch', branch: 'main' });
+  await request({ command: 'delete-branch', branch: 'feature' });
+  await request({
+    command: 'track-branch',
+    branch: 'feature',
+    ref: 'refs/remotes/origin/feature',
+  });
+  assert.equal(git('branch', '--show-current'), 'feature');
+  await request({ command: 'tag', id: 'HEAD', name: 'release-1' });
+  await request({ command: 'push-tag', remote: 'origin', name: 'release-1' });
+  assert.match(git('ls-remote', '--tags', 'origin'), /release-1/);
+  await request({ command: 'delete-tag', name: 'release-1' });
+  await request({ command: 'remote-remove', remote: 'origin' });
+  assert.equal(git('remote'), '');
+});
+test('keeps an interactive merge open, exports both versions, aborts or completes', async (t) => {
+  const { root, git, request, save } = await reviewRepo(t);
+  git('switch', '-qc', 'other');
+  await save('incoming');
+  git('commit', '-qam', 'Other');
+  git('switch', '-q', 'main');
+  await save('current');
+  git('commit', '-qam', 'Current');
+  const merge = () =>
+    request({
+      command: 'merge-branch',
+      into: 'main',
+      branch: 'other',
+      resolve: true,
+    });
+  const pending = await merge();
+  assert.ok(pending.merging);
+  const file = { path: 'Notes.txt' };
+  const conflict = await request({ command: 'conflict', ...file });
+  const copies = await request({
+    command: 'backup-conflict',
+    ...file,
+    token: conflict.token,
+  });
+  assert.equal(copies.length, 2);
+  assert.equal(
+    (await readFile(path.join(root, copies[1]), 'utf8')).trim(),
+    'incoming',
+  );
+  await request({ command: 'abort-merge', merge: pending.merging });
+  assert.equal(git('show', 'HEAD:Notes.txt'), 'current');
+  await merge();
+  const { token } = await request({ command: 'conflict', ...file });
+  const resolved = await request({
+    command: 'resolve-conflict',
+    ...file,
+    token,
+    choice: 'ours',
+  });
+  await request({
+    command: 'commit',
+    token: resolved.stagedToken,
+    message: 'Merge',
+  });
+  assert.equal(git('log', '-1', '--format=%P').split(' ').length, 2);
+});
+
 test('graphs local branches and restores the checkout when a merge conflicts', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'tinycad-branch-merge-'));
   t.after(() => rm(root, { recursive: true, force: true }));

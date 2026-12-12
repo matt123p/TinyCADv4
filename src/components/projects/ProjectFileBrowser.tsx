@@ -62,6 +62,7 @@ type Props = {
   insertHierarchy?(id: string): Promise<void>;
   addLibrary(id: string): Promise<void>;
   edited(): void;
+  gitActions?: (id: string) => React.ReactNode;
   gitChanges?: ReadonlyMap<string, string>;
   open(file: BrowserFile, keepOpen?: boolean): Promise<void>;
   beforeChange(id: string, kind: 'relocate' | 'trash', newName?: string): void;
@@ -173,6 +174,7 @@ export type ProjectFileBrowserHandle = {
 export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileBrowser({
   root,
   active,
+  gitActions,
   gitChanges,
   open,
   insertHierarchy,
@@ -527,6 +529,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
     const showLocationAction = !browserProjectHost || (entry && !entry.item.folder);
     return (
       <MenuList>
+        {entry && !entry.item.folder && gitActions?.(entry.item.id)}
         {newFileMenu(destination(entry), false)}
         <MenuItem
           disabled={busy}
