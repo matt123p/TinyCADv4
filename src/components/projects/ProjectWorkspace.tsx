@@ -7,6 +7,7 @@ import { ActionCreators } from 'redux-undo';
 import { useTranslation } from 'react-i18next';
 import { Button, ToolbarButton } from '@fluentui/react-components';
 import {
+  ArrowLeftRegular,
   ArrowRedoRegular,
   ArrowUndoRegular,
   BranchForkRegular,
@@ -135,6 +136,7 @@ export type ProjectWorkspaceLayout = {
   tabs?: React.ReactNode;
   document?: React.ReactNode;
   documentToolbar?: React.ReactNode;
+  documentPanel?: React.ReactNode;
   chatProject?: ChatProject;
   saveBlocked?: boolean;
 };
@@ -191,6 +193,8 @@ export default function ProjectWorkspace({
   const [review, setReview] = useState<Review>();
   const [reviewActive, focusReview] = useState(false);
   const [reviewTarget, setTarget] = useState<HTMLDivElement>();
+  const [reviewToolbar, setReviewToolbar] = useState<HTMLSpanElement>();
+  const [reviewPanel, setReviewPanel] = useState<HTMLDivElement>();
   const gitMenu = useRef<(id: string) => React.ReactNode>();
   function leaveReview() {
     focusReview(false);
@@ -951,25 +955,25 @@ export default function ProjectWorkspace({
       }),
     ),
   ];
-  const tabs = [
-    ...order.flatMap((key) => allTabs.filter((tab) => tab.key === key)),
-    ...allTabs.filter(({ key }) => !order.includes(key)),
-  ];
   if (review) allTabs.push({
     key: 'git:review', name: reviewTitle(review), dirty: false,
     select: () => focusReview(true),
   });
+  const tabs = [
+    ...order.flatMap((key) => allTabs.filter((tab) => tab.key === key)),
+    ...allTabs.filter(({ key }) => !order.includes(key)),
+  ];
   const selection = reviewActive ? 'git:review' : documents.active ? 'file:' + documents.active : activeKey;
 
   function closeTabs(keys: string[]) {
     const current = store.getState();
     if (transition.current || saveLock.current || current.altStore.saveInProgress || documents.isSaving()) return;
     const closing = new Set(keys);
-    if (closing.has('git:review')) leaveReview();
     const dirty = tabs.filter((tab) => closing.has(tab.key) && tab.dirty);
     if (dirty.length && !window.confirm(
       uiText("Discard unsaved changes in {{value0}}?", { value0: (dirty.map(({ name }) => name).join(', ')) }),
     )) return;
+    if (closing.has('git:review')) leaveReview();
     const index = tabs.findIndex(({ key }) => key === selection);
     const next = closing.has(selection)
       ? tabs.slice(index + 1).find(({ key }) => !closing.has(key)) ??
@@ -1028,6 +1032,7 @@ export default function ProjectWorkspace({
     ({ id }) => id === documents.active,
   );
   const sheet = state.docStore.present.view.selected_sheet;
+  const revisionView = review && ['history', 'incoming', 'outgoing', 'compare'].includes(review.mode);
   const editor = reviewActive ? 'empty' : openDocument?.kind ?? (root && !tabs.length
     ? 'empty'
     : sheet === -1 ? 'bom' : sheet < -1 ? 'web' : 'design');
@@ -1344,6 +1349,21 @@ export default function ProjectWorkspace({
               edited={rememberLibraries}
               insertHierarchy={canInsertHierarchy ? insertHierarchy : undefined}
               report={report}
+              gitFooter={gitSnapshot && (
+                <button
+                  type="button"
+                  className="git-status-bar"
+                  title={'Show Source Control · ' + gitSnapshot.branch}
+                  onClick={() => selectPanel('git')}
+                >
+                  <BranchForkRegular />
+                  <span className="git-status-branch">{gitSnapshot.branch}</span>
+                  {gitSnapshot.upstream && (
+                    <span>↓ {gitSnapshot.behind} ↑ {gitSnapshot.ahead}</span>
+                  )}
+                  <span>{gitCount} {gitCount === 1 ? 'change' : 'changes'}</span>
+                </button>
+              )}
               gitActions={gitSnapshot ? (id) => gitMenu.current?.(id) : undefined}
               gitChanges={
                 gitSnapshot &&
@@ -1380,6 +1400,8 @@ export default function ProjectWorkspace({
               openFolder={openFolder}
               view={review}
               target={reviewTarget}
+              toolbar={reviewToolbar}
+              panel={reviewPanel}
               menuRef={gitMenu}
               openReview={(view) => {
                 setReview(view);
@@ -1436,6 +1458,8 @@ export default function ProjectWorkspace({
     ) : undefined,
     tabs: root && (
       <ProjectFileTabs
+        projectName={root.name}
+        showFiles={() => { selectPanel('files'); setShowSidebar(true); }}
         tabs={tabs}
         selection={selection}
         preview={preview}
@@ -1449,7 +1473,20 @@ export default function ProjectWorkspace({
       />
     ),
     saveBlocked: saveAllAction?.disabled,
-    documentToolbar: root && reviewActive ? <strong>{reviewTitle(review)}</strong> : root && (openDocument || !tabs.length) && (
+    documentPanel: root && reviewActive && (revisionView || (review.mode === 'diff' && isDrawingFile(review.path))) && (
+      <div className="git-panel-slot" ref={setReviewPanel} />
+    ),
+    documentToolbar: root && reviewActive ? (
+      <>
+        {review.previous && (
+          <ToolbarButton icon={<ArrowLeftRegular />} aria-label="Back" title="Back"
+            onClick={() => setReview(review.previous)} />
+        )}
+        {review.mode === 'diff' || review.mode === 'conflict' ? (
+          <span className="git-toolbar-slot" ref={setReviewToolbar} />
+        ) : <strong>{reviewTitle(review)}</strong>}
+      </>
+    ) : root && (openDocument || !tabs.length) && (
       <>
         {browserProjectHost && <WorkspaceDocumentMenus />}
         <ToolbarButton
@@ -1485,21 +1522,6 @@ export default function ProjectWorkspace({
           ref={setTarget}
           hidden={!reviewActive}
         />
-      )}
-      {gitSnapshot && (
-        <button
-          className="git-status-bar"
-          title="Show Source Control"
-          onClick={() => {
-            selectPanel('git');
-            setShowSidebar(true);
-          }}
-        >
-          ⑂ {gitSnapshot.branch}　
-          {gitSnapshot.upstream &&
-            '↓ ' + gitSnapshot.behind + '　↑ ' + gitSnapshot.ahead}
-          　{gitCount} changes
-        </button>
       )}
       {(documents.files.length > 0 || !tabs.length) && (
       <div className="project-document-area" hidden={reviewActive || (!openDocument && !!tabs.length)}>

@@ -32,7 +32,8 @@ import {
 import ProjectGitMaintenance from './ProjectGitMaintenance';
 import { createPortal } from 'react-dom';
 import type { GitRequest } from '../../io/projectGit';
-import { GitTools, Review } from './gitTools';
+import { GitTools, Review, isAddition } from './gitTools';
+import { GitFileStatus } from './GitFileStatus';
 import GitReview from './GitReview';
 import ProjectGitGraph from './ProjectGitGraph';
 import ProjectGitBranches from './ProjectGitBranches';
@@ -48,6 +49,8 @@ type Props = {
   openFolder(): void;
   view?: Review;
   target?: HTMLElement;
+  toolbar?: HTMLElement;
+  panel?: HTMLElement;
   menuRef: React.Ref<(id: string) => React.ReactNode>;
   openReview(view: Review): void;
   closeReview(): void;
@@ -60,17 +63,6 @@ type Props = {
   refreshOpenFiles(repository: string): Promise<void>;
 };
 
-const changed = (code: string) =>
-  ({
-    '?': 'Untracked',
-    A: 'Added',
-    M: 'Modified',
-    D: 'Deleted',
-    R: 'Renamed',
-    C: 'Copied',
-    T: uiText('Type changed'),
-    U: 'Conflicted',
-  }[code] ?? code);
 const description = ({ path, original }: GitChange) =>
   original ? original + ' → ' + path : path;
 
@@ -79,6 +71,8 @@ export default function ProjectSourceControl({
   openFolder,
   view,
   target,
+  toolbar,
+  panel,
   menuRef,
   openReview,
   closeReview,
@@ -111,7 +105,11 @@ export default function ProjectSourceControl({
     if (!active.current) return;
     setSnapshot(next);
     onSnapshot(next);
-    setCount(next?.changes.filter(({ outside }) => !outside).length ?? 0);
+    setCount(
+      next?.changes.filter(
+        ({ outside, working }) => !outside && working !== '?',
+      ).length ?? 0,
+    );
   }
 
   async function run(
@@ -236,11 +234,22 @@ export default function ProjectSourceControl({
     ask({ title, detail, button, action });
   }
   const dirty = () => schematicDirty() || supportingFilesDirty();
-  const working =
-    snapshot?.changes.filter((f) => f.working !== '.' && !f.conflicted) || [];
-  const staged =
-    snapshot?.changes.filter((f) => f.index !== '.' && !f.conflicted) || [];
-  const conflicts = snapshot?.changes.filter((f) => f.conflicted) || [];
+  // The sidebar is project-scoped, but Git commits the repository's entire index.
+  const changes = snapshot?.changes ?? [];
+  const project = changes.filter((f) => !f.outside);
+  const working = project.filter(
+    (f) => !f.conflicted && f.working !== '.' && f.working !== '?',
+  );
+  const untracked = project.filter((f) => f.working === '?');
+  const staged = project.filter((f) => !f.conflicted && f.index !== '.');
+  const conflicts = project.filter((f) => f.conflicted);
+  const outsideConflict = changes.some((f) => f.outside && f.conflicted);
+  const blocked = outsideConflict || conflicts.length > 0;
+  const offerStageAll =
+    !staged.length &&
+    !amending &&
+    !snapshot?.merging &&
+    (working.length > 0 || untracked.length > 0);
   const hasCommits = snapshot && snapshot.head !== '(initial)';
   function execute(
     request: GitRequest,
@@ -338,13 +347,21 @@ export default function ProjectSourceControl({
     });
   }
   function commit(after?: 'push' | 'sync' | 'all') {
-    if (!message.trim() || busy || conflicts.length) return;
+    if (!message.trim() || busy || blocked) return;
+    const stageAll = offerStageAll && after !== 'all';
+    const toStage = stageAll
+      ? [...working, ...untracked]
+      : after === 'all'
+      ? working
+      : [];
     const submit = () =>
       run(async () => {
         let next = snapshot;
-        if (after === 'all') {
+        if (toStage.length) {
           next = await projectGit(id, {
             command: 'stage',
+            group: stageAll ? undefined : 'tracked',
+            expectedPaths: toStage.map((f) => f.path),
             token: snapshot.stagedToken,
           });
           apply(next);
@@ -373,24 +390,39 @@ export default function ProjectSourceControl({
         }
       }, 'commit');
     const warnings = [
+      stageAll &&
+        'Nothing is staged. Stage all saved project changes and commit them now?',
+      stageAll && untracked.length > 0 && 'This includes new, untracked files.',
+      stageAll &&
+        after === 'push' &&
+        'Push the commit to ' + snapshot.upstream + '.',
       amending &&
         'This replaces the latest commit. Avoid amending shared history.',
       dirty() && 'Unsaved edits are excluded.',
-      after === 'all' && 'All saved changes in this project will be staged.',
-      ...staged
-        .filter((f) => f.outside)
-        .map((f) => 'Outside project · ' + f.path),
+      after === 'all' &&
+        'All saved changes to tracked project files will be staged.',
+      ...changes
+        .filter((f) => f.outside && f.index !== '.')
+        .map((f) => 'Also staged outside this project · ' + f.path),
       after === 'sync' && 'Pull, then push to ' + snapshot.upstream,
     ].filter(Boolean);
     if (warnings.length)
       confirm(
-        'Commit staged changes',
+        stageAll ? 'Stage all and commit?' : 'Commit staged changes',
         warnings.join('\n') +
           '\n\n' +
           message +
           '\n' +
-          staged.map((f) => f.path).join('\n'),
-        amending ? 'Amend' : 'Commit',
+          [...new Set([...staged, ...toStage].map((f) => f.path))].join('\n'),
+        stageAll
+          ? after === 'push'
+            ? 'Stage, commit and push'
+            : after === 'sync'
+            ? 'Stage, commit and sync'
+            : 'Stage all and commit'
+          : amending
+          ? 'Amend'
+          : 'Commit',
         submit,
       );
     else submit();
@@ -400,6 +432,8 @@ export default function ProjectSourceControl({
     openReview(v);
   };
   const tools: GitTools = {
+    toolbar,
+    panel,
     drafts: drafts.current,
     folder: id,
     snapshot,
@@ -430,15 +464,20 @@ export default function ProjectSourceControl({
                     mode: file.conflicted ? 'conflict' : 'diff',
                     path,
                     staged: file.working === '.',
+                    added: isAddition(file, file.working === '.'),
                   })
                 }
               >
-                View changes
+                {isAddition(file, file.working === '.')
+                  ? 'Preview new file'
+                  : 'View changes'}
               </MenuItem>
             )}
-            <MenuItem onClick={() => show({ mode: 'history', path })}>
-              File history and restore
-            </MenuItem>
+            {!isAddition(file) && !isAddition(file, true) && (
+              <MenuItem onClick={() => show({ mode: 'history', path })}>
+                File history and restore
+              </MenuItem>
+            )}
             {file && !file.conflicted && file.working !== '.' && (
               <MenuItem onClick={() => changeStaging(true, path)}>
                 Stage
@@ -473,20 +512,29 @@ export default function ProjectSourceControl({
   React.useImperativeHandle(menuRef, () => explorer);
   function changeGroup(
     files: GitChange[],
-    kind: 'working' | 'index' | 'conflict',
+    kind: 'working' | 'index' | 'conflict' | 'untracked',
   ) {
     const label =
-      kind === 'working'
+      kind === 'untracked'
+        ? 'Add new files'
+        : kind === 'working'
         ? 'Changes'
         : kind === 'index'
         ? uiText('Staged Changes')
         : uiText('Merge Changes');
     const stageLabel = kind === 'index' ? 'Unstage' : 'Stage';
     const stageIcon = kind === 'index' ? <SubtractRegular /> : <AddRegular />;
+    const groupAction =
+      kind === 'index'
+        ? uiText('Unstage project files')
+        : kind === 'untracked'
+        ? 'Stage new files'
+        : uiText('Stage project files');
+    const saved = localStorage.getItem('git.section.' + kind);
     return (
       <details
         className="project-git-group"
-        open={localStorage.getItem('git.section.' + kind) !== 'false'}
+        open={saved === null ? kind !== 'untracked' : saved === 'true'}
         onToggle={(e) =>
           localStorage.setItem(
             'git.section.' + kind,
@@ -499,40 +547,42 @@ export default function ProjectSourceControl({
           <span className="project-git-count">{files.length}</span>
           {kind !== 'conflict' && (
             <Button
-              aria-label={
-                kind === 'index'
-                  ? uiText('Unstage project files')
-                  : uiText('Stage project files')
-              }
-              title={
-                kind === 'index'
-                  ? uiText('Unstage project files')
-                  : uiText('Stage project files')
-              }
-              disabled={busy || !files.some(({ outside }) => !outside)}
+              aria-label={groupAction}
+              title={groupAction}
+              disabled={busy}
               size="small"
               appearance="subtle"
               icon={stageIcon}
               onClick={(event: React.MouseEvent) => {
                 event.preventDefault();
-                changeStaging(kind !== 'index');
+                if (kind === 'index') changeStaging(false);
+                else
+                  execute({
+                    command: 'stage',
+                    group: kind === 'untracked' ? 'untracked' : 'tracked',
+                  });
               }}
             />
           )}
         </summary>
         <ul aria-label={label}>
           {files.map((file) => {
-            const code = kind === 'conflict' ? 'U' : file[kind];
+            const code =
+              kind === 'conflict'
+                ? 'U'
+                : kind === 'index'
+                ? file.index
+                : file.working;
             const lastSlash = file.path.lastIndexOf('/');
             return (
               <li key={file.path} className="project-git-file">
                 <button
-                  disabled={file.outside}
                   onClick={() =>
                     show({
                       mode: file.conflicted ? 'conflict' : 'diff',
                       path: file.path,
                       staged: kind === 'index',
+                      added: isAddition(file, kind === 'index'),
                     })
                   }
                   className="project-git-file-name"
@@ -548,22 +598,8 @@ export default function ProjectSourceControl({
                     <small>{file.path.slice(0, lastSlash)}</small>
                   )}
                 </button>
-                <span
-                  className="project-git-file-code"
-                  title={
-                    file.outside ? uiText('Outside project') : changed(code)
-                  }
-                  data-change={code}
-                >
-                  {file.outside
-                    ? 'Outside'
-                    : file.conflicted
-                    ? 'Resolve'
-                    : code === '?'
-                    ? 'U'
-                    : code}
-                </span>
-                {!file.outside && kind !== 'conflict' && (
+                <GitFileStatus code={code} />
+                {kind !== 'conflict' && (
                   <div className="project-git-file-actions">
                     <Button
                       size="small"
@@ -601,9 +637,9 @@ export default function ProjectSourceControl({
     diverged = !!(snapshot?.ahead && snapshot?.behind);
   const canCommit =
     !busy &&
-    !conflicts.length &&
+    !blocked &&
     !!message.trim() &&
-    (staged.length > 0 || amending || !!snapshot?.merging);
+    (staged.length > 0 || offerStageAll || amending || !!snapshot?.merging);
   const close = () => closeReview();
   const remoteAction = () => {
     if (!snapshot.remotes.length) return show({ mode: 'settings' });
@@ -645,11 +681,6 @@ export default function ProjectSourceControl({
       <button className="git-link" onClick={() => setError('')}>
         Dismiss
       </button>
-    </div>
-  );
-  const progress = busy && (
-    <div role="status" className="git-progress">
-      {activity}…
     </div>
   );
   return (
@@ -718,7 +749,6 @@ export default function ProjectSourceControl({
           </MenuPopover>
         </Menu>
       </header>
-      {progress}
       {errorBox}
       {!root ? (
         <Button onClick={openFolder}>{uiText('Open Project Folder…')}</Button>
@@ -833,6 +863,11 @@ export default function ProjectSourceControl({
               {uiText('Save open project files')}
             </Button>
           )}
+          {outsideConflict && (
+            <div role="alert">
+              Resolve conflicts in the parent repository before committing.
+            </div>
+          )}
           {!!conflicts.length && changeGroup(conflicts, 'conflict')}
           {snapshot.merging && (
             <div className="git-tools">
@@ -859,12 +894,13 @@ export default function ProjectSourceControl({
           )}
           {!staged.length &&
           !working.length &&
-          !conflicts.length &&
+          !untracked.length &&
+          !blocked &&
           !snapshot.merging &&
           !expanded &&
           !message ? (
             <div className="git-clean">
-              ✓ Working tree clean{' '}
+              ✓ No tracked project changes{' '}
               {hasCommits && (
                 <button className="git-link" onClick={() => setExpanded(true)}>
                   Commit options
@@ -903,6 +939,8 @@ export default function ProjectSourceControl({
                     ? 'Amend commit'
                     : snapshot.merging
                     ? 'Complete merge'
+                    : !staged.length
+                    ? 'Commit'
                     : 'Commit (' + staged.length + ')'}
                 </Button>
                 <Menu>
@@ -929,14 +967,10 @@ export default function ProjectSourceControl({
                         Commit and sync
                       </MenuItem>
                       <MenuItem
-                        disabled={
-                          !message.trim() ||
-                          !working.length ||
-                          !!conflicts.length
-                        }
+                        disabled={!message.trim() || !working.length || blocked}
                         onClick={() => commit('all')}
                       >
-                        Commit all
+                        Commit all tracked changes
                       </MenuItem>
                       <MenuItem
                         disabled={!hasCommits || !!snapshot.merging}
@@ -965,6 +999,7 @@ export default function ProjectSourceControl({
           )}
           {!!staged.length && changeGroup(staged, 'index')}
           {!!working.length && changeGroup(working, 'working')}
+          {!!untracked.length && changeGroup(untracked, 'untracked')}
           {hasCommits && (
             <details
               className="project-git-group git-history-section"
@@ -1011,11 +1046,15 @@ export default function ProjectSourceControl({
       ) : (
         !error && <p>Checking repository…</p>
       )}
-      {notice &&
+      {(busy || notice) &&
         createPortal(
-          <div className="git-toast" role="status">
-            {notice}
-            {notice.startsWith('Committed ') &&
+          <div
+            className={busy ? 'git-toast git-progress' : 'git-toast'}
+            role="status"
+          >
+            {busy ? activity + '…' : notice}
+            {!busy &&
+              notice.startsWith('Committed ') &&
               hasUpstream &&
               !!snapshot?.ahead && (
                 <Button
@@ -1065,16 +1104,6 @@ export default function ProjectSourceControl({
             className="git-review"
             onKeyDown={(e) => e.stopPropagation()}
           >
-            {(view.previous || progress) && (
-              <div className="git-tools git-review-header">
-                {view.previous && (
-                  <Button size="small" onClick={() => show(view.previous)}>
-                    ← Back
-                  </Button>
-                )}
-                {progress}
-              </div>
-            )}
             {errorBox}
             {view.mode === 'stash' ||
             view.mode === 'worktrees' ||

@@ -583,6 +583,35 @@ export function EditorToolbarFrame({
   );
 }
 
+export function EditorZoomButtons({
+  canZoomIn, canZoomOut, zoomIn, zoomOut,
+}: {
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  zoomIn(): void;
+  zoomOut(): void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ToolbarButton
+        aria-label={t('toolbar.zoomIn')}
+        title={t('toolbar.zoomIn')}
+        icon={<ZoomInRegular />}
+        disabled={!canZoomIn}
+        onClick={zoomIn}
+      />
+      <ToolbarButton
+        aria-label={t('toolbar.zoomOut')}
+        title={t('toolbar.zoomOut')}
+        icon={<ZoomOutRegular />}
+        disabled={!canZoomOut}
+        onClick={zoomOut}
+      />
+    </>
+  );
+}
+
 export function EditorToolbarDivider() {
   const styles = useStyles();
   return <ToolbarDivider className={styles.divider} />;
@@ -1184,20 +1213,11 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
 
         <ToolbarDivider className={styles.divider} />
 
-        {/* Zoom */}
-        <ToolbarButton
-          aria-label={t('toolbar.zoomIn')}
-          title={t('toolbar.zoomIn')}
-          icon={<ZoomInRegular />}
-          disabled={!props.can_zoom_in}
-          onClick={() => props.dispatch(actionCommand('zoom_in'))}
-        />
-        <ToolbarButton
-          aria-label={t('toolbar.zoomOut')}
-          title={t('toolbar.zoomOut')}
-          icon={<ZoomOutRegular />}
-          disabled={!props.can_zoom_out}
-          onClick={() => props.dispatch(actionCommand('zoom_out'))}
+        <EditorZoomButtons
+          canZoomIn={props.can_zoom_in}
+          canZoomOut={props.can_zoom_out}
+          zoomIn={() => props.dispatch(actionCommand('zoom_in'))}
+          zoomOut={() => props.dispatch(actionCommand('zoom_out'))}
         />
 
         <ToolbarDivider className={styles.divider} />

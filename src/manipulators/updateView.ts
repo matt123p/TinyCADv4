@@ -80,9 +80,9 @@ import {
 } from '../state/dispatcher/AppDispatcher';
 import i18n from '../i18n';
 
-const MIN_ZOOM = 10;
-const MAX_ZOOM = 400;
-const ZOOM_STEP = 1.25;
+export const MIN_ZOOM = 10;
+export const MAX_ZOOM = 400;
+export const ZOOM_STEP = 1.25;
 
 function StyleSet<T>(original: T, value: T): T {
   if (original === undefined || original === value) {

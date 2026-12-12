@@ -233,7 +233,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     );
   };
 
-  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, saveBlocked, chatProject }: ProjectWorkspaceLayout) => (
+  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, documentPanel, saveBlocked, chatProject }: ProjectWorkspaceLayout) => (
     <div
       onKeyDown={handleKeyDown}
       className={projectSidebar ? "page-container project-mode" : 'page-container'}
@@ -287,13 +287,13 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           </div>
           <div
             className="bottom-panel-wrapper"
-            style={documentToolbar ? { display: 'none' } : { height: bottomPanelHeight }}
+            style={documentToolbar && !documentPanel ? { display: 'none' } : { height: bottomPanelHeight }}
           >
             <ResizeHandle
               direction="vertical"
               onResize={handleBottomPanelResize}
             />
-            <BottomPanelContainer />
+            {documentPanel || <BottomPanelContainer />}
           </div>
         </div>
         {!documentToolbar && !props.editSymbol && (props.simulationPanelActivated || props.hasExampleExplanation) && (

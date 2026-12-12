@@ -37,6 +37,7 @@ test('reviews saved, staged and historical versions and protects local edits', a
   const range = await request({ command: 'review', id: current.head });
   assert.equal(range.author, 'TinyCAD Tests');
   assert.deepEqual(range.files, ['Notes.txt']);
+  assert.equal(range.fileStatus['Notes.txt'].code, 'M');
   assert.equal(range.from, first.head);
   assert.match(
     (
@@ -78,6 +79,25 @@ test('reviews saved, staged and historical versions and protects local edits', a
   await request({ command: 'ignore', path: 'temp.test' });
   assert.equal(git('check-ignore', 'temp.test'), 'temp.test');
 });
+test('history reports the status of each path in the selected comparison', async (t) => {
+  const { git, request, root } = await reviewRepo(t);
+  const initial = await request({ command: 'review', id: 'HEAD' });
+  assert.equal(initial.fileStatus['Notes.txt'].code, 'A');
+  git('mv', 'Notes.txt', 'Moved notes.txt');
+  git('commit', '-qm', 'Rename');
+  const renamed = await request({ command: 'review', id: 'HEAD' });
+  assert.deepEqual(renamed.fileStatus['Moved notes.txt'], { code: 'R', original: 'Notes.txt' });
+  const pair = await request({ command: 'review-file', id: renamed.to, path: 'Moved notes.txt' });
+  assert.deepEqual(pair.before, pair.after);
+  git('rm', '-q', 'Moved notes.txt');
+  await writeFile(path.join(root, 'New file.txt'), 'new content');
+  git('add', '.');
+  git('commit', '-qm', 'Replace');
+  const comparison = await request({ command: 'review', id: 'HEAD', base: initial.to });
+  assert.equal(comparison.fileStatus['Notes.txt'].code, 'D');
+  assert.equal(comparison.fileStatus['New file.txt'].code, 'A');
+});
+
 async function reviewRepo(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'tinycad-git-review-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -267,7 +287,13 @@ test('shares the Git index and commit history with the installed client', async 
   });
   assert.match(untracked.text, /new file mode/);
   assert.match(untracked.text, /\+Line 1/);
-  snapshot = await invoke({ command: 'stage' });
+  await assert.rejects(
+    invoke({ command: 'stage', expectedPaths: ['Design/Notes.md'], token: snapshot.stagedToken }),
+    /file list changed/,
+  );
+  await invoke({ command: 'stage', group: 'tracked' });
+  assert.equal(cli('diff', '--cached', '--name-only'), '');
+  snapshot = await invoke({ command: 'stage', group: 'untracked' });
   assert.equal(
     cli('diff', '--cached', '--name-only'),
     'Design/Board.dpn\nDesign/Notes.md\n',

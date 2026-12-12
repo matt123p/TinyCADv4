@@ -70,6 +70,7 @@ export type GitRange = {
   from: string;
   to: string;
   files: string[];
+  fileStatus: Record<string, { code: string; original?: string }>;
   author: string;
   date: string;
   message: string;
@@ -136,6 +137,8 @@ export type GitRequest =
     }
   | {
       command: 'stage' | 'unstage' | 'history';
+      group?: 'tracked' | 'untracked';
+      expectedPaths?: string[];
       path?: string;
       limit?: number;
       token?: string;

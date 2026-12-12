@@ -715,14 +715,14 @@ async function reviewRange(root, snapshot, request) {
   const from = request.base
     ? await reviewRevision(root, request.base)
     : parents.split(' ')[0];
-  const files = (
+  const fields = (
     await git(root, [
       'diff-tree',
       '--no-commit-id',
       '--root',
       '-r',
-      '--name-only',
-      '--no-renames',
+      '--name-status',
+      '--find-renames',
       '-z',
       ...(from ? [from] : []),
       to,
@@ -732,7 +732,17 @@ async function reviewRange(root, snapshot, request) {
   )
     .split('\0')
     .filter(Boolean);
-  return { from, to, files, author, date, message: message.trim() };
+  // With -z Git emits a status followed by one path, or two for a rename.
+  const files = [];
+  const fileStatus = Object.create(null);
+  for (let i = 0; i < fields.length; ) {
+    const code = fields[i++][0];
+    const original = code === 'R' ? fields[i++] : undefined;
+    const name = fields[i++];
+    files.push(name);
+    fileStatus[name] = original ? { code, original } : { code };
+  }
+  return { from, to, files, fileStatus, author, date, message: message.trim() };
 }
 
 async function backupConflict(root, entry, request) {
@@ -783,18 +793,34 @@ export async function runProjectGit(folder, request) {
     case 'review-file': {
       const name = projectFilePath(snapshot, request.path);
       if (request.id) {
-        const { from, to, files } = await reviewRange(root, snapshot, request);
+        const { from, to, files, fileStatus } = await reviewRange(
+          root,
+          snapshot,
+          request,
+        );
         if (!files.includes(name))
           throw new Error('This file is not in the comparison.');
+        const original = fileStatus[name].original;
+        const paths = original
+          ? [projectFilePath(snapshot, original), name]
+          : [name];
         const text = await git(
           root,
           from
-            ? ['diff', ...diffOptions, from, to, '--', name]
+            ? [
+                'diff',
+                ...diffOptions,
+                '--find-renames',
+                from,
+                to,
+                '--',
+                ...paths,
+              ]
             : ['show', '--format=', ...diffOptions, to, '--', name],
         );
         return {
           text,
-          before: await reviewFile(root, name, from),
+          before: await reviewFile(root, paths[0], from),
           after: await reviewFile(root, name, to),
         };
       }
@@ -1007,8 +1033,22 @@ export async function runProjectGit(folder, request) {
       const applicable = targets.filter(
         (entry) =>
           !entry.conflicted &&
+          (!stage ||
+            !request.group ||
+            (request.group === 'untracked') === (entry.working === '?')) &&
           (stage ? entry.working !== '.' : entry.index !== '.'),
       );
+      // Do not silently include a file that appeared while the prompt was open.
+      if (stage && request.expectedPaths) {
+        const expected = new Set(request.expectedPaths);
+        if (
+          expected.size !== applicable.length ||
+          applicable.some((entry) => !expected.has(entry.path))
+        )
+          throw new Error(
+            'The project file list changed. Review it before committing.',
+          );
+      }
       const files = pathsFor(applicable, stage);
       if (!files.length) return snapshot;
       const args = stage

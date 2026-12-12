@@ -62,6 +62,7 @@ type Props = {
   insertHierarchy?(id: string): Promise<void>;
   addLibrary(id: string): Promise<void>;
   edited(): void;
+  gitFooter?: React.ReactNode;
   gitActions?: (id: string) => React.ReactNode;
   gitChanges?: ReadonlyMap<string, string>;
   open(file: BrowserFile, keepOpen?: boolean): Promise<void>;
@@ -174,6 +175,7 @@ export type ProjectFileBrowserHandle = {
 export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileBrowser({
   root,
   active,
+  gitFooter,
   gitActions,
   gitChanges,
   open,
@@ -918,6 +920,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
       </div>
+      {gitFooter}
       {deleteEntry && (
         <Dialog
           open

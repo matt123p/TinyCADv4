@@ -183,15 +183,40 @@ try {
   await expect(librarySearch()).toBeVisible();
   await activityBar().getByRole('button', { name: 'Git' }).click();
   await button('Initialize Repository').click();
-  await expect(button('Stage project files')).toBeEnabled();
+  await expect(button('Stage new files')).toBeEnabled();
   await expect(button('Unstage project files')).toHaveCount(0);
-  await expect(button('Commit (0)')).toBeDisabled();
+  await expect(button('Commit (0)')).toHaveCount(0);
   await expect(button('Synchronize repository')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Changes', exact: true })).toHaveCount(0);
+  await page.getByText('Add new files', { exact: true }).click();
+  const additions = page.getByRole('list', { name: 'Add new files', exact: true });
+  const preview = page.locator('.git-review');
+  await additions.getByText('Notes.md', { exact: true }).click();
+  await expect(preview.locator('pre')).toHaveText('# Initial');
+  await button('Close Notes.md · New file').click();
+  await additions.getByText('Divider.dzn', { exact: true }).click();
+  await expect(preview.locator('.git-canvas svg .base')).toBeVisible();
+  await expect(tab('Divider.dzn · New file')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.git-summary')).toHaveCount(0);
+  await expect(button('Side by side')).toHaveCount(0);
+  await expect(button('File history')).toHaveCount(0);
+  await button('Close Divider.dzn · New file').click();
   git('config', 'user.name', 'TinyCAD Test');
   git('config', 'user.email', 'test@example.invalid');
-  git('add', '.');
-  git('commit', '-qm', 'Initial project');
+  const firstCommit = page.getByRole('textbox', { name: 'Commit message' });
+  await firstCommit.fill('Initial project');
+  await button('Commit').click();
+  const stageAll = page.getByRole('dialog', { name: 'Stage all and commit?' });
+  await expect(stageAll).toContainText('Divider.dzn');
+  await stageAll.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(git('ls-files'), '');
+  await expect(firstCommit).toHaveValue('Initial project');
+  await firstCommit.press('ControlOrMeta+Enter');
+  await stageAll.getByRole('button', { name: 'Stage all and commit' }).click();
+  await expect(page.locator('.project-source-control .project-git-graph')).toContainText('Initial project');
+  assert.equal(git('log', '-1', '--format=%s'), 'Initial project');
   await button('Refresh source control').click();
+  await expect(button('Stage new files')).toHaveCount(0);
   await expect(button('Stage project files')).toHaveCount(0);
   const initialBranch = git('branch', '--show-current');
   await button(`Current branch ${initialBranch}`).click();
@@ -675,13 +700,42 @@ try {
 
   await row('Assets renamed').click();
   await open('Notes.md');
-  await page.getByRole('button', { name: /^Git/ }).click();
+  const gitFooter = files().locator('.git-status-bar');
+  await expect(gitFooter).toContainText(initialBranch);
+  await expect(page.locator('.main-content-area .git-status-bar')).toHaveCount(0);
+  await gitFooter.click();
   const source = page.getByRole('region', { name: 'Source Control' });
   const working = source.getByRole('list', { name: 'Changes', exact: true });
   const staged = source.getByRole('list', {
     name: 'Staged Changes',
     exact: true,
   });
+  // The comparison uses the same editor chrome as an editable drawing.
+  await working.getByText('Divider.dzn', { exact: true }).click();
+  await expect(tab('Divider.dzn · Changes')).toHaveAttribute('aria-pressed', 'true');
+  const canvas = preview.locator('.git-canvas .circuit-drawing');
+  await expect(canvas).toBeVisible();
+  const panel = page.locator('.bottom-panel-wrapper');
+  await expect(panel.locator('.compact-data-grid')).toBeVisible();
+  const bounds = await panel.boundingBox();
+  await page.mouse.move(bounds.x + 20, bounds.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 20, bounds.y - 38, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox()).height).toBeCloseTo(bounds.height + 40, 0);
+  const width = () => canvas.locator('svg').first().evaluate(el => el.getBoundingClientRect().width);
+  const originalCanvasWidth = await width();
+  await canvas.click({ button: 'right', position: { x: 60, y: 60 } });
+  await page.getByRole('menuitem', { name: 'Zoom In', exact: true }).click();
+  await expect.poll(width).toBeGreaterThan(originalCanvasWidth);
+  await button('Side by side').click();
+  await expect(canvas).toHaveCount(2);
+  await canvas.last().evaluate(el => el.scrollTo(140, 120));
+  await expect.poll(() => canvas.first().evaluate(el => el.scrollLeft)).toBe(140);
+  await tab('Divider.dzn').click();
+  await expect(panel.locator('.git-summary')).toHaveCount(0);
+  await expect.poll(async () => (await panel.boundingBox()).height).toBeCloseTo(bounds.height + 40, 0);
+  await tab('Notes.md').click();
   const changedNotes = working.locator('.project-git-file').filter({
     hasText: 'Notes.md',
   }).first();
@@ -733,6 +787,19 @@ try {
   await page.getByRole('menuitem', { name: 'Git', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'File history and restore' }).click();
   await expect(page.locator('.git-log')).toContainText('Update notes');
+  const historyTab = tab('Notes.md · History');
+  const historySearch = page.getByPlaceholder('Search message, author or hash');
+  await historySearch.fill('Update notes');
+  await expect(page.locator('.git-changed-files .project-git-file-code')).toHaveText('M');
+  await page.locator('.git-changed-files').getByRole('button', { name: 'Notes.md' }).click();
+  await expect(historyTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.git-inline-review .git-patch')).toContainText('Reopened notes');
+  await expect(page.locator('.git-log [aria-pressed=true]')).toContainText('Update notes');
+  await button('Expand preview').click();
+  await button('Show commit list').click();
+  await button('Close preview').click();
+  await expect(historySearch).toHaveValue('Update notes');
+  await expect(historyTab).toHaveAttribute('aria-pressed', 'true');
   await tab('Notes.md').click();
 
   await desktop.close();

@@ -1,9 +1,19 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Button } from '@fluentui/react-components';
+import { createPortal } from 'react-dom';
+import {
+  TableColumnDefinition,
+  TableCellLayout,
+} from '@fluentui/react-components';
+import { PersistentDataGrid } from '../controls/PersistentDataGrid';
+import { SheetTabStrip, SheetTabLabel } from '../toolbar/sheetTabStrip';
+import { ReviewDrawingViewport } from './ReviewDrawingViewport';
+import type { Difference } from './drawingDifferences';
 import { decodeDrawing } from '../../io/dsnCodec';
 import type { GitPair } from '../../io/projectGit';
 import type { dsnDrawing, dsnSheet } from '../../model/dsnDrawing';
 import type { DocItem } from '../../model/dsnItem';
+import { reviewSheets, simulationRows } from './simulationDifferences';
+import SimulationReview from './SimulationReview';
 import { TDrawing } from '../svg/Drawing';
 import { center, sheetDifferences, netDifferences } from './drawingDifferences';
 
@@ -42,31 +52,90 @@ function layer(sheet: dsnSheet, items: DocItem[], kind: string, opacity = 1) {
   );
 }
 
+type Hosts = { toolbar?: HTMLElement; panel?: HTMLElement; inline?: boolean };
+type ChangeRow = Difference & { id: number };
+const columns: TableColumnDefinition<ChangeRow>[] = [
+  {
+    columnId: 'kind',
+    compare: (a, b) => a.kind.localeCompare(b.kind),
+    renderHeaderCell: () => 'Change',
+    renderCell: (row) => (
+      <TableCellLayout>
+        <span style={{ color: colors[row.kind] }}>{row.kind}</span>
+      </TableCellLayout>
+    ),
+  },
+  {
+    columnId: 'category',
+    compare: (a, b) => a.category.localeCompare(b.category),
+    renderHeaderCell: () => 'Category',
+    renderCell: (row) => <TableCellLayout>{row.category}</TableCellLayout>,
+  },
+  {
+    columnId: 'title',
+    compare: (a, b) =>
+      a.title.localeCompare(b.title, undefined, { numeric: true }),
+    renderHeaderCell: () => 'Details',
+    renderCell: (row) => (
+      <TableCellLayout truncate title={row.title}>
+        {row.title}
+      </TableCellLayout>
+    ),
+  },
+];
 function Compare({
+  inline,
+  toolbar,
+  panel,
   a,
   b,
   labels,
-}: {
+  preview,
+}: Hosts & {
+  preview?: boolean;
   a?: dsnDrawing;
   b?: dsnDrawing;
   labels: string[];
 }) {
-  const [index, setIndex] = useState(0),
-    [split, setSplit] = useState(false),
+  const sheets = useMemo(
+    () =>
+      reviewSheets(a, b).map(({ left, right }) => {
+        const simulation = (right ?? left).kind === 'simulation';
+        const rows = simulation ? simulationRows(left, right, a, b) : [];
+        const edits =
+          preview || simulation ? [] : sheetDifferences(left, right);
+        const changed = simulation
+          ? rows.some((row) => row.before !== row.after)
+          : edits.length > 0;
+        return { left, right, simulation, rows, edits, changed };
+      }),
+    [a, b, preview],
+  );
+  const [index, setIndex] = useState(() =>
+      preview
+        ? 0
+        : Math.max(
+            0,
+            sheets.findIndex((s) => s.changed),
+          ),
+    ),
     [active, setActive] = useState(-1);
-  const left = a?.sheets[index],
-    right = b?.sheets[index];
-  const [camera, setCamera] = useState({ x: 0, y: 0, z: 1 });
+  const { left, right, simulation, rows, edits } = sheets[index];
+  const [focus, setFocus] = useState<{ x: number; y: number }>();
   const nets = useMemo(() => {
     try {
+      if (preview) return [];
       return netDifferences(a, b);
     } catch {
       return null;
     }
-  }, [a, b]);
+  }, [a, b, preview]);
   const changes = useMemo(
-    () => [...sheetDifferences(left, right), ...(nets || [])],
-    [left, right, nets],
+    () =>
+      (preview || simulation ? [] : [...edits, ...(nets || [])]).map(
+        (change, id) => ({ ...change, id }),
+      ),
+    [edits, nets, preview, simulation],
   );
   const w = Math.max(
     left?.details.page_size[0] || 0,
@@ -78,20 +147,15 @@ function Compare({
     right?.details.page_size[1] || 0,
     100,
   );
-  const fit = () => {
-    setCamera({ x: 0, y: 0, z: 1 });
-    setActive(-1);
-  };
-  const zoom = (factor: number) =>
-    setCamera((c) => ({ ...c, z: Math.max(0.5, Math.min(30, c.z * factor)) }));
   function select(i: number) {
     const n = (i + changes.length) % changes.length;
     setActive(n);
     const point = center(changes[n].after || changes[n].before);
-    if (point) setCamera({ x: point[0] - w / 2, y: point[1] - h / 2, z: 3 });
+    setFocus(point && { x: point[0], y: point[1] });
   }
-  function drawing(sheet: dsnSheet, side: 'before' | 'after') {
+  function drawing(sheet: dsnSheet, side: 'before' | 'after', split = false) {
     if (!sheet) return null;
+    if (preview) return layer(sheet, sheet.items, 'base');
     const sets = new Map<string, DocItem[]>(),
       seen = new Set<DocItem>();
     changes.forEach((c, i) => {
@@ -115,137 +179,93 @@ function Compare({
       </g>
     );
   }
-  const focus = center(changes[active]?.after || changes[active]?.before);
-  function canvas(side?: 'before' | 'after') {
-    return (
-      <div className="git-canvas">
-        <strong>
-          {side ? labels[side === 'before' ? 0 : 1] : labels.join(' → ')}
-        </strong>
-        <svg
-          className="circuit-svg"
-          viewBox={[
-            camera.x + w / 2 - w / (2 * camera.z),
-            camera.y + h / 2 - h / (2 * camera.z),
-            w / camera.z,
-            h / camera.z,
-          ].join(' ')}
-          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-          onPointerMove={(e) => {
-            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-            const scale = e.currentTarget.getScreenCTM()?.a || 1,
-              dx = e.movementX / scale,
-              dy = e.movementY / scale;
-            setCamera((c) => ({ ...c, x: c.x - dx, y: c.y - dy }));
-          }}
-          onWheel={(e) => zoom(e.deltaY < 0 ? 1.18 : 1 / 1.18)}
-        >
-          {side !== 'after' && drawing(left, 'before')}
-          {side !== 'before' && drawing(right, 'after')}
-          {focus && (
-            <circle
-              cx={focus[0]}
-              cy={focus[1]}
-              r={26}
-              fill="none"
-              stroke="#1674d1"
-              strokeDasharray="4 3"
-            />
-          )}
-        </svg>
-      </div>
-    );
-  }
   return (
     <div className="git-drawing-review">
-      <div className="git-tools">
-        <select
-          aria-label="Sheet"
-          value={index}
-          onChange={(e) => {
-            setIndex(+e.target.value);
-            fit();
-          }}
-        >
-          {Array.from(
-            { length: Math.max(a?.sheets.length || 0, b?.sheets.length || 0) },
-            (_, i) => (
-              <option key={i} value={i}>
-                {b?.sheets[i]?.name || a?.sheets[i]?.name}
-              </option>
-            ),
-          )}
-        </select>
-        <Button size="small" onClick={() => setSplit(!split)}>
-          {split ? 'Overlay' : 'Side by side'}
-        </Button>
-        <Button size="small" onClick={() => zoom(0.8)}>
-          −
-        </Button>
-        <Button size="small" onClick={fit}>
-          Fit
-        </Button>
-        <Button size="small" onClick={() => zoom(1.25)}>
-          +
-        </Button>
-        <Button
-          size="small"
-          disabled={!changes.length}
-          onClick={() => select(active < 0 ? changes.length - 1 : active - 1)}
-        >
-          Previous
-        </Button>
-        <Button
-          size="small"
-          disabled={!changes.length}
-          onClick={() => select(active + 1)}
-        >
-          Next
-        </Button>
-      </div>
-      <div className="git-panes">
-        {split ? (
-          <>
-            {canvas('before')}
-            {canvas('after')}
-          </>
-        ) : (
-          canvas()
+      {simulation ? (
+        <SimulationReview
+          key={index}
+          rows={rows}
+          labels={labels}
+          preview={preview}
+          panel={panel}
+        />
+      ) : (
+        <ReviewDrawingViewport
+          inline={inline}
+          key={index}
+          toolbar={toolbar}
+          width={w}
+          height={h}
+          rulers={!!(b || a)?.settings?.showRulers}
+          labels={labels}
+          compare={!preview}
+          focus={focus}
+          previous={
+            changes.length
+              ? () => select(active < 0 ? changes.length - 1 : active - 1)
+              : undefined
+          }
+          next={changes.length ? () => select(active + 1) : undefined}
+          before={drawing(left, 'before', true)}
+          after={drawing(right, 'after', true)}
+          overlay={
+            <>
+              {drawing(left, 'before')}
+              {drawing(right, 'after')}
+            </>
+          }
+        />
+      )}
+      <SheetTabStrip tabListLabel="Sheets">
+        {sheets.map(({ left, right }, i) => {
+          const choose = () => {
+            setIndex(i);
+            setFocus(undefined);
+            setActive(-1);
+          };
+          return (
+            <SheetTabLabel
+              key={i}
+              label={(right ?? left).name}
+              selected={index === i}
+              role="tab"
+              aria-selected={index === i}
+              tabIndex={0}
+              onClick={choose}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  choose();
+                }
+              }}
+            />
+          );
+        })}
+      </SheetTabStrip>
+      {panel &&
+        !simulation &&
+        !preview &&
+        createPortal(
+          <div className="git-summary">
+            <div className="git-change-caption">
+              <strong>{labels.join(' → ')}</strong>
+              <span>{changes.length} changes</span>
+              <small>
+                {!nets
+                  ? 'Net comparison unavailable'
+                  : 'Connectivity covers this drawing only. External child files are excluded.'}
+              </small>
+            </div>
+            <PersistentDataGrid
+              items={changes}
+              columns={columns}
+              stateKey="git-drawing-changes"
+              focusedRowId={active < 0 ? null : active}
+              onRowClick={(row) => select(row.id)}
+            />
+          </div>,
+          panel,
         )}
-      </div>
-      <div className="git-summary">
-        {(['Components', 'Layout', 'Sheet', 'Connectivity'] as const).map(
-          (section) => {
-            const entries = changes
-              .map((c, i) => ({ c, i }))
-              .filter(({ c }) => c.category === section);
-            if (!entries.length && section !== 'Connectivity') return null;
-            return (
-              <div key={section}>
-                <strong>
-                  {section} · {entries.length}
-                </strong>
-                {section === 'Connectivity' && (
-                  <small>
-                    {!nets
-                      ? 'Net comparison unavailable'
-                      : 'Drawing-wide pin groups and labels · external child files excluded'}
-                  </small>
-                )}
-                {entries.map(({ c, i }) => (
-                  <button
-                    key={i}
-                    aria-pressed={active === i}
-                    onClick={() => select(i)}
-                  >
-                    <b style={{ color: colors[c.kind] }}>{c.kind}</b> {c.title}
-                  </button>
-                ))}
-              </div>
-            );
-          },
-        )}
-      </div>
     </div>
   );
 }
@@ -261,15 +281,22 @@ class DrawingBoundary extends React.Component<
   render() {
     return this.state.failed ? (
       <p role="alert">Could not render this drawing comparison.</p>
-    ) : this.props.children;
+    ) : (
+      this.props.children
+    );
   }
 }
 
 export default function SchematicReview({
+  inline,
+  toolbar,
+  panel,
   pair,
   labels,
-}: {
+  preview,
+}: Hosts & {
   pair: GitPair;
+  preview?: boolean;
   labels: string[];
 }) {
   const [drawings, set] = useState<dsnDrawing[]>(),
@@ -296,7 +323,15 @@ export default function SchematicReview({
   }, [pair]);
   return drawings ? (
     <DrawingBoundary>
-      <Compare a={drawings[0]} b={drawings[1]} labels={labels} />
+      <Compare
+        inline={inline}
+        toolbar={toolbar}
+        panel={panel}
+        a={drawings[0]}
+        b={drawings[1]}
+        labels={labels}
+        preview={preview}
+      />
     </DrawingBoundary>
   ) : (
     <p>{error || 'Loading drawings…'}</p>

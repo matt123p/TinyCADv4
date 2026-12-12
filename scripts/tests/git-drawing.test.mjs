@@ -34,3 +34,50 @@ test('Git drawing review separates layout, component and connectivity changes', 
     })();
   `);
 });
+
+test('Git simulation review matches sheet and setting identities without editing either revision', async () => {
+  await runRegression(`
+    import assert from 'node:assert/strict';
+    import {defaultSetup} from './src/simulation/contracts';
+    import {reviewSheets,simulationRows} from './src/components/projects/simulationDifferences';
+    const sheet={name:'Circuit'};
+    const original={id:'s1',name:'Simulation',kind:'simulation',simulation:{
+      ...defaultSetup(),parameters:{R1:'1k'},models:{Q1:'BC548'},
+      signals:['Vin','Vout'], traces:[{name:'delta',operation:'subtract',left:'Vout',right:'Vin'}],
+      measurements:[{id:'m1',name:'Minimum',signal:'Vin'},{id:'m2',name:'Maximum',signal:'Vout'}],
+      requirements:[{id:'r1',name:'Limits',upper:'5'}],
+      sweep:{mode:'linear',count:5}, testCases:[{id:'t1',name:'Cold',parameters:{R1:'100'}}]
+    }};
+    const revised=structuredClone(original);
+    revised.name='Transient';
+    const data=revised.simulation;
+    data.signals.reverse();
+    data.measurements.reverse();
+    const changed=()=>simulationRows(original,revised).filter(r=>r.before!==r.after);
+    assert.deepEqual(changed().map(r=>r.field),['Sheet name']);
+    data.analysis.duration='20ms';
+    data.signals.push('Vref');
+    data.parameters.R1='2k';
+    delete data.models.Q1;
+    data.traces[0].left='Vref';
+    data.measurements[1].signal='Vout';
+    data.requirements[0].upper='6';
+    data.sweep.count=10;
+    data.testCases[0].parameters.R1='200';
+    data.runs.push({id:'run1',created:'2026-01-01',analysis:data.analysis,state:'complete',samples:42,backend:'wasm',dataState:'available'});
+    const snapshot=JSON.stringify([original,revised]);
+    const rows=changed();
+    assert.equal(rows.length,11);
+    assert.equal(rows.find(r=>r.field==='Duration').before,'5ms');
+    assert.equal(rows.find(r=>r.field==='Duration').after,'20ms');
+    assert.equal(rows.find(r=>r.field==='Q1').after,undefined);
+    assert.equal(rows.find(r=>r.field==='Cold · Parameters · R1').after,'200');
+    assert.match(rows.find(r=>r.result).after,/42 samples/);
+    assert.equal(JSON.stringify([original,revised]),snapshot);
+    const pairs=reviewSheets({sheets:[sheet,original]},{sheets:[revised,sheet]});
+    assert.deepEqual(pairs,[{left:original,right:revised},{left:sheet,right:sheet}]);
+    assert.equal(reviewSheets({sheets:[sheet,original]},{sheets:[sheet]})[1].right,undefined);
+    assert.ok(simulationRows(undefined,original).every(r=>r.before===undefined));
+    assert.ok(simulationRows(original,undefined).every(r=>r.after===undefined));
+  `);
+});

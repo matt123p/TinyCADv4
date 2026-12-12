@@ -1,5 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Input } from '@fluentui/react-components';
+import { createPortal } from 'react-dom';
+import {
+  AddRegular,
+  DismissRegular,
+  FullScreenMaximizeRegular,
+  FullScreenMinimizeRegular,
+  SubtractRegular,
+  ArrowClockwiseRegular,
+  HistoryRegular,
+} from '@fluentui/react-icons';
+import { Button, Input, ToolbarButton } from '@fluentui/react-components';
 import {
   projectGit,
   GitCommit,
@@ -9,7 +19,8 @@ import {
   GitConflict,
   GitRange,
 } from '../../io/projectGit';
-import { GitTools, Review } from './gitTools';
+import { GitTools, Review, isAddition } from './gitTools';
+import { GitFileStatus } from './GitFileStatus';
 import SchematicReview from './SchematicReview';
 import ProjectGitGraph from './ProjectGitGraph';
 
@@ -126,33 +137,74 @@ function History(t: Props) {
   );
 }
 function Revision(t: Props & { id: string }) {
-  const { id, view, folder, snapshot: s, execute, confirm, show } = t;
+  const { id, view, folder, snapshot: s, execute, confirm } = t;
   const { data, loading } = useRead<GitRange>(
     () => projectGit(folder, { command: 'review', id, base: view.base }),
     [folder, id, view.base, s.head],
   );
   const [tag, setTag] = useState('');
-  if (!data) return loading;
-  const { from, to, files, author, message, date } = data;
-  return (
-    <section className="git-revision">
-      <div className="git-tools">
-        <strong>
-          {view.base ? from.slice(0, 9) + ' → ' : ''}
-          {to.slice(0, 9)}
-        </strong>
-        <Button
-          size="small"
-          onClick={() =>
-            navigator.clipboard
-              .writeText(to)
-              .then(() => t.notify('Copied commit hash'))
+  // File selection belongs to this revision. Keep the history view mounted,
+  // including its search, scroll position and selected branch.
+  const [selected, select] = useState<string>();
+  const [previewToolbar, setPreviewToolbar] = useState<HTMLSpanElement>();
+  const currentFile = React.useRef<HTMLButtonElement>(null);
+  const [expanded, expand] = useState(false);
+  const file = React.useMemo<Review>(
+    () =>
+      selected && data?.files.includes(selected)
+        ? {
+            mode: 'diff',
+            path: selected,
+            id: data.to,
+            base: data.from || undefined,
           }
-        >
-          Copy hash
-        </Button>
-        {!view.base && (
-          <>
+        : undefined,
+    [data, selected],
+  );
+  React.useLayoutEffect(() => {
+    if (!expanded)
+      currentFile.current?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+  }, [file, expanded, !!t.panel]);
+  if (!data) return loading;
+  const { from, to, files, fileStatus, author, message, date } = data;
+  const hash = to.slice(0, 9);
+  const title = view.base
+    ? from.slice(0, 9) + ' → ' + hash
+    : hash + ' · ' + message.split('\n')[0];
+  const restore = (path: string) =>
+    confirm(
+      'Restore this file?',
+      path + ' will be restored from ' + hash + ' as a working change.',
+      'Restore',
+      () =>
+        execute({ command: 'restore-file', id: to, path }, 'Restored ' + path),
+    );
+  return (
+    <div
+      className="git-revision"
+      data-preview={!!file}
+      data-expanded={!!file && expanded}
+    >
+      <section className="git-commit-details">
+        <div className="git-tools">
+          <strong>
+            {view.base ? from.slice(0, 9) + ' → ' : ''}
+            {hash}
+          </strong>
+          <Button
+            size="small"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(to)
+                .then(() => t.notify('Copied commit hash'))
+            }
+          >
+            Copy hash
+          </Button>
+          {!view.base && (
             <Button
               size="small"
               disabled={t.busy || !!s.merging}
@@ -167,77 +219,122 @@ function Revision(t: Props & { id: string }) {
             >
               Revert
             </Button>
-            <input
-              placeholder="Release tag"
-              aria-label="Release tag"
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
+          )}
+        </div>
+        {!view.base && (
+          <>
+            <p className="git-message">{message}</p>
+            <small>
+              {author} · {new Date(date).toLocaleString()}
+            </small>
+            <details className="git-tag-controls">
+              <summary>Create tag</summary>
+              <div className="git-tools">
+                <Input
+                  size="small"
+                  placeholder="Release tag"
+                  aria-label="Release tag"
+                  value={tag}
+                  onChange={(_, d) => setTag(d.value)}
+                />
+                <Button
+                  size="small"
+                  disabled={!tag.trim() || t.busy}
+                  onClick={() =>
+                    execute(
+                      { command: 'tag', name: tag.trim(), id: to },
+                      'Created tag',
+                      () => setTag(''),
+                    )
+                  }
+                >
+                  Create tag
+                </Button>
+              </div>
+            </details>
+          </>
+        )}
+        <h4>
+          {files.length} changed {files.length === 1 ? 'file' : 'files'}
+        </h4>
+        <div className="git-changed-files">
+          {files.map((path) => (
+            <div key={path} className="git-tools">
+              <button
+                type="button"
+                className="git-link"
+                ref={file?.path === path ? currentFile : undefined}
+                title={
+                  fileStatus[path].original
+                    ? fileStatus[path].original + ' → ' + path
+                    : path
+                }
+                aria-pressed={file?.path === path}
+                onClick={() => select(path)}
+              >
+                {path}
+              </button>
+              <GitFileStatus code={fileStatus[path].code} />
+              <Button
+                size="small"
+                disabled={t.busy}
+                onClick={() => restore(path)}
+              >
+                Restore
+              </Button>
+            </div>
+          ))}
+        </div>
+      </section>
+      {file && (
+        <section
+          className="git-inline-review"
+          aria-label={'Changes to ' + file.path}
+        >
+          <header>
+            <strong title={title}>{title}</strong>
+            <select
+              aria-label="Changed file"
+              value={file.path}
+              onChange={(e) => select(e.target.value)}
+            >
+              {files.map((path) => (
+                <option key={path}>{path}</option>
+              ))}
+            </select>
+            <span ref={setPreviewToolbar} className="git-preview-tools" />
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={
+                expanded ? (
+                  <FullScreenMinimizeRegular />
+                ) : (
+                  <FullScreenMaximizeRegular />
+                )
+              }
+              title={expanded ? 'Show commit list' : 'Expand preview'}
+              aria-label={expanded ? 'Show commit list' : 'Expand preview'}
+              onClick={() => expand(!expanded)}
             />
             <Button
               size="small"
-              disabled={!tag.trim() || t.busy}
-              onClick={() =>
-                execute(
-                  { command: 'tag', name: tag.trim(), id: to },
-                  'Created tag',
-                  () => setTag(''),
-                )
-              }
-            >
-              Create tag
-            </Button>
-          </>
-        )}
-      </div>
-      {!view.base && (
-        <>
-          <p className="git-message">{message}</p>
-          <small>
-            {author} · {new Date(date).toLocaleString()}
-          </small>
-        </>
+              appearance="subtle"
+              icon={<DismissRegular />}
+              title="Close preview"
+              aria-label="Close preview"
+              onClick={() => {
+                select(undefined);
+                expand(false);
+              }}
+            />
+          </header>
+          <div className="git-inline-content" key={file.path}>
+            <FileView {...t} view={file} toolbar={previewToolbar} />
+          </div>
+        </section>
       )}
-      <h4>{files.length} changed files</h4>
-      {files.map((path) => (
-        <div key={path} className="git-tools">
-          <button
-            className="git-link"
-            onClick={() =>
-              show({
-                mode: 'diff',
-                id: to,
-                base: from || undefined,
-                path,
-                previous: { ...view, id },
-              })
-            }
-          >
-            {path}
-          </button>
-          <Button
-            size="small"
-            disabled={t.busy}
-            onClick={() =>
-              confirm(
-                'Restore this file?',
-                path +
-                  ' will be restored from ' +
-                  to.slice(0, 9) +
-                  ' as a working change.',
-                'Restore',
-                () =>
-                  execute(
-                    { command: 'restore-file', id: to, path },
-                    'Restored ' + path,
-                  ),
-              )
-            }
-          >
-            Restore
-          </Button>
-        </div>
-      ))}
-    </section>
+    </div>
   );
 }
 function CompareRefs(t: Props) {
@@ -302,7 +399,12 @@ function CompareRefs(t: Props) {
             Merge {s.upstream} into {s.branch}
           </Button>
         )}
-      <Revision {...t} view={{ ...view, base }} id={view.id || 'HEAD'} />
+      <Revision
+        {...t}
+        key={JSON.stringify([base, view.id])}
+        view={{ ...view, base }}
+        id={view.id || 'HEAD'}
+      />
     </>
   );
 }
@@ -504,6 +606,21 @@ function Conflict(t: Props & { conflict: GitConflict }) {
     </>
   );
 }
+function NewFilePreview({ bytes }: { bytes: Uint8Array }) {
+  if (!bytes.length) return <p>Empty file</p>;
+  const encoding =
+    bytes[0] === 255 && bytes[1] === 254
+      ? 'utf-16le'
+      : bytes[0] === 254 && bytes[1] === 255
+      ? 'utf-16be'
+      : 'utf-8';
+  if (encoding === 'utf-8' && bytes.includes(0))
+    return <p>Binary file · {bytes.length.toLocaleString()} bytes</p>;
+  return (
+    <pre className="git-patch">{new TextDecoder(encoding).decode(bytes)}</pre>
+  );
+}
+
 function FileView(t: Props) {
   const {
     folder,
@@ -513,6 +630,7 @@ function FileView(t: Props) {
   const schematic = /\.(dsn|dzn)$/i.test(path);
   const conflict = mode === 'conflict';
   const change = s.changes.find((c) => c.path === path);
+  const [reload, refresh] = useState(0);
   const { data, loading } = useRead(async () => {
     if (mode === 'blame')
       return { blame: await projectGit(folder, { command: 'blame', path }) };
@@ -528,7 +646,7 @@ function FileView(t: Props) {
       ? await projectGit(folder, { command: 'conflict', path })
       : undefined;
     const pair: GitPair =
-      schematic || id
+      schematic || id || isAddition(change, staged)
         ? await projectGit(folder, {
             command: 'review-file',
             path,
@@ -537,6 +655,8 @@ function FileView(t: Props) {
             staged,
           })
         : undefined;
+    if (!conflict && pair?.before === null && pair.after !== null)
+      return { pair, added: true };
     const diff: GitDiff =
       conflict || schematic
         ? undefined
@@ -551,10 +671,11 @@ function FileView(t: Props) {
     id,
     base,
     staged,
-    s.stagedToken,
-    change?.working,
-    change?.conflicted,
-    t.view,
+    id ? undefined : s.stagedToken,
+    id ? undefined : change?.working,
+    id ? undefined : change?.conflicted,
+    reload,
+    id ? undefined : t.view,
   ]);
   if (!data) return loading;
   if (data.gone) return <p>There are no remaining changes in this view.</p>;
@@ -569,29 +690,64 @@ function FileView(t: Props) {
     : ['Index', 'Saved file'];
   return (
     <>
-      <div className="git-tools">
-        <strong>{path}</strong>
-        {labels.join(' → ')}
-        {!conflict && !id && (
-          <Button
-            disabled={t.busy}
-            onClick={() =>
-              t.execute({ command: staged ? 'unstage' : 'stage', path })
-            }
-          >
-            {staged ? 'Unstage file' : 'Stage file'}
-          </Button>
+      {!id &&
+        t.toolbar &&
+        createPortal(
+          <>
+            {!conflict && (
+              <ToolbarButton
+                icon={staged ? <SubtractRegular /> : <AddRegular />}
+                disabled={t.busy}
+                title={staged ? 'Unstage file' : 'Stage file'}
+                onClick={() =>
+                  t.execute({ command: staged ? 'unstage' : 'stage', path })
+                }
+              >
+                {staged ? 'Unstage file' : 'Stage file'}
+              </ToolbarButton>
+            )}
+            <ToolbarButton
+              icon={<ArrowClockwiseRegular />}
+              title="Reload"
+              aria-label="Reload"
+              onClick={() => refresh((n) => n + 1)}
+            />
+            {!data.added && !isAddition(change, true) && (
+              <ToolbarButton
+                icon={<HistoryRegular />}
+                title="File history"
+                aria-label="File history"
+                onClick={() =>
+                  t.show({ mode: 'history', path, previous: t.view })
+                }
+              />
+            )}
+          </>,
+          t.toolbar,
         )}
-        <Button onClick={() => t.show({ ...t.view })}>Reload</Button>
-        <Button onClick={() => t.show({ mode: 'history', path })}>
-          File history
-        </Button>
-      </div>
+      {!schematic && !id && (
+        <div className="git-tools">
+          <strong>{path}</strong>
+          {data.added ? 'New file' : labels.join(' → ')}
+        </div>
+      )}
       {data.resolved && (
         <Conflict {...t} conflict={data.resolved} key={data.resolved.token} />
       )}
-      {data.pair && schematic && (
-        <SchematicReview pair={data.pair} labels={labels} />
+      {data.added && (!schematic || !data.pair.after.length) ? (
+        <NewFilePreview bytes={data.pair.after} />
+      ) : (
+        data.pair &&
+        schematic && (
+          <SchematicReview
+            pair={data.pair}
+            labels={labels}
+            preview={data.added}
+            inline={!!id}
+            toolbar={t.toolbar}
+            panel={t.panel}
+          />
+        )
       )}
       {data.diff && <Patch t={t} diff={data.diff} key={data.diff.token} />}
     </>
