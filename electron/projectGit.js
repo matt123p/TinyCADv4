@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -15,13 +16,20 @@ const digest = (text) => createHash('sha256').update(text).digest('hex');
 const absent = /not a git repository/i;
 const wholeFile = /\.(?:dsn|dzn|dpn|tcproject|tclib|tplib)$/i;
 
+// Workspace requests run concurrently with other Node services. Never change
+// process.env or the desktop Git configuration for a particular request.
+const workspaceEnvironment = new AsyncLocalStorage();
+export function withWorkspaceGit(environment, task) {
+  return workspaceEnvironment.run(environment, task);
+}
+
 function git(
   cwd,
   args,
   { input, accept = [0], timeout = 30000, encoding = 'utf8' } = {},
 ) {
   const env = {
-    ...process.env,
+    ...(workspaceEnvironment.getStore() ?? process.env),
     GIT_TERMINAL_PROMPT: '0',
     GIT_OPTIONAL_LOCKS: '0',
     LC_ALL: 'C',
@@ -47,6 +55,15 @@ function git(
         'core.fsmonitor=false',
         '-c',
         'protocol.ext.allow=never',
+        ...(workspaceEnvironment.getStore() ? [
+          '-c', 'credential.helper=',
+          '-c', 'commit.gpgsign=false',
+          '-c', 'tag.gpgSign=false',
+          '-c', 'core.attributesFile=' + devNull,
+          '-c', 'submodule.recurse=false',
+          '-c', 'fetch.recurseSubmodules=false',
+          '-c', 'protocol.file.allow=never',
+        ] : []),
         ...args,
       ],
       { cwd, env, windowsHide: true, timeout, maxBuffer: maxOutput, encoding },
@@ -773,6 +790,8 @@ async function backupConflict(root, entry, request) {
 
 export async function runProjectGit(folder, request) {
   const root = await repository(folder);
+  if (workspaceEnvironment.getStore() && root && root !== folder)
+    throw new Error('Only repositories rooted at this project are supported.');
   if (request.command === 'status') return root ? status(root, folder) : null;
   if (request.command === 'init') {
     if (root) throw new Error('This folder is already in a Git repository.');

@@ -15,6 +15,9 @@ import {
   isWorkspaceProjectId,
 } from '../shared/projectFiles.js';
 
+import { workspaceSolver } from './workspace-simulation.mjs';
+import { workspaceGit, cloneWorkspaceGit, gitChangesFiles } from './workspace-git.mjs';
+
 const apiName = 'workspace-api';
 const internal = '.tinycad-workspace';
 const types = {
@@ -128,9 +131,12 @@ export async function createWorkspaceServer({
   workspace,
   assets,
   exampleSources,
+  nativeEngine,
+  git = false,
 }) {
   await fs.mkdir(workspace, { recursive: true });
   const root = await fs.realpath(workspace);
+  const simulate = nativeEngine && await workspaceSolver(path.resolve(nativeEngine));
   const publicRoot = assets === undefined ? undefined : await fs.realpath(assets);
   const overlap = (parent, child) => {
     const relative = path.relative(parent, child);
@@ -343,6 +349,14 @@ export async function createWorkspaceServer({
 
   async function run(request, bytes) {
     const { operation } = request;
+    if (git && operation === 'git') {
+      if (!isWorkspaceProjectId(request.folder)) throw new RequestError(400, 'Choose a project.');
+      return workspaceGit(root, await location(request.folder), request.request);
+    }
+    if (git && operation === 'git-clone') {
+      const folder = await cloneWorkspaceGit(root, request.source, request.name);
+      return clientLocation(await handle({ selection: folder.id }, { operation: 'choose-project-folder' }));
+    }
     if (operation === 'load-config') return store.get('config', {});
     if (operation === 'workspace-revision') return revision;
     if (operation === 'load-startup-mode')
@@ -577,7 +591,8 @@ export async function createWorkspaceServer({
       try {
         const result = await run(input, bytes);
         await flushSettings(previous);
-        if (changedOperations.has(input.operation)) revision = randomUUID();
+        if (changedOperations.has(input.operation) || input.operation === 'git-clone' ||
+            (input.operation === 'git' && gitChangesFiles(input.request))) revision = randomUUID();
         return result;
       } catch (error) {
         settings = Object.assign(Object.create(null), JSON.parse(previous));
@@ -624,6 +639,15 @@ export async function createWorkspaceServer({
         new URL(request.url, 'http://localhost').pathname,
       );
       if (pathname === '/' + apiName) return await api(request, response);
+      if (pathname === '/workspace-api/simulation' && simulate) {
+        if (request.method !== 'POST' || request.headers['x-tinycad-workspace'] !== '1' ||
+            request.headers['content-type'] !== 'application/json' ||
+            request.headers['sec-fetch-site'] === 'cross-site')
+          throw new RequestError(403, 'Use the workspace editor to run simulations.');
+        const input = JSON.parse((await body(request, 32 * 1024 * 1024)).toString('utf8'));
+        if (!response.destroyed) await simulate(input, response);
+        return;
+      }
       if (pathname === '/workspace-api/chat/secret')
         return await chatSecret(request, response);
       if (['/workspace-api/chat/chatgpt/account', '/workspace-api/chat/chatgpt/responses'].includes(pathname)) {
@@ -670,6 +694,15 @@ export async function createWorkspaceServer({
         'Content-Type',
         types[path.extname(target)] ?? 'application/octet-stream',
       );
+      // Discover server capabilities before the editor (including its model
+      // catalogue) loads. Static and development builds retain the WASM path.
+      if ((git || simulate) && target === path.join(publicRoot, 'index.html')) {
+        const html = (await fs.readFile(target, 'utf8')).replace(/<script\b/i,
+          '<meta name="tinycad-workspace" content="' +
+          [git && 'git', simulate && 'native'].filter(Boolean).join(' ') + '"><script');
+        response.setHeader('Content-Length', Buffer.byteLength(html));
+        return response.end(request.method === 'HEAD' ? undefined : html);
+      }
       response.setHeader('Content-Length', item.size);
       if (request.method === 'HEAD') return response.end();
       await pipeline(createReadStream(target), response);
@@ -730,6 +763,8 @@ if (
     workspace,
     assets,
     exampleSources,
+    git: process.env.TINYCAD_GIT === '1',
+    nativeEngine: process.env.TINYCAD_NATIVE_ENGINE_DIR,
   });
   server.listen(port, host);
   await once(server, 'listening');

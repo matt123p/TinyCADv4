@@ -1,3 +1,4 @@
+import { workspaceGit } from '../../io/workspace/capabilities';
 import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
 import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
@@ -1279,7 +1280,7 @@ export default function ProjectWorkspace({
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
           />
-          {process.env.TARGET_SYSTEM === 'electron' && <Button
+          {(process.env.TARGET_SYSTEM === 'electron' || workspaceGit) && <Button
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
@@ -1390,7 +1391,7 @@ export default function ProjectWorkspace({
               removed={closeRemovedFiles}
             />
           </div>
-          {process.env.TARGET_SYSTEM === 'electron' && <div
+          {(process.env.TARGET_SYSTEM === 'electron' || workspaceGit) && <div
             className="project-git-panel"
             hidden={panel !== 'git' || restoring}
           >

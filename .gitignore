@@ -51,5 +51,11 @@ server.bundle.js
 /drawing-server.bundle.js
 /src/chat/native.bundle.js
 /bundled-examples/projects/nibbles/output/
-workspace/
+/workspace/
 .tc/
+
+# Local Coder template validation and Terraform state
+/deploy/coder/*/.terraform/
+/deploy/coder/*/.terraform.lock.hcl
+/deploy/coder/*/*.tfstate*
+/deploy/coder/*/*.tfvars*

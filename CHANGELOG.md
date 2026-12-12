@@ -4,6 +4,8 @@
 
 ### Added
 
+- Deploy TinyCAD Workspace with Docker Compose or the Coder templates for Docker and Kubernetes. Use project Git history, schematic comparisons and native SPICE and XSPICE in the browser. [Deployment guide](docs/self-hosted-container.md)
+
 - Number symbols in reading order across each sheet or use **Reference painter** to choose the sequence yourself.
 - Open the **Electronics** examples to follow a bus across a schematic or simulate the Nibbles processor. Generate VHDL from a project drawing into the configured output folder (default `output`).
 - Review files within Git history, compare drawing and simulation changes side by side, and restore previous versions.

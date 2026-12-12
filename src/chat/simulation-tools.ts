@@ -1,3 +1,4 @@
+import { nativeSimulation } from '../io/workspace/capabilities';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { NetlistWorkerState } from '../web-worker/netlistState';
 import { defaultSetup, newIdentity, type AnalysisDefinition } from '../simulation/contracts';
@@ -54,7 +55,7 @@ export function simulateDrawing(drawing: dsnDrawing, args: SimulationArgs, signa
     return Promise.resolve({ error: true, data: { state: 'failed', diagnostics: errors.slice(0, 25) } });
   const { deck, files } = prepareSpiceDeck(netlist, setup, drawing.spiceModelPacks);
   const xspice = [deck, ...Object.values(files)].some((text) => /^\s*A\S*\s/im.test(text));
-  if (xspice && process.env.TARGET_SYSTEM !== 'electron')
+  if (xspice && !nativeSimulation())
     throw new Error('Run this XSPICE circuit in TinyCAD Desktop. The browser engine supports analogue SPICE.');
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {

@@ -1,3 +1,4 @@
+import { nativeSimulation } from '../io/workspace/capabilities';
 import { bundledSpiceCatalogs } from './spiceCatalogData';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { DocItemTypes, type dsnSymbol } from '../model/dsnItem';
@@ -54,7 +55,7 @@ export interface SpiceCatalogModel
 
 const catalogs: { pack: SpiceModelPack; models: CatalogEntry[]; requiresXspice?: boolean }[] = bundledSpiceCatalogs;
 const entries = catalogs
-  .filter(({ requiresXspice }) => !requiresXspice || process.env.TARGET_SYSTEM === 'electron')
+  .filter(({ requiresXspice }) => !requiresXspice || nativeSimulation())
   .flatMap(({ pack, models }) => models.map((entry) => ({ pack, entry })));
 const normalize = (value: string) =>
   value.toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -1,6 +1,6 @@
 # Self-hosted TinyCAD container design
 
-> Design proposal. For the working Node.js server and its deployment requirements, see [Self-hosted workspace](../self-hosted-container.md).
+> Original design proposal. For implemented Docker, Coder, Git and native simulation support, see [Workspace deployment](../self-hosted-container.md). Server-side library indexing remains a proposal.
 
 ## Goal
 

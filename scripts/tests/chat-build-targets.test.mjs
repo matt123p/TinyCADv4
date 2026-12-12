@@ -96,7 +96,7 @@ for (const [target, entry] of [
       assert.ok(!index.some(({ name }) => ['tslib', 'parcel', 'type-fest'].includes(name)));
       assert.ok(!index.some(({ name }) => name.startsWith('@types/')));
       assert.equal(index.some(({ name }) => name === 'electron-store'), target === 'electron');
-      if (target === 'electron') {
+      if (target !== 'web') {
         assert.match(await readNotice('XSPICE table code models'), /Version 2, June 1991/);
       } else {
         assert.ok(!index.some(({ name }) => name === 'XSPICE table code models'));

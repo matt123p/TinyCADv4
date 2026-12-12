@@ -9,7 +9,8 @@ For instructions on using TinyCAD, see the [v4 manual](https://docs.tinycad.net/
 | Change automatic layout or Markdown notes | [Editor tools](editor-tools.md) |
 | Read or write drawings and saved simulation results | [Drawing format](drawing-format.md) |
 | Configure Google Drive, OneDrive or Dropbox | [Cloud storage](cloud-storage.md) |
-| Run the browser editor with server-side storage | [Self-hosted workspace](self-hosted-container.md) |
+| Set up TinyCAD in Coder | [Docker and Kubernetes templates](../deploy/coder/README.md) |
+| Run the browser editor with Docker Compose or Node.js | [Self-hosted workspace](self-hosted-container.md) |
 | Integrate an AI provider or extend assistant tools | [AI assistant](chatbot.md) |
 | Package and test a macOS App Store release | [Mac App Store](mac-app-store.md) |
 
@@ -55,4 +56,4 @@ To reproduce the checks, use Node 24 and run `npm ci`. On Linux or WSL, install 
 ## Research and proposals
 
 - Schematic layout [original plan](research/layout-plan.md) and [qualification results](research/layout-results.md). See [Editor tools](editor-tools.md#auto-layout) for current behaviour.
-- [Container deployment proposal](research/container-design.md) for native Linux simulation, library search and packaging. See [workspace setup](self-hosted-container.md) for the available server.
+- [Container deployment proposal](research/container-design.md) for background and proposed server-side library search. See [workspace setup](self-hosted-container.md) for the available server.

@@ -11,11 +11,12 @@ import {
 } from '../../shared/exampleSources.js';
 import { fileURLToPath } from 'node:url';
 
-async function start(t, workspace, assets, exampleSources) {
+async function start(t, workspace, assets, exampleSources, services = {}) {
   const server = await createWorkspaceServer({
     workspace,
     assets,
     exampleSources,
+    ...services,
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -565,4 +566,42 @@ test('workspace lists, reads, and searches project references within the open pr
     await fs.symlink('Notes.txt', path.join(workspace, project, 'Link.txt'));
     assert.equal((await request(url, { operation: 'chat-read', project, relative: 'Link.txt' })).status, 400);
   }
+});
+
+test('workspace Git is opt-in and confined to independent project repositories', async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-git-server-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const workspace = path.join(temp, 'data');
+  const assets = path.join(temp, 'web');
+  await fs.mkdir(assets);
+  await fs.writeFile(path.join(assets, 'index.html'), '<script src="app.js"></script>');
+  const off = await start(t, path.join(temp, 'plain'), assets);
+  const url = await start(t, workspace, assets, undefined, { git: true });
+  const folder = '/Test';
+  const call = (command, fields = {}, directory = folder, base = url) =>
+    request(base, { operation: 'git', folder: directory, request: { command, ...fields } });
+  assert.equal((await call('status', {}, folder, off)).status, 400);
+  assert.doesNotMatch(await (await fetch(off)).text(), /tinycad-workspace/);
+  assert.match(await (await fetch(url)).text(), /name="tinycad-workspace" content="git"/);
+  await fs.mkdir(path.join(workspace, 'Test'));
+  await fs.mkdir(path.join(workspace, 'Test', 'nested'));
+  for (const id of ['/', '/Test/nested', '/..', '/.tinycad-workspace']) {
+    assert.equal((await call('init', {}, id)).status, 400);
+  }
+  const initial = await call('init');
+  assert.equal(initial.status, 200);
+  assert.equal(initial.value.root, folder);
+  assert.equal((await call('review-file', { path: '../outside.dsn' })).status, 400);
+  assert.equal((await call('remote-add', { remote: 'origin', url: 'file:///outside' })).status, 400);
+  assert.equal((await request(url, { operation: 'git-clone', source: '/outside', name: 'Other' })).status, 400);
+  const bytes = Buffer.from([0, 1, 2, 128, 255]);
+  await fs.writeFile(path.join(workspace, 'Test', 'demo.dzn'), bytes);
+  const staged = await call('stage', { path: 'demo.dzn' });
+  assert.equal(staged.value.root, folder);
+  const pair = await call('review-file', { path: 'demo.dzn', staged: true });
+  assert.equal(pair.value.before, null);
+  assert.deepEqual(Buffer.from(pair.value.after, 'base64'), bytes);
+  await fs.mkdir(path.join(workspace, 'Other'));
+  await fs.writeFile(path.join(workspace, 'Other', '.git'), 'gitdir: ../Test/.git\n');
+  assert.equal((await call('status', {}, '/Other')).status, 400);
 });

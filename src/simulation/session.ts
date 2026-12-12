@@ -1,3 +1,4 @@
+import { nativeSimulation } from '../io/workspace/capabilities';
 import { checkSpiceComponents, locateSpiceErrors } from './diagnostics';
 import { NetlistData } from '../io/netlists/netlistGenerator';
 import { dsnDrawing, DrcError } from '../model/dsnDrawing';
@@ -141,7 +142,7 @@ export async function runSimulation(
     }
     const prepared = prepareSpiceDeck(netlist, setup, drawing.spiceModelPacks);
     deck = prepared.deck;
-    if (process.env.TARGET_SYSTEM !== 'electron' &&
+    if (!nativeSimulation() &&
       [deck, ...Object.values(prepared.files)].some((text) => /^\s*A\S*\s/im.test(text))) {
       trackFeature('simulation_requested', { simulation_type: 'xspice' });
       throw new Error(
@@ -177,7 +178,7 @@ export async function runSimulation(
       id: newIdentity(),
       created: new Date().toISOString(),
       state: 'failed',
-      backend: process.env.TARGET_SYSTEM === 'electron' ? 'native' : 'wasm',
+      backend: nativeSimulation() ? 'native' : 'wasm',
       buildId: 'unavailable',
       circuitHash,
       setupHash,

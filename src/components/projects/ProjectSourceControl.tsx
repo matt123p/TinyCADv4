@@ -737,12 +737,14 @@ export default function ProjectSourceControl({
                   >
                     {uiText('Stashes…')}
                   </MenuItem>
-                  <MenuItem
-                    disabled={!hasCommits}
-                    onClick={() => show({ mode: 'worktrees' })}
-                  >
-                    {uiText('Worktrees…')}
-                  </MenuItem>
+                  {process.env.TARGET_SYSTEM === 'electron' && (
+                    <MenuItem
+                      disabled={!hasCommits}
+                      onClick={() => show({ mode: 'worktrees' })}
+                    >
+                      {uiText('Worktrees…')}
+                    </MenuItem>
+                  )}
                 </>
               )}
             </MenuList>
@@ -1141,7 +1143,7 @@ export default function ProjectSourceControl({
               <DialogTitle>{uiText('Clone Repository')}</DialogTitle>
               <DialogContent className="git-dialog-fields">
                 <label>
-                  {uiText('Repository URL or local path')}{' '}
+                  {process.env.TARGET_SYSTEM === 'workspace' ? 'HTTPS URL' : uiText('Repository URL or local path')}{' '}
                   <Input
                     value={clone.source}
                     onChange={(_, data) =>
@@ -1175,7 +1177,7 @@ export default function ProjectSourceControl({
                     });
                   }}
                 >
-                  {uiText('Choose parent folder and clone')}
+                  {process.env.TARGET_SYSTEM === 'workspace' ? uiText('Clone Repository…') : uiText('Choose parent folder and clone')}
                 </Button>
                 <Button disabled={busy} onClick={() => setClone(undefined)}>
                   {uiText('Cancel')}
