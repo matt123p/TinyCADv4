@@ -1,4 +1,3 @@
-import workerUrl from 'url:pdfjs-dist/build/pdf.worker.min.mjs';
 import { Attachment } from './types';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 
@@ -32,7 +31,7 @@ async function withPdf<T>(
   read: (pdf: PDFDocumentProxy) => Promise<T>,
 ): Promise<T> {
   const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL(`pdfjs/${pdfjs.version}/pdf.worker.min.mjs`, document.baseURI).href;
   const task = pdfjs.getDocument({
     data: bytes,
     enableXfa: false,

@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
-import { cp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { packageExamples } from './package-examples.mjs';
+import { packagePdfAssets } from './lib/pdf-assets.mjs';
 import { packageLibraries } from './package-libraries.mjs';
 
 const require = createRequire(import.meta.url);
 const parcelManifest = require.resolve('parcel/package.json');
 const parcel = path.join(path.dirname(parcelManifest), require(parcelManifest).bin);
-const pdfManifest = require.resolve('pdfjs-dist/package.json');
+
 
 const targets = {
   web: { system: 'web', entry: 'index-web' },
@@ -54,11 +55,7 @@ function run(script, args, env = process.env) {
 async function packageAssets() {
   await packageLibraries(undefined, path.resolve(directory, 'bundled-libraries'));
   await packageExamples(undefined, path.resolve(directory, 'bundled-examples'));
-  await cp(
-    path.join(path.dirname(pdfManifest), 'wasm'),
-    path.resolve(directory, 'pdfjs', require(pdfManifest).version, 'wasm'),
-    { recursive: true },
-  );
+  await packagePdfAssets(directory);
 }
 
 if (target === 'workspace') await run('scripts/build-chat-bundle.mjs', []);

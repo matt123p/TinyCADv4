@@ -129,10 +129,9 @@ test('dynamic registration uses TinyCAD identity and PKCE, stores private creden
     await readFile(join(directory, 'accounts.json'), 'utf8'),
   );
   assert.equal(stored.profiles[0].clientId, 'oaiapp_tinycad');
-  assert.equal(
-    (await stat(join(directory, 'accounts.json'))).mode & 0o777,
-    0o600,
-  );
+  // Windows exposes the read-only attribute here, not the file's ACL.
+  if (process.platform !== 'win32')
+    assert.equal((await stat(join(directory, 'accounts.json'))).mode & 0o777, 0o600);
   const tokenBody = requests[0].init.body;
   assert.equal(tokenBody.get('client_id'), 'oaiapp_tinycad');
   assert.equal(

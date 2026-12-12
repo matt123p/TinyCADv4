@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## v4.2.0 — Unreleased
 
 ### Added
+
+- Number symbols in reading order across each sheet or use **Reference painter** to choose the sequence yourself.
+- Open the **Electronics** examples to follow a bus across a schematic or simulate the Nibbles processor. Generate VHDL from a project drawing into the configured output folder (default `output`).
+- Review files within Git history, compare drawing and simulation changes side by side, and restore previous versions.
+- Review **Project memory** in the assistant. The project brief travels with `.tcproject`. Exclude the local `.tc/` folder from archives to keep private conversation history out of shared copies.
 
 - Add vendor, SKU, unit price, and product link to symbols. The BOM view and CSV group parts by their purchasing details, ignore price prefixes, and show quantity-based line totals and a grand total.
 - Use **Add BOM Information** and **Add PCB Information** in the library symbol editor to add missing fields without clearing existing values. PCB netlists use the `Package` field for the footprint.
@@ -25,7 +30,7 @@
 - Save symbol attribute fonts through DSN font tables and preserve the reserved pin font on sheets that use it.
 - Switch between Files, Git and Libraries in the shared desktop project sidebar. File tabs start alongside the sidebar, with **Save All** at the far right and the close button inside the selected tab.
 - Use a consistent toolbar across editors, including the BOM viewer. Edit syntax-highlighted files directly, switch Markdown and CSV views using bottom tabs, and zoom centred images from a bottom control.
-- Source Control warns about unsaved edits before staging or committing. The saved-changes viewer and file and line history actions have been removed.
+- Source Control warns about unsaved edits before staging or committing. When nothing is staged, you can choose to stage all changes and commit them together.
 - The project file menu calls the trash action **Delete**. The context menu closes before the confirmation opens.
 - Project hierarchy links use relative paths within the project folder.
 - Use the same colour picker for application colours.

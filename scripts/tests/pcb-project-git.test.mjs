@@ -96,6 +96,8 @@ test('history reports the status of each path in the selected comparison', async
   const comparison = await request({ command: 'review', id: 'HEAD', base: initial.to });
   assert.equal(comparison.fileStatus['Notes.txt'].code, 'D');
   assert.equal(comparison.fileStatus['New file.txt'].code, 'A');
+  await request({ command: 'restore-file', id: comparison.from, path: 'Notes.txt' });
+  assert.equal(await readFile(path.join(root, 'Notes.txt'), 'utf8'), 'first\n');
 });
 
 async function reviewRepo(t) {

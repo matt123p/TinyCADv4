@@ -7,6 +7,10 @@ import { Parcel } from '@parcel/core';
 import { FSCache } from '@parcel/cache';
 import parcelFS from '@parcel/fs';
 
+// Parcel forwards process-only flags injected by node --test to worker_threads.
+// Keep the change local to this isolated test process.
+if (process.env.NODE_TEST_CONTEXT) process.execArgv = [];
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 for (const [target, entry] of [

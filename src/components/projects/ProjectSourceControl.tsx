@@ -391,8 +391,8 @@ export default function ProjectSourceControl({
       }, 'commit');
     const warnings = [
       stageAll &&
-        'Nothing is staged. Stage all saved project changes and commit them now?',
-      stageAll && untracked.length > 0 && 'This includes new, untracked files.',
+        uiText('Nothing is staged. Stage all saved project changes and commit them now?'),
+      stageAll && untracked.length > 0 && uiText('This includes new, untracked files.'),
       stageAll &&
         after === 'push' &&
         'Push the commit to ' + snapshot.upstream + '.',
@@ -408,7 +408,7 @@ export default function ProjectSourceControl({
     ].filter(Boolean);
     if (warnings.length)
       confirm(
-        stageAll ? 'Stage all and commit?' : 'Commit staged changes',
+        stageAll ? uiText('Stage all and commit?') : uiText('Commit staged changes'),
         warnings.join('\n') +
           '\n\n' +
           message +
@@ -416,10 +416,10 @@ export default function ProjectSourceControl({
           [...new Set([...staged, ...toStage].map((f) => f.path))].join('\n'),
         stageAll
           ? after === 'push'
-            ? 'Stage, commit and push'
+            ? uiText('Stage, commit and push')
             : after === 'sync'
-            ? 'Stage, commit and sync'
-            : 'Stage all and commit'
+            ? uiText('Stage, commit and sync')
+            : uiText('Stage all and commit')
           : amending
           ? 'Amend'
           : 'Commit',

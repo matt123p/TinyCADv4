@@ -797,19 +797,18 @@ test('Amplifier waits for a provider and a new project folder before copying fil
   await welcome.getByRole('button', { name: group.title, exact: true }).click();
   await welcome.getByRole('button', { name: example.title, exact: true }).click();
   await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
-  const providerPicker = page.getByRole('dialog', { name: 'Open Project', exact: true });
-  await expect(providerPicker.getByRole('button', { name: 'Google Drive' })).toBeVisible();
-  await expect(providerPicker.getByRole('button', { name: 'Dropbox' })).toBeVisible();
-  expect(cloudRequests).toBe(0);
-  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
-
   const newProject = page.getByRole('dialog', { name: 'New project', exact: true });
+  await expect(newProject.getByRole('button', { name: 'Google Drive', exact: true })).toBeVisible();
+  await expect(newProject.getByRole('button', { name: 'Dropbox', exact: true })).toBeVisible();
+  expect(cloudRequests).toBe(0);
+  const oneDrive = newProject.getByRole('button', { name: 'Microsoft OneDrive', exact: true });
+  await oneDrive.click();
   await newProject.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(welcome.getByRole('heading', { name: example.title, exact: true, level: 2 })).toBeVisible();
   expect(destination).toBeUndefined();
   expect(files.size).toBe(0);
   await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
-  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
+  await oneDrive.click();
 
   const name = newProject.getByRole('textbox', { name: 'New project name' });
   await expect(name).toHaveValue('Amplifier Example');

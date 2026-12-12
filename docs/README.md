@@ -41,6 +41,17 @@ Start with [Libraries and examples](libraries.md) for bundle formats, build comm
 
 Gallery images live in [images/libraries](images/libraries/). Run `npm run preview:layout-pages` for the four mixed A4 sheets and `npm run preview:network` for the network sheet and gallery. The other gallery commands are `preview:embedded`, `preview:audio`, `preview:test-measurement` and `preview:motion`, each run with `npm run`.
 
+## Release checks
+
+The [release regression workflow](../.github/workflows/regression.yml) runs on Desktop builds, including pull requests to main. Desktop releases, production browser deployments and Store submissions depend on it. Run it manually from Actions to verify a branch without publishing.
+
+To reproduce the checks, use Node 24 and run `npm ci`. On Linux or WSL, install dependencies in a Linux checkout separate from Windows. Install GHDL and set `GHDL=ghdl-mcode` if the compiler uses that name.
+
+1. Run `npm audit --audit-level=high`, `npm run typecheck`, `npm run typecheck:server` and `npm run check:i18n`.
+2. Run `npm run test:regression` for the Node tests, layout UI, bundled libraries, examples and SPICE checks. The [engine workflow](../.github/workflows/ngspice.yml) exercises platform-specific simulation tests with the built engines and reruns SPICE and teaching checks on native Linux x64.
+3. Install Chromium with `npx playwright install --with-deps chromium`. Run `npm run test:layout:browser` and `npm run test:chat:browser -- --max-failures=0`. Failed runs retain traces in the workflow artifacts.
+4. On Windows, run `npm run build:electron` followed by `npm run test:project:electron`. The smoke test uses a temporary project and profile.
+
 ## Research and proposals
 
 - Schematic layout [original plan](research/layout-plan.md) and [qualification results](research/layout-results.md). See [Editor tools](editor-tools.md#auto-layout) for current behaviour.

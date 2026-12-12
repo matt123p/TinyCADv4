@@ -1,3 +1,4 @@
+import { packagePdfAssets } from '../../lib/pdf-assets.mjs';
 import { Parcel } from '@parcel/core';
 import { FSCache } from '@parcel/cache';
 import parcelFS from '@parcel/fs';
@@ -40,6 +41,7 @@ export async function serveLayoutApp(fixture = 'layout-browser', targetSystem = 
       } },
     });
     await bundler.run();
+    await packagePdfAssets(dist);
     const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
       '.json': 'application/json', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
     server = createServer(async (request, response) => {

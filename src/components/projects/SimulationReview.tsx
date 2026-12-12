@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiText';
 import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -10,12 +11,12 @@ import { Setting } from './simulationDifferences';
 
 function status(row: Setting) {
   return row.before === undefined
-    ? 'Added'
+    ? uiText('Added')
     : row.after === undefined
-    ? 'Removed'
+    ? uiText('Removed')
     : row.before === row.after
-    ? 'Unchanged'
-    : 'Modified';
+    ? uiText('Unchanged')
+    : uiText('Modified');
 }
 function column(
   title: string,
@@ -23,7 +24,7 @@ function column(
 ): TableColumnDefinition<Setting> {
   return {
     columnId: title,
-    renderHeaderCell: () => title,
+    renderHeaderCell: () => uiText(title),
     compare: (a, b) => get(a).localeCompare(get(b)),
     renderCell: (r) => (
       <TableCellLayout truncate title={get(r)}>
@@ -69,26 +70,26 @@ export default function SimulationReview({
   const runs = changes.filter((r) => r.result).length;
   return (
     <>
-      <section className="git-simulation" aria-label="Simulation setup">
+      <section className="git-simulation" aria-label={uiText('Simulation setup')}>
         <div className="git-tools">
-          <strong>Simulation setup</strong>
+          <strong>{uiText('Simulation setup')}</strong>
           {!preview && (
             <Checkbox
               checked={all}
-              label="Show unchanged settings"
+              label={uiText('Show unchanged settings')}
               onChange={(_, d) => setAll(!!d.checked)}
             />
           )}
         </div>
         {!visible.length ? (
-          <p>No simulation settings or saved run summaries changed.</p>
+          <p>{uiText('No simulation settings or saved run summaries changed.')}</p>
         ) : (
           <table>
             <thead>
               <tr>
-                <th>Setting</th>
+                <th>{uiText('Setting')}</th>
                 {!preview && <th>{labels[0]}</th>}
-                <th>{preview ? 'Value' : labels[1]}</th>
+                <th>{preview ? uiText('Value') : labels[1]}</th>
               </tr>
             </thead>
             {[...groups].map(([group, items]) => (
@@ -124,9 +125,9 @@ export default function SimulationReview({
         createPortal(
           <div className="git-summary">
             <div className="git-change-caption">
-              <strong>{changes.length - runs} setup changes</strong>
-              <span>{runs} saved run changes</span>
-              <small>Run summaries only. Waveforms are excluded.</small>
+              <strong>{uiText('{{count}} setup changes', { count: changes.length - runs })}</strong>
+              <span>{uiText('{{count}} saved run changes', { count: runs })}</span>
+              <small>{uiText('Run summaries only. Waveforms are excluded.')}</small>
             </div>
             <PersistentDataGrid
               stateKey="git-simulation-changes"

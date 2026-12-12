@@ -95,7 +95,7 @@ test('all 116 modelled drawings place, rotate, export hidden power pins and reta
     await runRegression(
       `import {checkSpicePlacement} from './scripts/tests/spice-placement.mjs';checkSpicePlacement(${JSON.stringify(
         library,
-      )},${JSON.stringify(file)});`,
+      )},${JSON.stringify(file)}, 'teaching-fixture');`,
     );
     const exports = JSON.parse(await readFile(file, 'utf8'));
     assert.equal(exports.length, 116);

@@ -33,7 +33,8 @@ const errors = [];
 async function launch(...files) {
   desktop = await _electron.launch({
     executablePath: env.TINYCAD_TEST_ELECTRON,
-    args: [repository, `--user-data-dir=${profile}`, '--no-sandbox', ...files],
+    // A trailing backslash escapes the closing quote in Windows launch arguments.
+    args: [path.resolve(repository), `--user-data-dir=${profile}`, '--no-sandbox', ...files],
     env,
   });
   const page = await desktop.firstWindow();

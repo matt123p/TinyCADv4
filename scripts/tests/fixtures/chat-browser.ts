@@ -107,7 +107,7 @@ let execute = createEditorTools(store, download);
   },
   async raceEdit() {
     const read = (
-      await execute('read_drawing', {}, new AbortController().signal)
+      await execute('read_drawing', { format: 'xml' }, new AbortController().signal)
     ).data as any;
     let release: () => void;
     const gate = new Promise<void>((resolve) => {

@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiText';
 import type {
   GitChange,
   GitRequest,
@@ -74,7 +75,7 @@ export function reviewTitle(view: Review) {
         : 'Changes')
     );
   return {
-    history: 'Git history',
+    history: uiText('Git history'),
     incoming: 'Incoming commits',
     outgoing: 'Outgoing commits',
     compare: 'Compare revisions',

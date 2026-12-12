@@ -2,7 +2,6 @@ import { uiText } from "../../i18n/uiText";
 import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Spinner } from '@fluentui/react-components';
-import workerUrl from 'url:pdfjs-dist/build/pdf.worker.min.mjs';
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
@@ -34,7 +33,7 @@ export default function ProjectPdfViewer({
     void import('pdfjs-dist')
       .then(async (pdfjs) => {
         if (!active) return;
-        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(`pdfjs/${pdfjs.version}/pdf.worker.min.mjs`, document.baseURI).href;
         task = pdfjs.getDocument({
           data: bytes.slice(),
           enableXfa: false,

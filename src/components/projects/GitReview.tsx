@@ -1,3 +1,4 @@
+import { uiText } from '../../i18n/uiText';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -77,12 +78,12 @@ function History(t: Props) {
     <>
       <div className="git-tools">
         <Input
-          placeholder="Search message, author or hash"
+          placeholder={uiText('Search message, author or hash')}
           value={search}
           onChange={(_, d) => filter(d.value)}
         />
         {data?.length === limit && limit < 2000 && (
-          <Button onClick={() => more(limit + 100)}>Load older commits</Button>
+          <Button onClick={() => more(limit + 100)}>{uiText('Load older commits')}</Button>
         )}
         {!view.path && view.mode === 'history' && (
           <label>
@@ -91,7 +92,7 @@ function History(t: Props) {
               checked={all}
               onChange={(e) => setAll(e.target.checked)}
             />{' '}
-            All local branches
+            {uiText('All local branches')}
           </label>
         )}
         {view.path && (
@@ -102,7 +103,7 @@ function History(t: Props) {
                 show({ mode: 'blame', path: view.path, previous: view })
               }
             >
-              Line history
+              {uiText('Line history')}
             </Button>
           </>
         )}
@@ -111,7 +112,7 @@ function History(t: Props) {
             show({ mode: 'compare', id: id || s.head, previous: view })
           }
         >
-          Compare…
+          {uiText('Compare…')}
         </Button>
       </div>
       <div className="git-history-view">
@@ -119,7 +120,7 @@ function History(t: Props) {
           {!data ? (
             loading
           ) : !commits.length ? (
-            'No matching commits'
+            uiText('No matching commits')
           ) : (
             <ProjectGitGraph
               snapshot={s}
@@ -174,14 +175,16 @@ function Revision(t: Props & { id: string }) {
   const title = view.base
     ? from.slice(0, 9) + ' → ' + hash
     : hash + ' · ' + message.split('\n')[0];
-  const restore = (path: string) =>
+  const restore = (path: string) => {
+    // A deletion has content only on the earlier side of the comparison.
+    const id = fileStatus[path].code === 'D' ? from : to;
     confirm(
-      'Restore this file?',
-      path + ' will be restored from ' + hash + ' as a working change.',
-      'Restore',
-      () =>
-        execute({ command: 'restore-file', id: to, path }, 'Restored ' + path),
+      uiText('Restore this file?'),
+      uiText('{{path}} will be restored from {{revision}} as a working change.', { path, revision: id.slice(0, 9) }),
+      uiText('Restore'),
+      () => execute({ command: 'restore-file', id, path }, uiText('Restored {{path}}', { path })),
     );
+  };
   return (
     <div
       className="git-revision"
@@ -199,25 +202,25 @@ function Revision(t: Props & { id: string }) {
             onClick={() =>
               navigator.clipboard
                 .writeText(to)
-                .then(() => t.notify('Copied commit hash'))
+                .then(() => t.notify(uiText('Copied commit hash')))
             }
           >
-            Copy hash
+            {uiText('Copy hash')}
           </Button>
           {!view.base && (
             <Button
               size="small"
               disabled={t.busy || !!s.merging}
               onClick={() =>
-                confirm('Revert commit?', message, 'Revert', () =>
+                confirm(uiText('Revert commit?'), message, uiText('Revert'), () =>
                   execute(
                     { command: 'revert', id: to },
-                    'Created revert commit',
+                    uiText('Created revert commit'),
                   ),
                 )
               }
             >
-              Revert
+              {uiText('Revert')}
             </Button>
           )}
         </div>
@@ -228,12 +231,12 @@ function Revision(t: Props & { id: string }) {
               {author} · {new Date(date).toLocaleString()}
             </small>
             <details className="git-tag-controls">
-              <summary>Create tag</summary>
+              <summary>{uiText('Create tag')}</summary>
               <div className="git-tools">
                 <Input
                   size="small"
-                  placeholder="Release tag"
-                  aria-label="Release tag"
+                  placeholder={uiText('Release tag')}
+                  aria-label={uiText('Release tag')}
                   value={tag}
                   onChange={(_, d) => setTag(d.value)}
                 />
@@ -243,19 +246,19 @@ function Revision(t: Props & { id: string }) {
                   onClick={() =>
                     execute(
                       { command: 'tag', name: tag.trim(), id: to },
-                      'Created tag',
+                      uiText('Created tag'),
                       () => setTag(''),
                     )
                   }
                 >
-                  Create tag
+                  {uiText('Create tag')}
                 </Button>
               </div>
             </details>
           </>
         )}
         <h4>
-          {files.length} changed {files.length === 1 ? 'file' : 'files'}
+          {uiText('Changed files')} ({files.length})
         </h4>
         <div className="git-changed-files">
           {files.map((path) => (
@@ -280,7 +283,7 @@ function Revision(t: Props & { id: string }) {
                 disabled={t.busy}
                 onClick={() => restore(path)}
               >
-                Restore
+                {uiText('Restore')}
               </Button>
             </div>
           ))}
@@ -289,12 +292,12 @@ function Revision(t: Props & { id: string }) {
       {file && (
         <section
           className="git-inline-review"
-          aria-label={'Changes to ' + file.path}
+          aria-label={uiText('Changes to {{path}}', { path: file.path })}
         >
           <header>
             <strong title={title}>{title}</strong>
             <select
-              aria-label="Changed file"
+              aria-label={uiText('Changed file')}
               value={file.path}
               onChange={(e) => select(e.target.value)}
             >
@@ -313,16 +316,16 @@ function Revision(t: Props & { id: string }) {
                   <FullScreenMaximizeRegular />
                 )
               }
-              title={expanded ? 'Show commit list' : 'Expand preview'}
-              aria-label={expanded ? 'Show commit list' : 'Expand preview'}
+              title={expanded ? uiText('Show commit list') : uiText('Expand preview')}
+              aria-label={expanded ? uiText('Show commit list') : uiText('Expand preview')}
               onClick={() => expand(!expanded)}
             />
             <Button
               size="small"
               appearance="subtle"
               icon={<DismissRegular />}
-              title="Close preview"
-              aria-label="Close preview"
+              title={uiText('Close preview')}
+              aria-label={uiText('Close preview')}
               onClick={() => {
                 select(undefined);
                 expand(false);

@@ -23,6 +23,8 @@ permissions:
   actions: read
 
 jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
   engines:
     if: inputs.engine_run_id == ''
     uses: ./.github/workflows/ngspice.yml
@@ -191,8 +193,8 @@ jobs:
     # An unused engine path is skipped, so check the packaging results directly.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/production'
-      && needs.build-linux.result == 'success' && needs.build.result == 'success' }}
-    needs: [build-linux, build]
+      && needs.regression.result == 'success' && needs.build-linux.result == 'success' && needs.build.result == 'success' }}
+    needs: [regression, build-linux, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

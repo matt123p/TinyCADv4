@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -70,6 +70,22 @@ test('desktop single-file chat history uses the app data SQLite database indepen
   assert.deepEqual((await request({ operation: 'chat-recall', project })).memories.map((entry) => entry.note), [note]);
   assert.deepEqual(await request({ operation: 'chat-project-brief', project }), { brief });
   assert.equal(await readFile(path.join(project, '.gitignore'), 'utf8'), '/.tc/\n');
+
+  // A recipient gets the shared brief, but no private history or notes.
+  const copy = path.join(directory, 'Recipient');
+  await mkdir(copy);
+  await copyFile(path.join(project, '.tcproject'), path.join(copy, '.tcproject'));
+  registerProjectFiles({
+    ...options,
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [copy] }) },
+  });
+  await request({ operation: 'choose-project-folder' });
+  const recipient = operation => request({ operation, project: copy });
+  assert.deepEqual(await recipient('chat-history'), []);
+  assert.deepEqual((await recipient('chat-recall')).memories, []);
+  assert.deepEqual(await recipient('chat-project-brief'), { brief });
+  await recipient('chat-clear-memories');
+  assert.equal(JSON.parse(await readFile(path.join(copy, '.tcproject'), 'utf8')).projectBrief, undefined);
 });
 
 test('VHDL export writes to the configured Electron project folder', async (t) => {

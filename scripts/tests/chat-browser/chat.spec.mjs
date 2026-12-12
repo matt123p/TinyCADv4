@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { serveLayoutApp } from '../layout-browser/serve-app.mjs';
 import PDFDocument from 'pdfkit';
+import { ZipReader, Uint8ArrayReader, TextWriter } from '@zip.js/zip.js';
 import { createServer } from 'node:http';
 import { installElectronBridge } from './electron-bridge.mjs';
 let app;
@@ -84,6 +85,15 @@ const run = (page, name, args = {}) =>
 const snapshot = (page) => page.evaluate(() => window.chatTest.snapshot());
 
 test('project save writes unsaved edits and releases the tabs when the netlist worker stalls', async ({ page }) => {
+  async function drawingXml(bytes) {
+    const zip = new ZipReader(new Uint8ArrayReader(Uint8Array.from(bytes)));
+    try {
+      const entry = (await zip.getEntries()).find((e) => e.filename === 'drawing.xml');
+      return await entry.getData(new TextWriter());
+    } finally {
+      await zip.close();
+    }
+  }
   await page.evaluate((xml) => {
     const root = '/project';
     const files = ['Circuit.dsn', 'Other.dsn'].map((name) => ({
@@ -100,11 +110,19 @@ test('project save writes unsaved edits and releases the tabs when the netlist w
         case 'project-library-config': return { saved: false, config: { libraries: [], libraryFolders: [] } };
         case 'chat-history': return [];
         case 'write': {
-          const file = files.find((file) => file.id === request.id);
-          if (!file || file.version !== request.version) throw Error('Wrong save target or revision');
-          window.testProjectWrites.push(new TextDecoder().decode(request.data));
+          // Adding a simulation control creates a ZIP drawing alongside the original DSN.
+          let file = files.find((file) => file.id === request.id);
+          if (request.name !== 'Circuit.dzn' || request.folder !== root)
+            throw Error('Wrong save target');
+          if (!request.id && !files.some((f) => f.name === request.name)) {
+            file = { name: request.name, id: root + '/' + request.name, folder: root };
+            files.push(file);
+          }
+          if (!file || file.name !== request.name || file.version !== request.version)
+            throw Error('Wrong save target or revision');
+          window.testProjectWrites.push(Array.from(request.data));
           file.data = request.data;
-          file.version = 'written';
+          file.version = 'written-' + window.testProjectWrites.length;
           return { ...file };
         }
       }
@@ -137,24 +155,25 @@ test('project save writes unsaved edits and releases the tabs when the netlist w
   await expect(page.getByText('Wait for the open files to finish saving.')).toHaveCount(0);
   await expect(tab('Other.dsn')).toBeEnabled({ timeout: 20_000 });
   await expect(tab('Save All')).toBeEnabled();
-  await expect(tab('Circuit.dsn')).not.toContainText('•');
+  await expect(tab('Circuit.dzn')).not.toContainText('•');
   const writes = await page.evaluate(() => window.testProjectWrites);
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toContain('VKEEP');
+  expect(await drawingXml(writes[0])).toContain('VKEEP');
   await tab('Other.dsn').click();
   await expect(tab('Other.dsn')).toHaveAttribute('aria-pressed', 'true');
-  await tab('Circuit.dsn').click();
+  await tab('Circuit.dzn').click();
   const next = await run(page, 'place_spice_control', {
     control: 'current', reference: 'IRETRY', x: 70, y: 40,
   });
   expect(next.data.applied).toBe(true);
-  await expect(tab('Circuit.dsn')).toContainText('•');
+  await expect(tab('Circuit.dzn')).toContainText('•');
   await tab('Save All').click();
-  await expect(tab('Circuit.dsn')).not.toContainText('•');
+  await expect(tab('Circuit.dzn')).not.toContainText('•');
   const retry = await page.evaluate(() => window.testProjectWrites);
   expect(retry).toHaveLength(2);
-  expect(retry[1]).toContain('VKEEP');
-  expect(retry[1]).toContain('IRETRY');
+  const xml = await drawingXml(retry[1]);
+  expect(xml).toContain('VKEEP');
+  expect(xml).toContain('IRETRY');
 });
 
 test('project chat sends the visible tab and reads linked references through project tools', async ({ page }) => {
@@ -821,7 +840,13 @@ test('the chat UI runs a provider tool loop, applies edits, and keeps keys out o
     JSON.stringify({ ...localStorage, ...sessionStorage }),
   );
   expect(storage).not.toContain('private-test-key');
-  expect(storage).not.toContain('Add a wire');
+  // The mock Electron bridge uses one session key to stand in for the SQLite history.
+  const settings = await page.evaluate(() => {
+    const session = { ...sessionStorage };
+    delete session['test:electron:app-chat-history'];
+    return JSON.stringify({ ...localStorage, ...session });
+  });
+  expect(settings).not.toContain('Add a wire');
   await page.screenshot({ path: test.info().outputPath('chat-ui.png') });
 });
 
@@ -886,7 +911,7 @@ test('a user edit during native validation wins over the pending AI write', asyn
 }) => {
   await page.evaluate((xml) => window.chatTest.load(xml), circuit);
   const error = await page.evaluate(() => window.chatTest.raceEdit());
-  expect(error).toContain('changed during validation');
+  expect(error).toContain('The drawing was edited while the tool was working.');
   expect((await snapshot(page)).xml).toContain('User edit');
   expect((await snapshot(page)).xml).not.toContain('AI edit');
   const before = await snapshot(page);
@@ -1252,7 +1277,7 @@ test('create then insert a symbol preserves the current circuit and supports wir
   expect((await snapshot(page)).xml).toContain('Preserve me');
 });
 
-test('reasoning, tool calls and viewed images stay inside one collapsed activity row', async ({
+test('reasoning and tool activity use separate collapsed disclosures', async ({
   page,
 }) => {
   await page.route('https://api.openai.com/v1/models', (route) =>
@@ -1380,7 +1405,7 @@ test('reasoning, tool calls and viewed images stay inside one collapsed activity
   await activity.locator(':scope > summary').click();
   await expect(activity.locator('.chat-tool')).toHaveCount(3);
   await expect(activity.locator('.chat-tool pre')).toHaveCount(0);
-  const thinking = activity.locator('.chat-reasoning').first();
+  const thinking = page.locator('.chat-reasoning').first();
   await expect(thinking).not.toHaveAttribute('open');
   await thinking.locator('summary').click();
   await expect(thinking).toContainText(
@@ -1523,7 +1548,7 @@ test('model popup groups latest versions, remembers older selections and combine
   await expect(trigger).toBeFocused();
 });
 
-test('live thinking appears in the active row before the model finishes and stops pulsing when done', async ({
+test('live thinking appears in the reasoning disclosure before the model finishes and stops pulsing when done', async ({
   page,
 }) => {
   let finish;
@@ -1590,7 +1615,9 @@ test('live thinking appears in the active row before the model finishes and stop
       'chat-working-ripple',
     );
     await activity.locator(':scope > summary').click();
-    await expect(page.locator('.chat-live-progress')).toContainText(
+    const thinking = page.locator('.chat-reasoning').first();
+    await thinking.locator('summary').click();
+    await expect(thinking).toContainText(
       'checking resistor values',
     );
     await expect(page.locator('.chat-activity-log')).toContainText(
