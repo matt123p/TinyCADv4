@@ -2261,7 +2261,7 @@ const common = {
     newDrawing: "New drawing",
     openFile: "Open file…",
     explore: "Explore examples",
-    electronicsSummary: "Explore a transistor amplifier and an ESP32 circuit.",
+    electronicsSummary: "Explore amplifiers, an ESP32 station, an eight-bit data bus and a VHDL processor.",
     schematicsSummary: "Explore equipment wiring and cable plans.",
     spiceSummary: "Run a SPICE simulation and view voltages and waveforms.",
     xspiceSummary: "Explore mixed-signal and digital simulation with XSPICE.",

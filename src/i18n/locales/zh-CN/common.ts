@@ -1863,7 +1863,7 @@ const common = {
     newDrawing: "新建图纸",
     openFile: "打开文件…",
     explore: "浏览示例",
-    electronicsSummary: "查看晶体管放大器和 ESP32 电路。",
+    electronicsSummary: "查看放大器、ESP32 工作站、8 位数据总线和 VHDL 处理器示例。",
     schematicsSummary: "查看设备接线图和线缆连接方案。",
     spiceSummary: "运行 SPICE 仿真并查看电压和波形。",
     xspiceSummary: "了解如何使用 XSPICE 进行混合信号和数字仿真。",

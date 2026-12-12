@@ -5,7 +5,7 @@
       "id": "electronics",
       "title": "Electronics",
       "preview": "images/AMP.svg",
-      "description": "Explore transistor amplifier designs and an ESP32 circuit with a sensor and display.",
+      "description": "Explore amplifiers, an ESP32 station, an eight-bit data bus and a VHDL processor.",
       "examples": [
         {
           "id": "amp",
@@ -36,18 +36,17 @@
           "path": "drawings/embedded-climate-station.dsn",
           "preview": "images/embedded-climate-station.png",
           "descriptionPath": "descriptions/embedded-climate-station.md"
-        }
-      ]
-    },
-    {
-      "id": "digital-logic",
-      "title": "Digital logic",
-      "preview": "projects/nibbles/Preview.svg",
-      "description": "Explore a 4-bit processor and generate structural VHDL from its schematics.",
-      "examples": [
+        },
+        {
+          "id": "data-bus",
+          "title": "Eight-bit data bus",
+          "path": "drawings/data-bus.dsn",
+          "preview": "images/data-bus.png",
+          "descriptionPath": "descriptions/data-bus.md"
+        },
         {
           "id": "nibbles",
-          "title": "Nibbles 4-bit processor",
+          "title": "Nibbles 4-bit processor (VHDL)",
           "path": "projects/nibbles/DataPath.dsn",
           "preview": "projects/nibbles/Preview.svg",
           "descriptionPath": "projects/nibbles/README.md",

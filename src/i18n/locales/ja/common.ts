@@ -1864,7 +1864,7 @@ const common = {
     newDrawing: "新規図面",
     openFile: "ファイルを開く…",
     explore: "サンプルを見る",
-    electronicsSummary: "トランジスタ増幅器と ESP32 回路のサンプルを確認できます。",
+    electronicsSummary: "増幅器、ESP32 ステーション、8 ビットのデータバス、VHDL プロセッサの例を確認できます。",
     schematicsSummary: "機器の配線図とケーブル接続図を確認できます。",
     spiceSummary: "SPICE シミュレーションを実行し、電圧や波形を確認できます。",
     xspiceSummary: "XSPICE による混合信号とデジタルのシミュレーションを学べます。",

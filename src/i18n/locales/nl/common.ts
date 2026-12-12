@@ -2261,7 +2261,7 @@ const common = {
     newDrawing: "Nieuwe tekening",
     openFile: "Bestand openen…",
     explore: "Voorbeelden bekijken",
-    electronicsSummary: "Bekijk een transistorversterker en een ESP32-schakeling.",
+    electronicsSummary: "Bekijk versterkers, een ESP32-station, een 8-bits databus en een VHDL-processor.",
     schematicsSummary: "Bekijk bedradingsschema’s en kabelplannen voor apparatuur.",
     spiceSummary: "Voer een SPICE-simulatie uit en bekijk spanningen en golfvormen.",
     xspiceSummary: "Ontdek digitale en gemengde-signaalsimulatie met XSPICE.",

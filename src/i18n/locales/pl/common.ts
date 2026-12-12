@@ -2261,7 +2261,7 @@ const common = {
     newDrawing: "Nowy rysunek",
     openFile: "Otwórz plik…",
     explore: "Przeglądaj przykłady",
-    electronicsSummary: "Poznaj wzmacniacz tranzystorowy i układ ESP32.",
+    electronicsSummary: "Poznaj wzmacniacze, stację ESP32, 8-bitową magistralę danych i procesor VHDL.",
     schematicsSummary: "Przejrzyj schematy okablowania urządzeń.",
     spiceSummary: "Uruchom symulację SPICE i zobacz napięcia oraz przebiegi.",
     xspiceSummary: "Poznaj symulację cyfrową i mieszaną z XSPICE.",

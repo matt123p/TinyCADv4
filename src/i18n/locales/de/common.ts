@@ -1872,7 +1872,7 @@ const common = {
     newDrawing: "Neue Zeichnung",
     openFile: "Datei öffnen …",
     explore: "Beispiele erkunden",
-    electronicsSummary: "Entdecken Sie einen Transistorverstärker und eine ESP32-Schaltung.",
+    electronicsSummary: "Entdecken Sie Verstärker, eine ESP32-Station, einen 8-Bit-Datenbus und einen VHDL-Prozessor.",
     schematicsSummary: "Entdecken Sie Geräteverdrahtung und Kabelpläne.",
     spiceSummary: "Führen Sie eine SPICE-Simulation aus und betrachten Sie Spannungen und Signalverläufe.",
     xspiceSummary: "Entdecken Sie Mixed-Signal- und Digitalsimulation mit XSPICE.",

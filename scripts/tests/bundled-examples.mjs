@@ -510,10 +510,11 @@ try {
   assert.equal(child.relative, 'Mono amplifier.dsn');
   assert.ok(settings.get('recentProjectFolders').includes(first.id));
 
-  const nibbles = bundled.groups.find(group => group.id === 'digital-logic').examples
+  assert.equal((await browser.entry('electronics', 'data-bus')).id, 'data-bus');
+  const nibbles = bundled.groups.find(group => group.id === 'electronics').examples
     .find(example => example.id === 'nibbles');
   const processor = await project('install-project-example', {
-    groupId: 'digital-logic', exampleId: nibbles.id,
+    groupId: 'electronics', exampleId: nibbles.id,
   });
   assert.equal(processor.initialDrawing.name, 'DataPath.dsn');
   assert.deepEqual(
