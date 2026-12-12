@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as XMLFeatures from 'common-xml-features';
+import { createRequire } from 'node:module';
 import { loadComponent } from './load-component.mjs';
 
+const require = createRequire(import.meta.url);
 const { XMLBuilder } = loadComponent('src/util/xmlbuilder.ts', {
-  'common-xml-features': XMLFeatures,
+  'common-xml-features/lib/xml/domParser': require('common-xml-features/lib/xml/domParser'),
+  'common-xml-features/lib/xmldom/dom': require('common-xml-features/lib/xmldom/dom'),
 });
 
 test('XML attributes preserve SPICE line breaks, tabs and CRLF across save and reopen', () => {

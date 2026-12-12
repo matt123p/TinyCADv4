@@ -5,8 +5,11 @@ import { loadLayoutModule } from './layout-module.mjs';
 
 test('netlist worker ignores unrelated messages and still answers valid requests', async () => {
   const responses = [];
+  const unexpectedLayout = () => { throw new Error('Unexpected layout request'); };
   const { sandbox } = loadLayoutModule('src/web-worker/main.ts', {
-    '../layout': { optimiseLayout() { throw new Error('Unexpected layout request'); } },
+    '../layout': { analyseLayout: unexpectedLayout, composeLayout: unexpectedLayout, optimiseLayout: unexpectedLayout },
+    '../layout/compose': { isBetterRedraw: unexpectedLayout },
+    '../layout/verifyNativeLayout': { verifyNativeLayout: unexpectedLayout },
     './netlistState': {
       NetlistWorkerState: class {
         get() { return 'current netlist'; }
