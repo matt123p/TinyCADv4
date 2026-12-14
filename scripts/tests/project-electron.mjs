@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
   writeFile,
@@ -19,7 +20,7 @@ import { _electron, expect } from 'playwright/test';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const scratch = await mkdtemp(
-  path.join(os.tmpdir(), 'tinycad-project-electron-'),
+  path.join(await realpath(os.tmpdir()), 'tinycad-project-electron-'),
 );
 const project = path.join(scratch, 'project');
 const profile = path.join(scratch, 'profile');

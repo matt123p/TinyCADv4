@@ -26,8 +26,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run typecheck:server
       - run: npm run check:i18n
-      - run: npm run test:regression
       - run: npx playwright install --with-deps chromium
+      - run: npm run test:regression
       - run: npm run test:layout:browser
       - run: npm run test:chat:browser -- --max-failures=0
       - name: Upload failed browser traces
