@@ -1,17 +1,17 @@
 # TinyCAD on Coder
 
-Start with the [Docker template](docker/main.tf) for a Docker-backed Coder installation or the [Kubernetes template](kubernetes/main.tf) for a cluster. Both give each workspace its own TinyCAD app, Coder terminal, persistent home and project files. VS Code in the browser is enabled by default.
+Start with the [Docker template](docker/README.md) for a Docker-backed Coder installation or the [Kubernetes template](kubernetes/README.md) for a cluster. Both give each workspace its own TinyCAD app, Coder terminal, persistent home and project files. VS Code in the browser is enabled by default.
 
 ## Publish a template
 
-Sign in with the Coder CLI as a template administrator. Run one of the following from the repository root. The default image must have been [published](../../docs/self-hosted-container.md#publish-an-image) and be accessible to the Docker host or Kubernetes nodes.
+Sign in with the Coder CLI as a template administrator. Run one of the following from the repository root. Each directory includes its own README for Coder. These commands use the preview image from `main`. Omit the image override to use `:latest` after the first [production publication](../../docs/self-hosted-container.md#publish-an-image).
 
 ```sh
-coder templates push tinycad --directory deploy/coder/docker
+coder templates push tinycad --directory deploy/coder/docker --variable tinycad_image=ghcr.io/matt123p/tinycad-workspace:preview
 ```
 
 ```sh
-coder templates push tinycad-k8s --directory deploy/coder/kubernetes --variable namespace=coder-workspaces
+coder templates push tinycad-k8s --directory deploy/coder/kubernetes --variable namespace=coder-workspaces --variable tinycad_image=ghcr.io/matt123p/tinycad-workspace:preview
 ```
 
 To test a build before public distribution, push [your local image](../../docs/self-hosted-container.md#build-and-test-locally) to a registry reachable by your provisioner. For example, with a registry you control:
