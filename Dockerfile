@@ -8,9 +8,15 @@ RUN node -e "const p=require('./package.json'); const names=['@zip.js/zip.js','c
 
 FROM node:24-trixie-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Apply Debian fixes released since the base image was built. Only the
+# dependencies stage needs npm and its bundled dependencies.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends \
       git ca-certificates libsndfile1 libsamplerate0 tini \
  && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx \
  && install -d -o node -g node /workspace
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json license.md ./
