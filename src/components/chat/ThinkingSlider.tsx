@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React from 'react';
 import {
   sliderThinkingLevels,
@@ -15,16 +17,17 @@ export function ThinkingSlider({
   disabled?: boolean;
   onChange: (level: string) => void;
 }) {
+  useUiTextLanguage();
   const levels = sliderThinkingLevels(settings.provider);
   const level = sliderThinkingLevel(settings.provider, settings.thinkingLevel);
   const label = thinkingLabel(settings.provider, level);
   return (
     <div className="chat-thinking-slider">
       <label>
-        Thinking level <output>{label}</output>
+         {uiText("Thinking level")} <output>{label}</output>
         <input
           type="range"
-          aria-label="Thinking level"
+          aria-label={uiText("Thinking level")}
           aria-valuetext={label}
           min="0"
           max={levels.length - 1}
@@ -35,8 +38,8 @@ export function ThinkingSlider({
         />
       </label>
       <div className="chat-thinking-scale" aria-hidden="true">
-        <span>Minimal</span>
-        <span>Max</span>
+        <span>{uiText("Minimal")}</span>
+        <span>{uiText("Max")}</span>
       </div>
     </div>
   );

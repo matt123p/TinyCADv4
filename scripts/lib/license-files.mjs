@@ -141,7 +141,7 @@ export async function writeLicenseFiles(root, destination, assets, target) {
   const engineVersion = engineLock.version;
   await addNotice('ngspice', engineVersion, 'BSD-3-Clause and bundled notices',
     `ngspice-${engineVersion}-copying.txt`, 'ngspice-sparse.txt', 'ngspice-lgpl-attribution.txt');
-  if (desktop) {
+  if (desktop || target === 'workspace') {
     await addNotice('XSPICE table code models', undefined, 'GPL-2.0-or-later', 'xspice-table.txt', 'gpl-2.0.txt');
   }
   if (!desktop || packages.some(({ name }) => name === 'sql.js')) {

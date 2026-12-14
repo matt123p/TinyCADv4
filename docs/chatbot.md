@@ -1,7 +1,8 @@
 # TinyCAD assistant
 
-The assistant is available only in the Electron desktop version. Browser builds
-have no Chat button, chatbot dialog, AI providers, LLM tools, or chat workers.
+The assistant is available in TinyCAD Desktop and the self-hosted workspace
+editor. Both include the same circuit tools, attachments, and provider setup.
+The standalone hosted web editor has no Chat button.
 
 Open **Chat** in the toolbar. When disconnected, the conversation area shows
 **Click here to Sign in to use AI**. Click it or the header's **settings gear**
@@ -30,9 +31,9 @@ to open the centered **AI settings** popup. Setup has three steps:
 Only one AI provider is active at a time, and the local ChatGPT runtime retains
 one account. A successful different-account sign-in replaces the previous account;
 older multi-account stores keep only the selected account on the next load.
-Desktop API keys are saved with OS-backed
-encryption when secure storage is available; otherwise setup explains that they
-remain in memory until TinyCAD quits. Credentials never enter saved preferences.
+TinyCAD saves API keys with OS-backed encryption when secure storage is available.
+If the keyring is unavailable, credentials stay in memory until the application
+or workspace server stops. Credentials never enter saved preferences.
 
 For an existing connection, the settings gear opens a separate **AI settings**
 view showing the provider, connection method and account email (when applicable).
@@ -48,8 +49,54 @@ and the composer's combined model popup. Default preferences save on Finish/Save
 without storing credentials. Popups support Escape and contain keyboard focus.
 
 The header's **pencil in a box** starts a new chat and clears the draft/attachments.
-Both header controls use icons with accessible names and tooltips. The input has
-an accessible Message label without a visible heading above it.
+The **Chat history** button opens past conversations with replies, tool arguments
+and results, activity, and any reasoning the provider exposed.
+Project conversations are saved in `.tc/project.sqlite`. On TinyCAD Desktop,
+single-file conversations are saved in `chat-history.sqlite` in Electron's
+per-user app data folder. Existing desktop single-file history is imported on
+first use. Browser single-file history uses IndexedDB.
+Open a saved conversation and select **Continue chat** to send a follow-up in
+the same thread. The assistant uses the saved discussion, tool results, and
+available original attachments as context.
+Use **Up Arrow** from the first line to recall earlier prompts and **Down Arrow**
+from the last line to move toward the original draft. The arrows move the caret
+normally within multiline and wrapped prompts.
+
+Project memory notes are stored in the local SQLite database. The assistant can
+save lasting circuit facts and design decisions during a reply. TinyCAD reviews completed turns
+in the background for lasting discoveries, including the project's purpose, goals,
+and design approach. It keeps those project-wide facts in the shared `projectBrief`
+field in the project root's `.tcproject` file. The assistant can save it directly
+before replying. The brief stays within 600 characters, updates when the assistant
+learns something new about the project, and is supplied to new project chats.
+Open **Project memory** in the chat header to see the brief and notes. Delete
+an individual note or choose **Delete all memories** to clear the brief and notes.
+You can also ask the assistant to remember, recall, or forget a specific
+detail. TinyCAD adds `/.tc/`
+to the project's `.gitignore` when it creates local data. Commit the shared
+`.tcproject` settings and the ignore rule with the project.
+
+TinyCAD saves the complete chat record as the turn runs, including tool results,
+attachments and previews, editor references, web activity, and retained symbols.
+Continuing a chat restores the saved context. When a model needs
+compaction to fit its context window, it can retrieve exact records and original
+files from the full transcript with `read_chat_history`. A turn stops after
+repeated unchanged checks or 10 minutes
+without a visible reply or completed edit.
+
+Long conversations compact automatically. TinyCAD uses OpenAI's Responses API
+compaction where available. TinyCAD can also summarize older turns or recover from
+a provider's context-limit error. The full text conversation remains visible during the chat.
+
+Project file paths start at the project root. The assistant can open an existing
+schematic or create a new one in the project. It can keep editing its target while
+you view another tab. Drawing edits appear in the target tab and use standard
+TinyCAD saving and Undo.
+
+The assistant can batch library searches and placements, and route connections by
+reference and physical pin number. For simulation, it can place native SPICE sources
+and probes, configure a Simulation sheet, and run ngspice. TinyCAD Desktop also
+runs XSPICE code models.
 
 The small model icon opens one popup containing both **Model** and **Thinking**.
 Its tooltip shows the current selection. Latest models are grouped by the highest
@@ -65,10 +112,9 @@ Other providers use their model lists, with custom IDs available when needed.
 Model availability, vision and reasoning support depend on the
 provider/account. The output-token limit is an internal default and has no user
 control. All non-secret provider, endpoint, model, thinking and connection-method
-settings are persisted. Desktop restores the last completed connection on launch
+settings are persisted. The editor restores the last completed connection on launch
 when its credentials are available. Clearing a key removes its saved credential
-while retaining preferences. Chat history remains in memory. Desktop API keys
-and ChatGPT OAuth credentials use the protected storage described below.
+while retaining preferences. API keys and ChatGPT OAuth credentials use the protected storage described below.
 
 ## Local Ollama
 
@@ -105,6 +151,9 @@ use their serving origin for the library API, including the Parcel development
 proxy. Browser account requests, website links and help pages use the serving
 origin.
 
+Workspace builds forward public symbol search, downloads, and thumbnails through
+the workspace server to `https://www.tinycad.net`.
+
 Electron uses `https://www.tinycad.net` for TinyCAD website and API requests.
 Symbol searches and downloads go through a restricted main-process bridge
 because the editor loads from `file://`.
@@ -114,8 +163,8 @@ because the editor loads from `file://`.
 Choose **OpenAI compatible**, enter the provider's API base URL and API key,
 and choose a model. If the endpoint cannot list models, enter its exact model
 ID when prompted; Next checks it with a short greeting. Model and reasoning
-support depend on the service. Requests go directly to the configured endpoint
-in the desktop renderer. The endpoint must allow renderer CORS and
+support depend on the service. Requests go directly from the editor to the
+configured endpoint. The endpoint must allow the editor's origin through CORS and
 use HTTPS except for localhost; TinyCAD does not provide a provider relay.
 
 ## Circuit tools, Markdown and files
@@ -131,12 +180,28 @@ receive locally rendered selected PDF pages (up to 20). Inputs total at most
 10 MiB and six files; converted images are also bounded to 10 MiB. Provider
 limits still apply. Select a model supporting tools and vision for diagrams.
 
+In project mode, the assistant can browse folders and find files by name. It can
+also search saved text files recursively for literal text and get matching paths,
+line numbers and excerpts. Ask about a project PDF or image by filename or describe
+what to look for. The assistant can read it directly from the project. It can get
+text or a page image from a PDF, or send the PDF as model input using the same
+limits and provider handling as an upload.
+
 All original MCP function names are local tools: `search_symbols`, `get_symbol`,
 `create_ic_symbol`, `validate_component`, `render_component`, `validate_drawing`,
 `render_drawing`, `auto_tidy_drawing`. Additional tools are `read_drawing`,
 `read_metadata`, `read_netlist`, `set_drawing`, `edit_drawing`, `add_to_drawing`,
 `insert_symbol`, `read_skill_reference`, and `export_file`. No MCP connection is
 used. Public library search/retrieval uses TinyCAD's existing REST endpoints.
+
+`read_drawing` opens with a compact overview of the active schematic sheet.
+Its tables list placed references, names, values, positions, and net connections
+without symbol artwork. Narrow the view by sheet, rectangular area, component
+reference, or net. A reference lookup also gives pin names and hotspots. Use
+the table offsets to request more rows and `format: "xml"` for exact XML edits.
+For unannotated or duplicate references, the live tools expose a unique alias
+such as `R_ID12`. Use the alias to look up pins or route wires. The schematic
+keeps its original reference, and aliases can change when the file is reopened.
 
 The runtime system prompt and `read_skill_reference` (`SKILL.md`) include the
 available bundled library names, IDs and descriptions. The assistant searches
@@ -159,9 +224,19 @@ functional block; omitted coordinates stage it beside existing content.
 When asked for SPICE support, the assistant starts with `search_spice_models` across the bundled catalog, including exact parts, drop-in candidates and generic models. It can read model text and its source with `inspect_spice_model`, compare model terminals to a placed or newly created component with `inspect_spice_target`, and attach a model in one undoable edit. It can also set a default for a new library entry through `add_library_components` or add a Custom definition when placing or creating a component. Ordinary symbol and schematic requests preserve existing definitions and skip SPICE research. [Bundled SPICE models](bundled-spice-models.md)
 
 `auto_layout` reads and applies the current drawing directly, returning compact
-quality/connectivity reports and a new revision. There is no download or XML
-round trip. It requires connectivity and serialization checks to pass. Existing
+quality/connectivity reports and a new revision. With no arguments, it tidies
+components placed during the chat and their attached routes in Maximum mode.
+Use `scope: "sheet"` for the whole schematic. `build_circuit` takes `componentId`
+values directly from library search, `create_ic_symbol`, or `store_component`.
+It takes a compass position for each symbol and a list of nets, then places,
+routes and tidies the group as one undoable edit. Both tools verify electrical
+connectivity before applying their changes. Existing
 `auto_tidy_drawing` remains a non-applying tool for external XML.
+
+Use `value` when placing a component with a known value. Use `set_component_values`
+to change existing parts by reference or ID alias in one undoable batch.
+The `value` argument sets the instance Value field used by SPICE templates.
+Supply `name` when the schematic's displayed Name should also change.
 
 In library mode, `read_library` returns an inventory and `add_library_components`
 adds up to 64 validated component IDs per atomic, undoable batch. The current
@@ -206,10 +281,9 @@ and [ChatGPT plan preview limitations](https://developers.openai.com/siwc/token-
 
 ## Architecture and verification
 
-`providers.ts` adapts wire formats, `network.ts` selects direct/relayed transport,
-`session.ts` manages conversation/tool rounds, and `tools.ts` bridges the editor.
-`ChatAuth` and `ChatTransport` separate credentials and transport so future
-ChatGPT sign-in uses the separate Responses transport and reuses all existing circuit tools.
+`providers.ts` adapts wire formats, `session.ts` manages conversation and tool
+rounds, and `tools.ts` bridges the editor. `chatgpt.ts` uses the separate Responses
+transport and shares the same circuit tools.
 `renderer/chat.ts` bundles shared native engines; `ChatPanel.tsx` provides the UI.
 
 The portable TinyCAD skill, references/examples and validation schema snapshots
@@ -231,8 +305,8 @@ npm run test:chat:browser
 ```
 
 Relay controller tests are in the TinyCAD.net service's `ChatControllerTests`.
-Playwright tests verify that browser builds have no assistant and exercise the
-Electron renderer with a test IPC bridge, real native/PDF workers and mocked
+Build tests verify that the standalone hosted web editor excludes chat and that
+workspace and Electron include it. Playwright tests exercise the Electron renderer with a test IPC bridge, real native/PDF workers and mocked
 paid-provider responses. They cover connection order, model filtering,
 composer settings, CORS routing, Markdown, native edits, stale revisions,
 Undo/Redo, previews, library exports and PDF import. Live paid-provider behavior
@@ -283,7 +357,7 @@ The compact grouping follows the expandable reasoning/tool activity pattern
 Recovery follows [Anthropic's guidance for incomplete tool-use outputs](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons);
 [OpenAI's completion limits include non-visible reasoning tokens](https://developers.openai.com/api/docs/guides/token-counting).
 
-## Sign in with ChatGPT (Electron desktop)
+## Sign in with ChatGPT
 
 Select **ChatGPT**, then **Sign in with ChatGPT**. Complete OpenAI sign-in and
 approve ChatGPT plan usage in the external browser. TinyCAD shows the connected
@@ -300,15 +374,16 @@ confirmed. Account changes start a new chat; requests are pinned to their select
 registration so a different account cannot be charged mid-conversation.
 
 This release supports the [public open-source/local flow](https://developers.openai.com/siwc/token-sharing-open-source).
-Browser builds exclude the assistant entirely, including during development.
-Hosted account-plan usage is outside this release and requires OpenAI approval. No hosted OAuth client ID or
-secret is needed for the desktop/local flow.
+ChatGPT plan sign-in is available in Desktop and when the workspace editor is
+opened via localhost on the machine running the workspace server. Remote workspace
+URLs support OpenAI API keys because the sign-in callback must reach the server
+over loopback. The local flow needs no hosted OAuth client ID or secret.
 
 ### Run locally
 
-`npm run dev` provides Electron sign-in through its main process. Browser commands
-`npm run start:fs` and `npm run start:ga` run only the editor without a chat runtime.
-Use Node 22 or newer for development.
+`npm run dev` provides Electron sign-in through its main process. The [workspace
+commands](self-hosted-container.md#workspace-development) start the workspace
+editor and local chat runtime. Use Node 22 or newer for development.
 
 The temporary OAuth callback uses a separately selected loopback port and stops
 after completion, cancellation, or ten minutes.
@@ -358,6 +433,21 @@ usage-limit failures. Browser tests exercise sign-in UI, native drawing reads
 and edits, sign-out and permission/usage errors with mocked OpenAI responses.
 A real eligible account is still needed to verify live sign-in and inference.
 
+## Workspace credentials
+
+On Linux, the workspace server uses `secret-tool` with the server user's unlocked
+Secret Service keyring. On any platform, a deployment can supply a 32-byte
+hex-encoded encryption key through `TINYCAD_CHAT_STORAGE_KEY` from an OS keyring
+or deployment secret manager. Keep that value stable across restarts and store it
+outside the workspace and Git. Credentials are encrypted under
+`.tinycad-workspace`. Restoring a backup requires access to its original
+encryption key. Without either encryption source, credentials stay in server memory.
+
+The workspace server stores one active credential per workspace. Keep each
+instance private to its owner. For remote access, use an authenticated HTTPS
+proxy that preserves the public Host header. The API key is loaded into editor
+memory when the connection is restored and sent directly to the selected provider.
+
 ## Gemini access
 
 Gemini setup uses an API key from [Google AI Studio](https://aistudio.google.com/apikey).
@@ -375,7 +465,7 @@ to `dist`. Build and packaging commands must not delete the shared
 while a dev server is running.
 
 If an older running server reports `Got unexpected null` in `loadConfig`, stop
-it and restart the same `npm run start:ga`, `start:fs` or `start:electron`
+it and restart the same `npm run start:web` or `start:electron`
 command. The updated commands use isolated caches and bypass the damaged legacy
 cache. No dependency reinstall or credential changes are required.
 

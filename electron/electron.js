@@ -1,3 +1,5 @@
+import { isProjectFile } from '../shared/projectFiles.js';
+import { recentProjectFolders, registerProjectFiles } from './projectFiles.js';
 import { isDrawingFile } from '../shared/drawingFiles.js';
 import { helpLinks, manualLinks } from '../shared/helpLinks.js';
 import { registerSimulation } from './simulation.js';
@@ -9,13 +11,15 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import Store from 'electron-store';
 import { registerBundledLibraries } from './bundledLibraries.js';
+import { unpackedResource } from './tclibReader.js';
 import { registerBundledExamples } from './bundledExamples.js';
+import { repositoryExampleSources } from '../shared/exampleSources.js';
 import { registerOnlineLibrary } from './onlineLibrary.js';
 import { registerLicenseHandlers } from './licenses.js';
 import fs from 'fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'child_process';
-import { loadFile, saveFile, sendRecentFiles } from './io.js';
+import { loadFile, saveFile, sendRecentFiles, removeRecentFile } from './io.js';
 import { loadLibrary, loadLibraryToWebContents, saveLibrary, sendLibraries, removeLibrary, saveLibraryConfig } from './libraries.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -28,7 +32,17 @@ const appDisplayName = 'TinyCAD';
 const store = new Store(); // Create store instance
 let mainWindow;
 let fileToOpen = null;
+let projectToOpen = null;
+
+function queueProjectOpen(filename) {
+  projectToOpen = path.resolve(filename);
+  const contents = mainWindow.webContents;
+  const open = () => contents.send('menu-command', 'file-open-project-launch');
+  if (contents.isLoadingMainFrame()) contents.once('did-finish-load', open);
+  else open();
+}
 let isLibraryMode = false;
+let editorMenuState = { project: false, editor: 'design' };
 let viewMenuState = { hasExampleExplanation: false, exampleExplanationVisible: false, simulationPanelVisible: false };
 let menuTranslations = {};
 let menuLanguage = 'en';
@@ -37,9 +51,12 @@ let ipcHandlersRegistered = false;
 
 const spawnNewWindow = (filePath) => {
   const args = [];
-  if (isDev) {
-    args.push('.');
+  if (!app.isPackaged) {
+    if (process.argv.includes('--no-sandbox')) args.push('--no-sandbox');
+    args.push(app.getAppPath());
   }
+  const profile = process.argv.find(arg => arg.startsWith('--user-data-dir='));
+  if (profile) args.push(profile);
   args.push(filePath);
   const subprocess = spawn(process.execPath, args, {
     detached: true,
@@ -107,18 +124,29 @@ function createWindow({ openAbout = false } = {}) {
     webPreferences: {
       nodeIntegration: false, // Important for security
       contextIsolation: true, // Prevents direct access to Node APIs
+      plugins: true, // Chromium's inline PDF viewer
       additionalArguments,
       preload: path.join(__dirname, './preload.js')
     },
   });
 
   function updateMenu() {
+    const { project, editor } = editorMenuState;
+    const design = editor === 'design' && !isLibraryMode;
+    const canvas = editor === 'design';
+    const editable = canvas || editor === 'text';
+    const canSave = editable || editor === 'bom';
+    const canSaveAs = canvas || editor === 'bom';
     const recentFiles = store.get('recentFiles') || [];
     const recentMenu = recentFiles.map(file => ({
       label: path.basename(file),
       click: () => mainWindow.webContents.send('menu-command-with-data', 'file-open-recent', { name: path.basename(file), id: file })
     }));
 
+    const recentProjects = recentProjectFolders(store).map(id => ({
+      label: isMac ? id : id.replaceAll('&', '&&'),
+      click: () => mainWindow.webContents.send('menu-command-with-data', 'file-open-recent-project', { id }),
+    }));
     const menuTemplate = [
       ...(isMac ? [{
         label: app.name,
@@ -145,27 +173,30 @@ function createWindow({ openAbout = false } = {}) {
             ]
           },
           { label: getMenuLabel('open', 'Open'), accelerator: 'CmdOrCtrl+O', click: () => mainWindow.webContents.send('menu-command', 'file-open') },
+          { label: 'Open Project Folder…', click: () => mainWindow.webContents.send('menu-command', 'file-open-project-folder') },
+          { label: 'Recent Projects', submenu: recentProjects.length ? recentProjects : [{ label: 'No Recent Projects', enabled: false }] },
           ...drawingOpenMenu(getMenuLabel, recentMenu, command => mainWindow.webContents.send('menu-command', command)),
-          { label: getMenuLabel('save', 'Save'), accelerator: 'CmdOrCtrl+S', click: () => mainWindow.webContents.send('menu-command', 'file-save') },
-          { label: getMenuLabel('saveAs', 'Save As...'), accelerator: 'CmdOrCtrl+Shift+S', click: () => mainWindow.webContents.send('menu-command', 'file-save-as') },
-          { label: getMenuLabel('saveWithoutResults', 'Save without results...'), click: () => mainWindow.webContents.send('menu-command', 'file-save-without-results') },
+          { label: getMenuLabel('save', 'Save'), accelerator: 'CmdOrCtrl+S', enabled: canSave, click: () => mainWindow.webContents.send('menu-command', 'file-save') },
+          ...(project ? [{ label: 'Save All', click: () => mainWindow.webContents.send('menu-command', 'file-save-all') }] : []),
+          { label: getMenuLabel('saveAs', 'Save As...'), accelerator: 'CmdOrCtrl+Shift+S', enabled: canSaveAs, click: () => mainWindow.webContents.send('menu-command', 'file-save-as') },
+          { label: getMenuLabel('saveWithoutResults', 'Save without results...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'file-save-without-results') },
           { type: 'separator' },
           {
             label: getMenuLabel('import', 'Import'),
             submenu: [
-              { label: getMenuLabel('importImage', 'Image...'), click: () => mainWindow.webContents.send('menu-command', 'import-image') },
-              { label: getMenuLabel('importKicadSymbols', 'KiCad Symbols...'), click: () => mainWindow.webContents.send('menu-command', 'import-kicad-symbols') },
+              { label: getMenuLabel('importImage', 'Image...'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'import-image') },
+              { label: getMenuLabel('importKicadSymbols', 'KiCad Symbols...'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'import-kicad-symbols') },
             ],
           },
           {
             label: getMenuLabel('export', 'Export'),
             submenu: [
-              { label: getMenuLabel('exportSvg', 'Export to SVG'), click: () => mainWindow.webContents.send('menu-command', 'file-export-svg') },
-              { label: getMenuLabel('exportPdf', 'Export to PDF'), click: () => mainWindow.webContents.send('menu-command', 'file-export-pdf') },
+              { label: getMenuLabel('exportSvg', 'Export to SVG'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'file-export-svg') },
+              { label: getMenuLabel('exportPdf', 'Export to PDF'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'file-export-pdf') },
             ],
           },
           { type: 'separator' },
-          { label: getMenuLabel('print', 'Print'), accelerator: 'CmdOrCtrl+P', click: () => mainWindow.webContents.send('menu-command', 'file-print') },
+          { label: getMenuLabel('print', 'Print'), accelerator: 'CmdOrCtrl+P', enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'file-print') },
           { type: 'separator' },
           isMac ? { role: 'close' } : { role: 'quit' }
         ]
@@ -174,7 +205,7 @@ function createWindow({ openAbout = false } = {}) {
         label: getMenuLabel('edit', 'Edit'),
         submenu: [
           { label: getMenuLabel('undo', 'Undo'), accelerator: 'CmdOrCtrl+Z', click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
-          { label: getMenuLabel('redo', 'Redo'), accelerator: 'CmdOrCtrl+Y', click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
+          { label: getMenuLabel('redo', 'Redo'), accelerator: isMac ? 'Cmd+Shift+Z' : 'Ctrl+Y', click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
           { type: 'separator' },
           { role: 'cut' },
           { role: 'copy' },
@@ -182,38 +213,40 @@ function createWindow({ openAbout = false } = {}) {
           { role: 'delete' },
           { label: getMenuLabel('selectAll', 'Select All'), accelerator: 'CmdOrCtrl+A', click: () => mainWindow.webContents.send('menu-command', 'edit-select-all') },
           { type: 'separator' },
-          { label: getMenuLabel('rotateLeft', 'Rotate Left'), click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-left') },
-          { label: getMenuLabel('rotateRight', 'Rotate Right'), click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-right') },
-          { label: getMenuLabel('flipHorizontal', 'Flip Horizontal'), click: () => mainWindow.webContents.send('menu-command', 'edit-flip-h') },
-          { label: getMenuLabel('flipVertical', 'Flip Vertical'), click: () => mainWindow.webContents.send('menu-command', 'edit-flip-v') }
+          { label: getMenuLabel('rotateLeft', 'Rotate Left'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-left') },
+          { label: getMenuLabel('rotateRight', 'Rotate Right'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-right') },
+          { label: getMenuLabel('flipHorizontal', 'Flip Horizontal'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-flip-h') },
+          { label: getMenuLabel('flipVertical', 'Flip Vertical'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-flip-v') }
         ]
       },
       {
         label: getMenuLabel('view', 'View'),
-        submenu: drawingViewMenu(getMenuLabel, viewMenuState, isLibraryMode,
+        submenu: drawingViewMenu(getMenuLabel, { ...viewMenuState, canvas }, isLibraryMode,
           command => mainWindow.webContents.send('menu-command', command))
       },
       ...(isLibraryMode ? [] : [{
         label: getMenuLabel('tools', 'Tools'),
         submenu: [
-          { label: getMenuLabel('autoLayout', 'Auto-layout'), click: () => mainWindow.webContents.send('menu-command', 'tools-auto-layout') },
-          { label: getMenuLabel('annotateSymbols', 'Annotate Symbols...'), click: () => mainWindow.webContents.send('menu-command', 'tools-annotate') },
-          { label: getMenuLabel('billOfMaterials', 'Bill of Materials...'), click: () => mainWindow.webContents.send('menu-command', 'tools-bom') },
+          { label: getMenuLabel('autoLayout', 'Auto-layout'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-auto-layout') },
+          { label: getMenuLabel('annotateSymbols', 'Annotate Symbols...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-annotate') },
+          { label: getMenuLabel('billOfMaterials', 'Bill of Materials...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-bom') },
           { type: 'separator' },
-          { label: getMenuLabel('checkDesignRules', 'Check Design Rules'), click: () => mainWindow.webContents.send('menu-command', 'tools-drc') },
+          { label: getMenuLabel('checkDesignRules', 'Check Design Rules'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-drc') },
           { type: 'separator' },
-          { label: getMenuLabel('generateNetlist', 'Generate Netlist...'), click: () => mainWindow.webContents.send('menu-command', 'tools-netlist') },
-          { label: getMenuLabel('generateSpiceNetlist', 'Generate Spice NetList'), click: () => mainWindow.webContents.send('menu-command', 'tools-spice') },
-          { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          { label: getMenuLabel('generateNetlist', 'Generate Netlist...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-netlist') },
+          { label: getMenuLabel('generateSpiceNetlist', 'Generate Spice NetList'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-spice') },
+          ...(project ? [
+            { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), enabled: design && project, click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          ] : []),
         ]
       }]),
       ...(isLibraryMode ? [] : [{
         label: getMenuLabel('settings', 'Settings'),
         submenu: [
-          { label: getMenuLabel('designDetails', 'Design Details...'), click: () => mainWindow.webContents.send('menu-command', 'settings-design-details') },
-          { label: getMenuLabel('pageSize', 'Page Size...'), click: () => mainWindow.webContents.send('menu-command', 'settings-page-size') },
+          { label: getMenuLabel('designDetails', 'Design Details...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'settings-design-details') },
+          { label: getMenuLabel('pageSize', 'Page Size...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'settings-page-size') },
           { label: getMenuLabel('settingsDialog', 'Settings...'), click: () => mainWindow.webContents.send('menu-command', 'settings-settings') },
-          { label: getMenuLabel('symbolPropertyFontDefaults', 'Default Symbol Attribute Fonts...'), click: () => mainWindow.webContents.send('menu-command', 'settings-symbol-property-fonts') },
+          { label: getMenuLabel('symbolPropertyFontDefaults', 'Default Symbol Attribute Fonts...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'settings-symbol-property-fonts') },
           { label: getMenuLabel('colours', 'Colours...'), click: () => mainWindow.webContents.send('menu-command', 'settings-colours') },
         ]
       }]),
@@ -263,6 +296,7 @@ function createWindow({ openAbout = false } = {}) {
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            plugins: true,
             additionalArguments,
             preload: path.join(__dirname, './preload.js')
           }
@@ -286,9 +320,13 @@ function createWindow({ openAbout = false } = {}) {
 
     const items = isEditable
       ? [
+        { label: getMenuLabel('undo', 'Undo'), click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
+        { label: getMenuLabel('redo', 'Redo'), click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
+        { type: 'separator' },
         { role: 'cut', enabled: editFlags.canCut },
         { role: 'copy', enabled: editFlags.canCopy },
         { role: 'paste', enabled: editFlags.canPaste },
+        { role: 'delete', enabled: editFlags.canDelete },
         { type: 'separator' },
         { role: 'selectAll', enabled: editFlags.canSelectAll },
       ]
@@ -309,6 +347,9 @@ function createWindow({ openAbout = false } = {}) {
       qp.set('action', 'new-library');
     } else if (arg.toLowerCase().endsWith('.tclib')) {
       qp.set('library', arg);
+    } else if (isProjectFile(arg)) {
+      projectToOpen = path.resolve(arg);
+      qp.set('project', '1');
     } else if (isDrawingFile(arg)) {
       qp.set('file', arg);
     }
@@ -318,6 +359,9 @@ function createWindow({ openAbout = false } = {}) {
   if (fileToOpen) {
     if (fileToOpen.toLowerCase().endsWith('.tclib')) {
       qp.set('library', fileToOpen);
+    } else if (isProjectFile(fileToOpen)) {
+      projectToOpen = path.resolve(fileToOpen);
+      qp.set('project', '1');
     } else if (isDrawingFile(fileToOpen)) {
       qp.set('file', fileToOpen);
     }
@@ -401,11 +445,27 @@ function createWindow({ openAbout = false } = {}) {
   if (!ipcHandlersRegistered) {
     ipcHandlersRegistered = true;
     registerSimulation();
+    const exampleSources = app.isPackaged
+      ? [{ directory: path.join(__dirname, '../dist/bundled-examples') }]
+      : repositoryExampleSources(path.join(__dirname, '..'));
+    registerProjectFiles({
+      ipcMain, getWindow: () => mainWindow, dialog, shell, store,
+      documents: app.getPath('documents'), onRecentProjectsChanged: () => refreshMenu(),
+      userData: app.getPath('userData'),
+      exampleSources,
+      onForgetRecentDrawing: removeRecentFile,
+      openLibrary: spawnNewWindow,
+      takeProjectOpen: () => {
+        const filename = projectToOpen;
+        projectToOpen = null;
+        return filename;
+      },
+    });
     registerLicenseHandlers({ ipcMain, app, shell, getWindow: () => mainWindow });
     registerBundledExamples({ ipcMain, getWindow: () => mainWindow,
-      directory: path.join(__dirname, '../dist/bundled-examples') });
+      sources: exampleSources });
     registerBundledLibraries({ ipcMain, getWindow: () => mainWindow, store,
-      directory: path.join(__dirname, isDev ? '../bundled-libraries' : '../dist/bundled-libraries') });
+      directory: unpackedResource(path.join(__dirname, isDev ? '../bundled-libraries' : '../dist/bundled-libraries')) });
     registerChatSecretHandlers(ipcMain, { app, safeStorage });
     registerOnlineLibrary({ ipcMain, app, getWindow: () => mainWindow,
       send: (url, options) => net.fetch(url, options) });
@@ -452,7 +512,7 @@ function createWindow({ openAbout = false } = {}) {
         return;
       }
 
-      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow);
+      loadFile(mainWindow, file, isLibraryMode, spawnNewWindow, queueProjectOpen, editorMenuState.project, file?.project);
     });
 
     ipcMain.on('save-file', (event, data) => {
@@ -460,7 +520,7 @@ function createWindow({ openAbout = false } = {}) {
         return;
       }
 
-      saveFile(mainWindow, data);
+      saveFile(mainWindow, data, editorMenuState.project);
     });
 
     ipcMain.on('load-library', (event, filePath) => {
@@ -543,6 +603,16 @@ function createWindow({ openAbout = false } = {}) {
         isLibraryMode = mode;
         refreshMenu();
       }
+    });
+
+    ipcMain.on('set-editor-menu-state', (event, state) => {
+      if (!mainWindow || event.sender !== mainWindow.webContents ||
+          event.senderFrame !== mainWindow.webContents.mainFrame ||
+          !['design', 'text', 'image', 'pdf', 'bom', 'web', 'empty'].includes(state?.editor)) return;
+      const project = state.project === true;
+      if (project === editorMenuState.project && state.editor === editorMenuState.editor) return;
+      editorMenuState = { project, editor: state.editor };
+      refreshMenu();
     });
 
     ipcMain.on('set-view-menu-state', (event, state) => {
@@ -866,7 +936,9 @@ app.on('open-file', (event, filePath) => {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
 
-    if (isDrawingFile(filePath)) {
+    if (isProjectFile(filePath)) {
+      queueProjectOpen(filePath);
+    } else if (isDrawingFile(filePath)) {
       loadFile(mainWindow, filePath, isLibraryMode, spawnNewWindow);
     } else if (filePath.toLowerCase().endsWith('.tclib')) {
       loadLibrary(mainWindow, filePath);

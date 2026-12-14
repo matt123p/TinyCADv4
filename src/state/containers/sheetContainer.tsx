@@ -1,11 +1,14 @@
 ﻿import { TSheet } from '../../components/svg/Sheet';
+import React from 'react';
 import { docDrawing } from '../undo/undo';
 import { Panels } from '../dispatcher/AppDispatcher';
-import { connect } from 'react-redux';
+import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { activeSheet } from '../stores/docStoreReducer';
+import { drcResultInActiveDrawing, projectDrcDrawing } from '../projectDrc';
 
 const mapStateToProps = (state: docDrawing) => {
   const sheet = activeSheet(state.docStore.present);
+  if (!sheet) return { visible: false } as const;
   const view = state.docStore.present.view;
 
   const heterogeneous = state.docStore.present.heterogeneous;
@@ -19,11 +22,13 @@ const mapStateToProps = (state: docDrawing) => {
       ? false
       : true;
 
-  let markers = [];
-  if (state.altStore.panel === Panels.DrcPanel) {
-    markers = state.docStore.present.drawing.drcTable;
-  }
+  const checked = state.altStore.panel === Panels.DrcPanel ? projectDrcDrawing(state) : undefined;
+  const markers = state.altStore.panel === Panels.DrcPanel
+    ? (checked?.drawing.drcTable ?? state.docStore.present.drawing.drcTable).filter((p) =>
+        p.sheet === sheet.name && (checked ? drcResultInActiveDrawing(state, p) : !p.source?.fileId))
+    : [];
   return {
+    visible: true as const,
     sheet_name: sheet.name,
     items: view.hiddenItemIds?.length
       ? sheet.items.filter((item) => !view.hiddenItemIds.includes(item._id))
@@ -41,9 +46,10 @@ const mapStateToProps = (state: docDrawing) => {
     hover_pins: view.hover_pins,
     hover_point: view.hover_point,
     cursor: view.cursor,
+    paintingReferences: view.menu_command === 'reference_painter',
     details: sheet.details,
     options: sheet.options,
-    markers: markers?.filter((p) => p.sheet === sheet.name),
+    markers,
     zoom: view.zoom,
     images: sheet.images,
     hatches: sheet.hatches,
@@ -59,6 +65,10 @@ const mapStateToProps = (state: docDrawing) => {
   };
 };
 
-const SheetContainer = connect(mapStateToProps)(TSheet);
+function SheetContainer() {
+  const props = useSelector(mapStateToProps, shallowEqual);
+  const dispatch = useDispatch();
+  return props.visible ? <TSheet {...props} dispatch={dispatch} /> : null;
+}
 
 export default SheetContainer;

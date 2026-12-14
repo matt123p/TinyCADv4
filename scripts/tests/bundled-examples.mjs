@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import {
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   writeFile,
   rm,
@@ -14,6 +15,8 @@ import { loadComponent } from './load-component.mjs';
 import * as validation from '../../shared/bundledExamples.js';
 import { packageExamples } from '../package-examples.mjs';
 import { registerBundledExamples } from '../../electron/bundledExamples.js';
+import { registerProjectFiles } from '../../electron/projectFiles.js';
+import { repositoryExampleSources } from '../../shared/exampleSources.js';
 
 const require = createRequire(import.meta.url);
 const catalog = {
@@ -170,6 +173,7 @@ const dispatcher = {
   }),
 };
 const read = [];
+const analytics = [];
 globalThis.window = {
   electronAPI: {
     exampleCatalog: async () => catalog,
@@ -180,6 +184,7 @@ globalThis.window = {
   },
 };
 const examples = loadComponent('src/io/examples.ts', {
+  './analytics': { trackFeature: (...event) => analytics.push(event) },
   '../../shared/bundledExamples': validation,
   '../state/dispatcher/AppDispatcher': dispatcher,
   'redux-undo': {
@@ -259,6 +264,11 @@ assert.equal(
 assert.equal(actions[2].drawingVersion, 0, 'opening a copy keeps Save enabled');
 assert.equal(actions[2].name, 'first.dsn');
 assert.deepEqual(actions[3].item, parsed.groups[0].examples[0], 'The loaded example retains its exact description source');
+const openedExample = ['bundled_example_opened', {
+  example_group: 'getting-started',
+  example_id: 'first',
+}];
+assert.deepEqual(analytics, [openedExample]);
 actions.length = 0;
 state.docStore.present.drawingVersion = 9;
 await openExample('getting-started', 'first')(
@@ -268,10 +278,12 @@ await openExample('getting-started', 'first')(
 assert.equal(actions.length, 1);
 assert.equal(actions[0].dlg, 'unsaved_changes');
 assert.equal(actions[0].props.pendingAction.type, 'file-open-example');
+assert.deepEqual(analytics, [openedExample]);
 const pending = actions[0].props.pendingAction;
 actions.length = 0;
 commitExample((action) => actions.push(action), pending);
 assert.equal(actions[1].id, null);
+assert.deepEqual(analytics, [openedExample, openedExample]);
 
 let release;
 const cancellation = new AbortController();
@@ -389,7 +401,7 @@ try {
   registerBundledExamples({
     ipcMain: { handle: (key, handler) => handlers.set(key, handler) },
     getWindow: () => window,
-    directory: output,
+    sources: [{ directory: output }],
   });
   const event = {
     sender: window.webContents,
@@ -439,7 +451,88 @@ try {
   const bundled = validation.parseExampleCatalog(JSON.parse(
     await readFile(path.join(tutorialsOutput, 'config.json'), 'utf8'),
   ));
+  // An unpackaged app must still serve the full catalog while dist is rebuilt.
+  const sourceHandlers = new Map();
+  registerBundledExamples({
+    ipcMain: { handle: (key, handler) => sourceHandlers.set(key, handler) },
+    getWindow: () => window,
+    sources: repositoryExampleSources(path.join(import.meta.dirname, '../..')),
+  });
+  assert.deepEqual(await sourceHandlers.get('bundled-example-catalog')(event), bundled);
+  for (const group of bundled.groups) {
+    const resource = group.examples[0].path;
+    assert.deepEqual(
+      await sourceHandlers.get('bundled-example-read')(event, resource),
+      new Uint8Array(await readFile(path.join(tutorialsOutput, resource))),
+    );
+  }
   const resources = validation.exampleResourcePaths(bundled);
+  const amplifier = bundled.groups.find(group => group.id === 'electronics')
+    .examples.find(example => example.id === 'stereo-transistor-amplifier');
+  assert.ok(amplifier.project);
+  const browser = new ExampleResources({ catalog: async () => bundled }, () => false);
+  await assert.rejects(() => browser.entry('electronics', amplifier.id), /Unknown/);
+  assert.equal((await browser.entry('electronics', 'amp')).id, 'amp');
+
+  let selection = { canceled: true };
+  const installParent = path.join(temporary, 'installed');
+  await mkdir(installParent);
+  const settings = new Map();
+  registerProjectFiles({
+    ipcMain: { handle: (key, handler) => handlers.set(key, handler) },
+    getWindow: () => window,
+    dialog: { showOpenDialog: async () => selection },
+    store: { get: (key, fallback) => settings.get(key) ?? fallback, set: (key, value) => settings.set(key, value) },
+    documents: temporary,
+    exampleSources: [{ directory: tutorialsOutput }],
+  });
+  const project = (operation, fields) => handlers.get('project-files')(event, { operation, ...fields });
+  const install = () => project('install-project-example', { groupId: 'electronics', exampleId: amplifier.id });
+  assert.equal(await install(), null);
+  assert.deepEqual(await readdir(installParent), []);
+  assert.deepEqual(settings.get('recentProjectFolders'), undefined);
+  selection = { canceled: false, filePaths: [installParent] };
+  const original = await install();
+  await writeFile(path.join(original.id, 'README.md'), 'My notes');
+  const [first, second] = await Promise.all([install(), install()]);
+  assert.equal(original.name, 'Amplifier Example');
+  assert.deepEqual([first.name, second.name].sort(), ['Amplifier Example.1', 'Amplifier Example.2']);
+  assert.equal(await readFile(path.join(original.id, 'README.md'), 'utf8'), 'My notes');
+  assert.deepEqual(first.initialDrawing, { id: path.join(first.id, 'Stereo amplifier.dsn'), name: 'Stereo amplifier.dsn' });
+  const filesToCopy = [amplifier.path, ...amplifier.project.files];
+  assert.deepEqual((await readdir(first.id)).sort(), filesToCopy.map(file => path.basename(file)).sort());
+  for (const file of filesToCopy) {
+    assert.deepEqual(await readFile(path.join(first.id, path.basename(file))), await readFile(path.join(tutorialsOutput, file)));
+  }
+  const child = await project('read-hierarchical-drawing', {
+    project: first.id, owner: first.initialDrawing.id, filename: 'Mono amplifier.dsn',
+  });
+  assert.equal(child.relative, 'Mono amplifier.dsn');
+  assert.ok(settings.get('recentProjectFolders').includes(first.id));
+
+  assert.equal((await browser.entry('electronics', 'data-bus')).id, 'data-bus');
+  const nibbles = bundled.groups.find(group => group.id === 'electronics').examples
+    .find(example => example.id === 'nibbles');
+  const processor = await project('install-project-example', {
+    groupId: 'electronics', exampleId: nibbles.id,
+  });
+  assert.equal(processor.initialDrawing.name, 'DataPath.dsn');
+  assert.deepEqual(
+    (await readdir(processor.id)).sort(),
+    [nibbles.path, ...nibbles.project.files].map(file => path.basename(file)).sort(),
+  );
+  assert.match(await readFile(path.join(processor.id, 'Simulate_CPU.vhd'), 'utf8'), /entity Simulate_CPU is/i);
+  const sourceNames = new Set([nibbles.path, ...nibbles.project.files].map(file => path.basename(file)));
+  for (const filename of sourceNames) {
+    if (filename.endsWith('.dsn')) {
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhd')));
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhdl')));
+    }
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(processor.id, '.tcproject'), 'utf8')), {
+    vhdlOutputFolder: 'output',
+  });
+
   const tutorialGroups = bundled.groups.filter(group =>
     ['spice-tutorial', 'xspice-tutorial'].includes(group.id));
   // The introductory guide reuses the divider drawing as a separate entry.

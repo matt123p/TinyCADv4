@@ -137,7 +137,7 @@ for (const [category, filename] of [
     3,
     460,
     350,
-    path.join(root, 'docs', filename),
+    path.join(root, 'docs', 'images', 'libraries', filename),
     'Motors &amp; Motion — ' + category,
   );
 }

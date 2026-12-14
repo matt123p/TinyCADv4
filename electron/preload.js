@@ -4,6 +4,12 @@ const preferredSystemLanguages = process.argv.find((arg) => arg.startsWith(langu
     ?.slice(languageArgument.length).split(',').filter(Boolean) ?? [];
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  projectFiles: (request) => ipcRenderer.invoke('project-files', request),
+  onProjectFoldersChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('project-folders-changed', listener);
+    return () => ipcRenderer.removeListener('project-folders-changed', listener);
+  },
     preferredSystemLanguages,
     licenseIndex: () => ipcRenderer.invoke('licenses-index'),
     readLicense: (file) => ipcRenderer.invoke('licenses-read', file),
@@ -51,6 +57,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveLibraryConfig: (config) => ipcRenderer.send('save-library-config', config),
     setViewMenuState: (state) => ipcRenderer.send('set-view-menu-state', state),
     setMenuMode: (mode) => ipcRenderer.send('set-menu-mode', mode),
+    setEditorMenuState: (state) => ipcRenderer.send('set-editor-menu-state', state),
     setMenuTranslations: (translations, language) => ipcRenderer.send('set-menu-translations', translations, language),
 
     fileLoaded: (callback) => {

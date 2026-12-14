@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import { tinycadUrl } from '../../io/apiServer';
 import React, { useMemo } from 'react';
 import { marked } from 'marked';
@@ -56,7 +57,7 @@ function tokens(nodes: any[]): React.ReactNode {
                 type="checkbox"
                 disabled
                 checked={!!item.checked}
-                aria-label={item.checked ? 'Completed task' : 'Incomplete task'}
+                aria-label={item.checked ? uiText("Completed task") : uiText("Incomplete task")}
               />
             )}{' '}
             {tokens(item.tokens)}

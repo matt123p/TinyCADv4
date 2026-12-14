@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { Dispatch, useEffect, useState } from 'react';
 import {
   Button,
@@ -80,6 +82,7 @@ function Knob({
   maximum: number;
   change: (value: string) => void;
 }) {
+  useUiTextLanguage();
   let n = minimum;
   try {
     n = parseQuantity(value, unit);
@@ -108,7 +111,7 @@ function Knob({
             style={{
               height: 13,
               width: 3,
-              margin: '2px auto',
+              margin: "2px auto",
               background: '#f9d46a',
             }}
           />
@@ -121,7 +124,7 @@ function Knob({
         />
       </div>
       <input
-        aria-label={`${label} dial`}
+        aria-label={uiText("{{value0}} dial", { value0: (label) })}
         type="range"
         min={0}
         max={1000}
@@ -148,6 +151,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
   dispatch: Dispatch<any>;
   windowClose?: () => void;
 }) {
+  useUiTextLanguage();
   const store = useStore<docDrawing>(),
     read = readControl(symbol),
     config = read?.kind === 'instrument' ? read : undefined;
@@ -285,28 +289,24 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
     change: (v: string) => void,
   ) => (
     <Field label={label} size="small">
-      <Select size="small" value={value} onChange={(_, d) => change(d.value)}>
-        {values.map((v) => (
-          <option key={v} value={v}>
-            {(
+      <Select size="small" value={value} onChange={(_, d) => change(d.value)}>{values.map((v) => (
+          <option key={v} value={v}>{(
               {
                 dcV: 'DC V',
                 acV: 'AC V ~',
                 dcA: 'DC A',
                 acA: 'AC A ~',
                 ohm: 'Ω',
-                auto: 'Auto',
-                normal: 'Normal',
-                single: 'Single',
-                sine: 'Sine',
-                pulse: 'Pulse / square',
-                triangle: 'Triangle',
-                pwl: 'Arbitrary PWL',
+                auto: uiText("Auto"),
+                normal: uiText('Normal'),
+                single: uiText("Single"),
+                sine: uiText("Sine"),
+                pulse: uiText("Pulse / square"),
+                triangle: uiText("Triangle"),
+                pwl: uiText("Arbitrary PWL"),
               } as Record<string, string>
-            )[v] || v}
-          </option>
-        ))}
-      </Select>
+            )[v] || v}</option>
+        ))}</Select>
     </Field>
   );
   let reading = signals ? meterReading(signals, c) : undefined;
@@ -331,7 +331,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
     !acq.chosen?.run.resistanceTest || (c.type === 'meter' && c.mode === 'ohm');
   const display = (
     <FluentProvider
-      aria-label={`${c.type} instrument`}
+      aria-label={uiText("{{value0}} instrument", { value0: (c.type) })}
       theme={webDarkTheme}
       style={{
         height: '100%',
@@ -359,33 +359,28 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
         <div style={row}>
           {(c.type === 'generator' || c.type === 'supply') && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ fontWeight: c.student ? 600 : 400 }}>Basic</span>
+              <span style={{ fontWeight: c.student ? 600 : 400 }}>{uiText("Basic")}</span>
               <Switch
-                aria-label="Basic - Advanced"
+                aria-label={uiText("Basic - Advanced")}
                 checked={!c.student}
                 onChange={(_, d) => change({ student: !d.checked })}
               />
-              <span style={{ fontWeight: c.student ? 400 : 600 }}>Advanced</span>
+              <span style={{ fontWeight: c.student ? 400 : 600 }}>{uiText("Advanced")}</span>
             </div>
           )}
           <Button
             size="small"
             disabled={busy || !!invalid}
             onClick={() => acquire(c.type === 'meter' && c.mode === 'ohm')}
-          >
-            {c.type === 'scope'
-              ? 'Acquire'
+          >{c.type === 'scope'
+              ? uiText("Acquire")
               : c.type === 'meter' && c.mode === 'ohm'
-              ? 'Run unpowered Ω test'
-              : 'Measure / Run'}
-          </Button>
-          <Button size="small" disabled={!busy} onClick={stopSimulation}>
-            Stop
-          </Button>
+              ? uiText("Run unpowered Ω test")
+              : uiText("Measure / Run")}</Button>
+          <Button size="small" disabled={!busy} onClick={stopSimulation}>{uiText("Stop")}</Button>
         </div>
       </header>
-      <div style={{ ...row, alignItems: 'start' }}>
-        {c.type === 'scope' ? (
+      <div style={{ ...row, alignItems: 'start' }}>{c.type === 'scope' ? (
           invalid ? (
             <p role="alert">{invalid}</p>
           ) : (
@@ -400,11 +395,10 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
           )
         ) : (
           <>
-            <section style={{ ...group, flex: '2 1 360px', minWidth: 300 }}>
-              {c.type === 'meter' ? (
+            <section style={{ ...group, flex: '2 1 360px', minWidth: 300 }}>{c.type === 'meter' ? (
                 <>
                   <div
-                    aria-label="Multimeter display"
+                    aria-label={uiText("Multimeter display")}
                     style={{
                       background: '#071c18',
                       color: '#aef9c5',
@@ -425,22 +419,16 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                           : 'V')}
                     </small>
                   </div>
-                  <p>
-                    {compatible && acq.fresh
+                  <p>{compatible && acq.fresh
                       ? reading?.explanation
-                      : 'No current acquisition. Wire both terminals and Measure / Run.'}
-                  </p>
+                      : uiText("No current acquisition. Wire both terminals and Measure / Run.")}</p>
                 </>
               ) : c.type === 'generator' ? (
                 <>
                   {preview && (
                     <Waveform compact data={preview} signals={['Source']} />
                   )}
-                  <small>
-                    Preview is the programmed open-circuit stimulus. Actual
-                    terminal amplitude depends on the load and output
-                    resistance.
-                  </small>
+                  <small>{uiText("Preview is the programmed open-circuit stimulus. Actual terminal amplitude depends on the load and output resistance.")}</small>
                 </>
               ) : (
                 <>
@@ -464,7 +452,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                     A
                   </div>
                   <p>
-                    Output {c.enabled ? 'ON' : 'OFF'} ·{' '}
+                     {uiText("Output")} {c.enabled ? uiText("ON") : uiText("OFF")} ·{' '}
                     {signals &&
                     Math.abs(
                       signals.vectors
@@ -472,27 +460,22 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                         ?.real.at(-1) || 0,
                     ) >
                       0.95 * positiveQuantity(c.currentLimit, 'A')
-                      ? 'CC · limiting'
-                      : 'CV / no acquisition'}{' '}
-                    · Soft symmetric current limit; finite output resistance.
-                    This models electrical regulation, not thermal or switching
-                    behaviour.
-                  </p>
+                      ? uiText("CC · limiting")
+                      : uiText("CV / no acquisition")}{' '}
+                     {uiText("· Soft symmetric current limit; finite output resistance. This models electrical regulation, not thermal or switching behaviour.")} </p>
                 </>
-              )}
-            </section>
-            <section style={{ ...group, flex: '1 1 280px', minWidth: 260 }}>
-              {c.type === 'meter' ? (
+              )}</section>
+            <section style={{ ...group, flex: '1 1 280px', minWidth: 260 }}>{c.type === 'meter' ? (
                 <>
                   <div style={row}>
                     {choose(
-                      'Function',
+                      uiText("Function"),
                       c.mode,
                       ['dcV', 'acV', 'dcA', 'acA', 'ohm'],
                       (mode) => change({ mode: mode as any, range: 'auto' }),
                     )}
                     {choose(
-                      'Range',
+                      uiText("Range"),
                       c.range,
                       [
                         'auto',
@@ -505,28 +488,23 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       (range) => change({ range }),
                     )}
                   </div>
-                  <p>
-                    V Ω / COM: voltage and resistance in parallel. A / COM:
-                    current in series. Move the lead when changing input type.
-                    Mode changes alter the electrical loading and require a new
-                    run.
-                  </p>
+                  <p>{uiText("V Ω / COM: voltage and resistance in parallel. A / COM: current in series. Move the lead when changing input type. Mode changes alter the electrical loading and require a new run.")}</p>
                   {c.mode === 'ohm' ? (
-                    <Field label="Resistance test current">
+                    <Field label={uiText("Resistance test current")}>
                       <Input
                         value={c.testCurrent}
                         onChange={(_, d) => change({ testCurrent: d.value })}
                       />
                     </Field>
                   ) : c.mode.endsWith('A') ? (
-                    <Field label="Burden resistance (Ohm)">
+                    <Field label={uiText("Burden resistance (Ohm)")}>
                       <Input
                         value={c.burden}
                         onChange={(_, d) => change({ burden: d.value })}
                       />
                     </Field>
                   ) : (
-                    <Field label="Input resistance (Ohm)">
+                    <Field label={uiText("Input resistance (Ohm)")}>
                       <Input
                         value={c.inputResistance}
                         onChange={(_, d) =>
@@ -537,7 +515,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                   )}
                   {c.mode.startsWith('ac') && (
                     <Knob
-                      label="Window / division (s)"
+                      label={uiText("Window / division (s)")}
                       value={c.timebase}
                       unit="s"
                       minimum={0.000001}
@@ -550,20 +528,20 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                 <>
                   <div style={row}>
                     {choose(
-                      'Waveform',
+                      uiText("Waveform"),
                       c.source.waveform,
                       ['sine', 'pulse', 'triangle', 'pwl'],
                       (waveform) => sourceChange({ waveform: waveform as any }),
                     )}
                     <Checkbox
-                      label="Output enabled"
+                      label={uiText("Output enabled")}
                       checked={c.enabled}
                       onChange={(_, d) => change({ enabled: !!d.checked })}
                     />
                   </div>
                   <div style={row}>
                     <Knob
-                      label="Frequency (Hz)"
+                      label={uiText("Frequency (Hz)")}
                       value={c.source.frequency}
                       unit="Hz"
                       minimum={1}
@@ -571,7 +549,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       change={(frequency) => sourceChange({ frequency })}
                     />
                     <Knob
-                      label="Amplitude (V peak)"
+                      label={uiText("Amplitude (V peak)")}
                       value={c.source.amplitude}
                       unit="V"
                       minimum={0.001}
@@ -579,7 +557,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       change={(amplitude) => sourceChange({ amplitude })}
                     />
                     <Knob
-                      label="Offset (V)"
+                      label={uiText("Offset (V)")}
                       value={c.source.offset}
                       unit="V"
                       minimum={-10}
@@ -587,7 +565,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       change={(offset) => sourceChange({ offset })}
                     />
                     <Knob
-                      label="Duty (%)"
+                      label={uiText("Duty (%)")}
                       value={c.duty}
                       unit=""
                       minimum={1}
@@ -596,7 +574,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                     />
                     {!c.student && (
                       <Knob
-                        label="Phase (degrees)"
+                        label={uiText("Phase (degrees)")}
                         value={c.source.phase}
                         unit=""
                         minimum={-180}
@@ -606,14 +584,14 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                     )}
                   </div>
                   {c.source.waveform === 'pwl' && (
-                    <Field label="Arbitrary waveform points: time voltage">
+                    <Field label={uiText("Arbitrary waveform points: time voltage")}>
                       <Input
                         value={c.source.points}
                         onChange={(_, d) => sourceChange({ points: d.value })}
                       />
                     </Field>
                   )}
-                  <Field label="Output resistance (Ohm)">
+                  <Field label={uiText("Output resistance (Ohm)")}>
                     <Input
                       value={c.outputResistance}
                       onChange={(_, d) => change({ outputResistance: d.value })}
@@ -624,7 +602,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                 <>
                   <div style={row}>
                     <Knob
-                      label="Set voltage (V)"
+                      label={uiText("Set voltage (V)")}
                       value={c.voltage}
                       unit="V"
                       minimum={0}
@@ -632,7 +610,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       change={(voltage) => change({ voltage })}
                     />
                     <Knob
-                      label="Current limit (A)"
+                      label={uiText("Current limit (A)")}
                       value={c.currentLimit}
                       unit="A"
                       minimum={0.001}
@@ -640,14 +618,14 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                       change={(currentLimit) => change({ currentLimit })}
                     />
                     <Checkbox
-                      label="Output enabled"
+                      label={uiText("Output enabled")}
                       checked={c.enabled}
                       onChange={(_, d) => change({ enabled: !!d.checked })}
                     />
                   </div>
                   {!c.student && (
                     <div style={row}>
-                      <Field label="Output resistance (Ohm)">
+                      <Field label={uiText("Output resistance (Ohm)")}>
                         <Input
                           value={c.outputResistance}
                           onChange={(_, d) =>
@@ -655,7 +633,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                           }
                         />
                       </Field>
-                      <Field label="Ramp time (s)">
+                      <Field label={uiText("Ramp time (s)")}>
                         <Input
                           value={c.ramp}
                           onChange={(_, d) => change({ ramp: d.value })}
@@ -664,11 +642,9 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                     </div>
                   )}
                 </>
-              )}
-            </section>
+              )}</section>
           </>
-        )}
-      </div>
+        )}</div>
       <footer
         style={{
           ...row,
@@ -678,7 +654,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
         }}
       >
         <Field
-          label="Acquisition"
+          label={uiText("Acquisition")}
           size="small"
           orientation={c.type === 'scope' ? 'horizontal' : 'vertical'}
           style={
@@ -689,14 +665,14 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
         >
           <Select
             size="small"
-            aria-label="Recorded acquisition"
+            aria-label={uiText("Recorded acquisition")}
             style={
               c.type === 'scope' ? { maxWidth: 250, minWidth: 0 } : undefined
             }
             value={acq.chosen?.run.id || ''}
             onChange={(_, d) => setSelected(d.value)}
           >
-            <option value="">Latest available</option>
+            <option value="">{uiText("Latest available")}</option>
             {acq.available.map((a) => (
               <option key={a.run.id} value={a.run.id}>
                 {a.sheet.name} · {a.run.analysis.kind} · {a.run.created}
@@ -704,11 +680,9 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
             ))}
           </Select>
         </Field>
-        <span>
-          {acq.fresh
-            ? 'Acquisition matches circuit'
-            : 'No current result / circuit changed'}
-        </span>
+        <span>{acq.fresh
+            ? uiText("Acquisition matches circuit")
+            : uiText("No current result / circuit changed")}</span>
         {(c.type === 'scope' || c.type === 'meter') &&
           process.env.TARGET_SYSTEM === 'electron' &&
           !windowClose && (
@@ -718,7 +692,7 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                 const sheet = drawing.sheets.find((s) =>
                   s.items.includes(symbol),
                 );
-                if (!sheet) setError('Place the instrument first.');
+                if (!sheet) setError(uiText("Place the instrument first."));
                 else if (
                   !openInstrumentWindow(
                     drawing.documentId,
@@ -727,22 +701,18 @@ export const InstrumentPanel = React.memo(function InstrumentPanel({
                     ref,
                   )
                 )
-                  setError('Instrument window could not be opened.');
+                  setError(uiText("Instrument window could not be opened."));
               }}
-            >
-              Pop out instrument
-            </Button>
+            >{uiText("Pop out instrument")}</Button>
           )}
         {windowClose && (
-          <Button size="small" onClick={windowClose}>
-            Dock instrument
-          </Button>
+          <Button size="small" onClick={windowClose}>{uiText("Dock instrument")}</Button>
         )}
       </footer>
       {(c.type !== 'scope' ||
         Object.keys(acq.chosen?.run.explorer?.overrides || {}).length > 0) && (
         <p style={{ fontSize: 12, margin: '8px 0 0' }}>
-          Recorded acquisition; Acquire / Measure captures new data.{' '}
+           {uiText("Recorded acquisition; Acquire / Measure captures new data.")}{' '}
           {Object.entries(acq.chosen?.run.explorer?.overrides || {})
             .map(
               ([id, value]) =>

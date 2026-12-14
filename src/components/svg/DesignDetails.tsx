@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 ﻿import React, { FunctionComponent, memo } from 'react';
 import { Coordinate } from '../../model/dsnItem';
 import { SheetDetails } from '../../model/dsnDrawing';
@@ -13,6 +15,7 @@ interface TDesignDetailsProps {
 const TDesignDetails: FunctionComponent<TDesignDetailsProps> = (
   props: TDesignDetailsProps,
 ) => {
+  useUiTextLanguage();
   let M_NBOXWIDTH = 400;
   let M_NLINEHEIGHT = 18;
   let M_NRULERHEIGHT = 15;
@@ -150,51 +153,37 @@ const TDesignDetails: FunctionComponent<TDesignDetailsProps> = (
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={tl[0] + TextSpace}
         y={tl[1] + LineHeight + VertAdjust}
-      >
-        Title
-      </text>
+      >{uiText("Title")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={tl[0] + TextSpace}
         y={tl[1] + LineHeight * 3 + VertAdjust}
-      >
-        Author
-      </text>
+      >{uiText("Author")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={tl[0] + TextSpace}
         y={tl[1] + LineHeight * 6 + VertAdjust}
-      >
-        File
-      </text>
+      >{uiText("File")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={tl[0] + TextSpace}
         y={tl[1] + LineHeight * 8 + VertAdjust}
-      >
-        Revision
-      </text>
+      >{uiText("Revision")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={MiddleRow + TextSpace}
         y={tl[1] + LineHeight * 6 + VertAdjust}
-      >
-        Document
-      </text>
+      >{uiText("Document")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={tl[0] + BottomRow + TextSpace}
         y={tl[1] + LineHeight * 8 + VertAdjust}
-      >
-        Date
-      </text>
+      >{uiText("Date")}</text>
       <text
         style={{ fontSize: '13px', fontFamily: 'Arial', whiteSpace: 'pre' }}
         x={MiddleRow + TextSpace}
         y={tl[1] + LineHeight * 8 + VertAdjust}
-      >
-        Sheets
-      </text>
+      >{uiText("Sheets")}</text>
 
       {/* Add the actual data! */}
       <text

@@ -4,14 +4,39 @@ import { ioXML } from '../io/ioXml';
 import { updateSymbol } from '../manipulators/updateSymbol';
 
 export function insertSymbol(args: any) {
+  const result = insertSymbols({ definition: args.definition, components: [args] });
+  return { definition: result.definition, ...result.placements[0] };
+}
+
+export function insertSymbols(args: { definition: string; components: any[] }) {
+  const xml = parseXml(args.definition, true);
+  const original = new ioXML().from_dsn(xml);
+  const references = new Set(original.sheets.flatMap((sheet) => sheet.items.flatMap((item) =>
+    item.NodeName === 'symbol' ? item.text.filter((f) => f.description === 'Ref').map((f) => f.value.toLowerCase()) : [])));
+  for (const component of args.components) insertIntoDrawing(xml, references, component);
+  const definition = xml.tostring();
+  const validation = validateXml(definition, true);
+  if (!validation.valid) throw new Error(JSON.stringify(validation));
+  const drawing = new ioXML().from_dsn(xml);
+  return { definition, placements: args.components.map((component) => {
+    const placed = drawing.sheets[component.sheet - 1]?.items.find((item) =>
+      item.NodeName === 'symbol' && item.text.some((field) => field.description === 'Ref' && field.value === component.reference));
+    if (!placed || placed.NodeName !== 'symbol') throw new Error('Inserted symbol failed native roundtrip.');
+    const pins = new updateSymbol(placed).active_points().map(([x, y, pin]) => ({
+      number: pin.number, name: pin.name, electricalType: pin.elec, x: x / 5, y: y / 5,
+    }));
+    return { reference: component.reference, sheet: component.sheet, pins };
+  }) };
+}
+
+function insertIntoDrawing(xml: ReturnType<typeof parseXml>, references: Set<string>, args: any) {
   const component = validateXml(
     args.componentDefinition,
     false,
     !!args.librarySymbol,
   );
   if (!component.valid) throw new Error(JSON.stringify(component));
-  const xml = parseXml(args.definition, true),
-    symbol = parseXml(args.componentDefinition, false);
+  const symbol = parseXml(args.componentDefinition, false);
   const root = xml.xmlDoc.documentElement;
   const sheet =
     root.nodeName === 'TinyCAD'
@@ -28,18 +53,10 @@ export function insertSymbol(args: any) {
     /[?*]/.test(args.reference)
   )
     throw new Error('Provide a name and assigned reference, e.g. U1.');
-  const existing = new ioXML().from_dsn(xml);
-  for (const s of existing.sheets)
-    for (const item of s.items)
-      if (
-        item.NodeName === 'symbol' &&
-        item.text.some(
-          (f) =>
-            f.description === 'Ref' &&
-            f.value.toLowerCase() === args.reference.toLowerCase(),
-        )
-      )
-        throw new Error('Reference already exists; choose a unique reference.');
+  const reference = args.reference.toLowerCase();
+  if (references.has(reference))
+    throw new Error('Reference already exists; choose a unique reference.');
+  references.add(reference);
   if (
     Array.from(symbol.getElementsByTagName('PIN')).some(
       (n: any) => Number(n.getAttribute('part')) !== 0,
@@ -171,25 +188,4 @@ export function insertSymbol(args: any) {
   children(sheet)
     .sort((a, b) => (rank(a) < 0 ? 99 : rank(a)) - (rank(b) < 0 ? 99 : rank(b)))
     .forEach((n) => sheet.appendChild(n));
-  const definition = xml.tostring();
-  const validation = validateXml(definition, true);
-  if (!validation.valid) throw new Error(JSON.stringify(validation));
-  const drawing = new ioXML().from_dsn(parseXml(definition, true));
-  const placed = drawing.sheets[args.sheet - 1].items.find(
-    (item) =>
-      item.NodeName === 'symbol' &&
-      item.text.some(
-        (f) => f.description === 'Ref' && f.value === args.reference,
-      ),
-  );
-  if (!placed || placed.NodeName !== 'symbol')
-    throw new Error('Inserted symbol failed native roundtrip.');
-  const pins = new updateSymbol(placed).active_points().map(([x, y, pin]) => ({
-    number: pin.number,
-    name: pin.name,
-    electricalType: pin.elec,
-    x: x / 5,
-    y: y / 5,
-  }));
-  return { definition, reference: args.reference, pins };
 }

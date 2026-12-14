@@ -8,6 +8,8 @@ interface ElectronLibraryLoadError {
 declare global {
     interface Window {
         electronAPI: {
+            projectFiles(request: import('./io/projectStorage').ProjectStorageRequest): Promise<unknown>;
+            onProjectFoldersChanged(callback: () => void): () => void;
             preferredSystemLanguages?: string[];
             licenseIndex: () => Promise<import('./io/licenses').LicenseNotice[]>;
             readLicense: (file: string) => Promise<string>;
@@ -33,7 +35,7 @@ declare global {
             stopSimulation: (runId: string) => void;
             onSimulation: (callback: (runId: string, event: import('./simulation/contracts').EngineEvent) => void) => () => void;
             // Files
-            loadFile: (file?: { name: string, id: string }) => void;
+            loadFile: (file?: { name: string, id: string, project?: string }) => void;
             saveFile: (data: {
                 name: string;
                 id: FileIdType | string;
@@ -47,9 +49,9 @@ declare global {
 
             // Libraries
             bundledLibraryCatalog: () => Promise<unknown>;
-            readBundledLibrary: (id: string) => Promise<Uint8Array>;
+            readBundledLibrary: (id: string) => Promise<import('./model/tclib').tclib>;
             bundledLibrarySelection: (ids?: string[]) => Promise<unknown>;
-            loadLibrary: (file?: { name?: string, id?: string, silent?: boolean, folderId?: string | null }) => void;
+            loadLibrary: (file?: { name?: string, id?: string, silent?: boolean, allowEmpty?: boolean, folderId?: string | null }) => void;
             saveLibrary: (data: {
                 name: string;
                 id: FileIdType | string;
@@ -63,6 +65,7 @@ declare global {
             }) => void;
             setViewMenuState: (state: { hasExampleExplanation: boolean; exampleExplanationVisible: boolean; simulationPanelVisible: boolean }) => void;
             setMenuMode: (mode: boolean) => void;
+            setEditorMenuState: (state: { project: boolean; editor: string }) => void;
             setMenuTranslations: (translations: Record<string, string>, language: string) => void;
 
             // Callbacks
@@ -70,7 +73,7 @@ declare global {
             fileSaved: (callback: (data: { success: boolean, name: string, id: string }) => void) => () => void;
             requestStartupLists?: () => void;
             recentFiles: (callback: (data: { name: string, id: string }[]) => void) => () => void;
-            libraryLoaded: (callback: (data: { content: ArrayBuffer, name: string, id: string, lastModified?: Date | string }) => void) => () => void;
+            libraryLoaded: (callback: (library: import('./model/tclib').tclib) => void) => () => void;
             libraryLoadFailed: (callback: (data: { id: string, name: string, error: ElectronLibraryLoadError }) => void) => () => void;
             librarySaved: (callback: (data: { success: boolean, name: string, id: string }) => void) => () => void;
             libraries: (callback: (data: {

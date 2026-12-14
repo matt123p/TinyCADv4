@@ -305,7 +305,7 @@ export const EditLibraryView: React.FunctionComponent<EditLibraryViewProps> = (
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (
       e.target instanceof Element &&
-      e.target.closest('input, select, textarea, [role="dialog"]')
+      e.target.closest("input, select, textarea, [role=\"dialog\"]")
     )
       return;
     if (!filteredNames.length) return;

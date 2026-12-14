@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/uiText";
 import { ResultData } from './contracts';
 import { MeasurementDefinition, MeasurementResult } from './explorerTypes';
 import { measurementAxis, measurementLabels } from './measurementPresentation';
@@ -57,9 +58,7 @@ export function measurementDiagram(
         | { from: number; to: number; label: string }
         | undefined,
       at: undefined as number | undefined,
-      description: `No captured samples are available for signal ${
-        def.source || '(none selected)'
-      }.`,
+      description: uiText("No captured samples are available for signal {{value0}}.", { value0: (def.source || '(none selected)') }),
       xUnit: '',
       unit: '',
       logX: false,
@@ -197,8 +196,8 @@ export function measurementDiagram(
       const dc = measure({ ...def, kind: 'mean' }, data);
       const centre = dc.state === 'valid' ? dc.value : average;
       lines.push(
-        { value: centre, label: 'DC mean' },
-        { value: centre + value, label: 'AC RMS above mean', reading: value },
+        { value: centre, label: uiText("DC mean") },
+        { value: centre + value, label: uiText("AC RMS above mean"), reading: value },
       );
     } else lines.push({ value, label: measurementLabels[def.kind] });
     description =
@@ -213,8 +212,8 @@ export function measurementDiagram(
           } is taken from the highlighted window.`;
   } else if (def.kind === 'peakToPeak') {
     lines.push(
-      { value: min, label: 'Minimum' },
-      { value: max, label: 'Maximum' },
+      { value: min, label: uiText("Minimum") },
+      { value: max, label: uiText("Maximum") },
     );
     description =
       'Peak-to-peak = maximum − minimum within the highlighted window.';
@@ -227,13 +226,13 @@ export function measurementDiagram(
     )
   ) {
     const level = number(def.threshold, (min + max) / 2);
-    lines.push({ value: level, label: 'Crossing level' });
+    lines.push({ value: level, label: uiText("Crossing level") });
     const up = crossings(points, level),
       down = crossings(points, level, -1);
     if (def.kind === 'delay') {
       const ref = reference && crossings(reference, level)[0];
       if (ref !== undefined && up[0] !== undefined)
-        interval = { from: ref, to: up[0], label: 'Delay' };
+        interval = { from: ref, to: up[0], label: uiText("Delay") };
       description =
         'Delay: time from the reference rising crossing (blue) to the signal rising crossing (green), at the same level.';
     } else {
@@ -281,22 +280,22 @@ export function measurementDiagram(
       lines.push({ value: level, label: '63.2%' });
       const end = crossings(points, level, span > 0 ? 1 : -1)[0];
       if (end !== undefined)
-        interval = { from, to: end, label: 'Time constant' };
+        interval = { from, to: end, label: uiText("Time constant") };
       description =
         'Time constant: time from the window start to 63.2% of the initial-to-final change.';
     } else if (def.kind === 'settlingTime') {
       const tolerance = (Math.abs(span) * number(def.tolerance, 2, '')) / 100;
       lines.push(
-        { value: final - tolerance, label: 'Lower tolerance' },
-        { value: final + tolerance, label: 'Upper tolerance' },
+        { value: final - tolerance, label: uiText("Lower tolerance") },
+        { value: final + tolerance, label: uiText("Upper tolerance") },
       );
       if (actual && result?.state === 'valid') at = from + result.value;
       description =
         'Settling time: the last entry into the tolerance band, after which the waveform stays inside it.';
     } else {
       lines.push(
-        { value: final, label: 'Final level' },
-        { value: def.kind === 'overshoot' ? max : min, label: 'Excursion' },
+        { value: final, label: uiText("Final level") },
+        { value: def.kind === 'overshoot' ? max : min, label: uiText("Excursion") },
       );
       description = `${
         measurementLabels[def.kind]
@@ -307,13 +306,13 @@ export function measurementDiagram(
     if (['cutoff', 'bandwidth', 'bandpassQ'].includes(def.kind)) {
       lines.push({
         value: Math.SQRT1_2,
-        label: '−3 dB (0.707 × reference gain)',
+        label: uiText("−3 dB (0.707 × reference gain)"),
       });
       const down = crossings(points, Math.SQRT1_2, -1),
         up = crossings(points, Math.SQRT1_2);
       if (def.kind === 'cutoff') at = down[0];
       else if (up[0] !== undefined && down[0] !== undefined) {
-        interval = { from: up[0], to: down[0], label: 'Bandwidth' };
+        interval = { from: up[0], to: down[0], label: uiText("Bandwidth") };
         at = undefined;
       }
     }
@@ -321,8 +320,8 @@ export function measurementDiagram(
       at = points.reduce((best, p) => (p.y > best.y ? p : best), points[0]).x;
     if (def.kind === 'passbandRipple')
       lines.push(
-        { value: min, label: 'Minimum gain' },
-        { value: max, label: 'Maximum gain' },
+        { value: min, label: uiText("Minimum gain") },
+        { value: max, label: uiText("Maximum gain") },
       );
     if (def.kind === 'passbandRipple') at = undefined;
     description = (

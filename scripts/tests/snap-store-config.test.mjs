@@ -9,6 +9,7 @@ const { Arch } = require('builder-util');
 
 test('generated Snap stages the Electron runtime and launches in strict confinement', async () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const config = JSON.parse(fs.readFileSync('electron-builder.json', 'utf8'));
   const core = new SnapCore24({
     executableName: 'tinycad',
     appInfo: { version: pkg.version, productName: pkg.productName },
@@ -17,7 +18,7 @@ test('generated Snap stages the Electron runtime and launches in strict confinem
     icons: Promise.resolve([]),
     getDescription: () => pkg.description,
     isElectronVersionGreaterOrEqualThan: () => true,
-  }, pkg.build.snapcraft.core24);
+  }, config.snapcraft.core24);
   const descriptor = await core.mapSnapOptionsToSnapcraftYAML(Arch[process.arch]);
   assert.equal(descriptor.confinement, 'strict');
   const stagePackages = descriptor.parts.tinycad['stage-packages'];
@@ -29,7 +30,12 @@ test('generated Snap stages the Electron runtime and launches in strict confinem
   assert(descriptor.apps.tinycad.plugs.includes('browser-support'));
   for (const plug of Object.values(descriptor.plugs || {}))
     assert.notEqual(plug['allow-sandbox'], true);
-  assert.match(descriptor.apps.tinycad.command, / --no-sandbox(?: |$)/);
+  assert.equal(descriptor.apps.tinycad.command, 'command.sh');
+  const { buildSnapCommandLauncherScript } = require('app-builder-lib/out/targets/snap/snapCommand.js');
+  const launcher = buildSnapCommandLauncherScript({ execName: core.packager.executableName, args: core.commandArgs });
+  assert.ok(launcher.includes('exec "$SNAP/app/tinycad"'));
+  assert.ok(core.commandArgs.includes('--no-sandbox'));
+  assert.ok(launcher.includes('"$@"'));
   for (const plug of ['home', 'desktop', 'network', 'x11', 'wayland', 'opengl'])
     assert(descriptor.apps.tinycad.plugs.includes(plug), `Missing ${plug}`);
 });

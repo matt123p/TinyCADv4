@@ -131,6 +131,11 @@ jobs:
       - name: Qualify native numerical results
         run: node scripts/tests/qualify-engines.mjs native
       - run: npm run test:simulation
+      - name: Test libraries with the qualified native engine
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          npm run test:spice
+          npm run test:teaching
       - name: Save qualified native engine cache
         if: steps.engine-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
         uses: actions/cache/save@v5

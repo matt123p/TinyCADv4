@@ -1,5 +1,7 @@
 ﻿import { invalidateSimulationDocument } from './simulation/session';
 import { activateResultDocument } from './simulation/resultStore';
+import { withSchematicTabs } from './state/schematicTabs';
+import type { docDrawing } from './state/undo/undo';
 import { DocActionTypes } from './state/actions/docActions';
 import { Middleware } from 'redux';
 import React from 'react';
@@ -19,20 +21,32 @@ import {
 import { imageFile, selectAllInDrawing } from './io/files';
 import i18n from './i18n';
 import { loadDrawingFonts } from './util/measureText';
+import { initializeGoogleAnalytics } from './io/analytics';
+import { drawingAnalytics } from './state/drawingAnalytics';
+import { registerEditorDispatch } from './state/editorEffects';
 
-const simulationLifecycle: Middleware = () => next => action => {
-  if (action.type === DocActionTypes.SetDocument) {
+const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next => action => {
+  const state = getState();
+  const incoming = action.type === DocActionTypes.SetDocument
+    ? action.doc
+    : action.type === 'schematic-tabs/activate' && !state.altStore.saveInProgress
+      ? state.schematicTabs?.inactive[action.key]?.history.present.drawing
+      : undefined;
+  if (incoming) {
     invalidateSimulationDocument();
-    activateResultDocument(action.doc.documentId);
+    activateResultDocument(incoming);
   }
   return next(action);
 };
 
+const editorReducer = combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer });
+
 export const store = createStore(
-  combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer }),
+  ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM) ? withSchematicTabs(editorReducer) : editorReducer,
   // window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__()
-  applyMiddleware(ReduxThunk, simulationLifecycle),
+  applyMiddleware(ReduxThunk, simulationLifecycle, drawingAnalytics),
 );
+registerEditorDispatch(store.dispatch);
 
 const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   const run = () => {
@@ -49,26 +63,6 @@ const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   };
 
   window.requestAnimationFrame(run);
-};
-
-const initializeGoogleAnalytics = () => {
-  const analyticsId = process.env.GOOGLE_ANALYTICS_ID;
-  if (!analyticsId || analyticsId.trim() === '' || process.env.TARGET_SYSTEM === 'electron') {
-    return;
-  }
-
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${analyticsId}`;
-  document.head.appendChild(script);
-
-  (window as any).dataLayer = (window as any).dataLayer || [];
-  const gtag = function () {
-    (window as any).dataLayer.push(arguments);
-  } as (...args: any[]) => void;
-
-  gtag('js', new Date());
-  gtag('config', analyticsId);
 };
 
 initializeGoogleAnalytics();

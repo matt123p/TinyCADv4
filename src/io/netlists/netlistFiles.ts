@@ -1,8 +1,9 @@
-import { saveAs } from 'file-saver';
+import { PCB_PACKAGE_ATTRIBUTE } from '../../model/symbolInformation';
 import { NetlistData } from './netlistGenerator';
 import { writeVHDL } from './netlistVHDL';
 import { writeSpiceWithModels } from './netlistSpice';
 import type { SpiceModelPack } from '../../simulation/catalogBindings';
+import type { DesignExportFormat } from '../designExports';
 
 // Create netlist and output as a PCB file (PADS-PCB)
 function writePADS(netlist: NetlistData, withValue: boolean) {
@@ -16,7 +17,7 @@ function writePADS(netlist: NetlistData, withValue: boolean) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     if (withValue && !!value) {
@@ -80,7 +81,7 @@ function writeEagle(netlist: NetlistData) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     // const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     txt += `ADD '${ref}' ${pkg} R0 (0.${x_pos} 0.${y_pos});\n`;
@@ -129,7 +130,7 @@ function writeProtel(netlist: NetlistData) {
     const ref = symbol[1].text.find((v) => v.description == 'Ref')?.value;
     const value = symbol[1].text.find((v) => v.description == 'Name')?.value;
     const pkg =
-      symbol[1].text.find((v) => v.description == 'Package')?.value ??
+      symbol[1].text.find((v) => v.description === PCB_PACKAGE_ATTRIBUTE)?.value ??
       "This part has no 'Package' attribute";
 
     txt += `[\n${ref}\n${pkg}\n${value}\n\n\n\n]\n`;
@@ -203,48 +204,38 @@ function writePCB(netlist: NetlistData) {
 
 
 
-export function downloadNetlist(
+export function netlistContents(
   filename: string,
-  file_type: string,
+  file_type: Exclude<DesignExportFormat, 'bom'> | 'VHDL',
   netlist: NetlistData,
   spiceModelPacks?: SpiceModelPack[],
 ) {
+  if (netlist.hierarchyErrors?.length)
+    throw new Error(netlist.hierarchyErrors.join('\n'));
   let txt = null;
-  let ext = null;
   switch (file_type) {
     case 'SPICE':
       txt = writeSpiceWithModels(netlist, spiceModelPacks);
-      ext = '.cir';
       break;
     case 'VHDL':
       txt = writeVHDL(netlist, filename);
-      ext = '.vhdl';
       break;
     case 'PADS-PCB':
       txt = writePADS(netlist, false);
-      ext = '.net';
       break;
     case 'PADS-PCB-WITH-VALUE':
       txt = writePADS(netlist, true);
-      ext = '.net';
       break;
     case 'Eagle SCR':
       txt = writeEagle(netlist);
-      ext = '.scr'; // Fixed extension for Eagle SCR
       break;
     case 'Protel':
       txt = writeProtel(netlist);
-      ext = '.net';
       break;
     case 'gEDA PCB':
       txt = writePCB(netlist);
-      ext = '.net';
       break;
   }
 
-  txt = txt.replaceAll('\n', '\r\n');
-  filename = filename.replace(/\.[^/.]+$/, '') + ext;
-
-  var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-  saveAs(blob, filename);
+  return txt.replace(/\r?\n/g, '\r\n');
 }

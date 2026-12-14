@@ -10,7 +10,7 @@ export interface WirePath {
 }
 
 /** Recover unbranched routes from TinyCAD's native two-point wire items. */
-export function wirePaths(sheet: dsnSheet, ports = symbols(sheet).flatMap(pins)): WirePath[] {
+export function wirePaths(sheet: dsnSheet, ports = symbols(sheet).flatMap(pins), editable?: (wire: dsnWire) => boolean): WirePath[] {
   const ws = wires(sheet),
     used = new Set<number>();
   const endpoints = new Map<string, dsnWire[]>();
@@ -31,7 +31,7 @@ export function wirePaths(sheet: dsnSheet, ports = symbols(sheet).flatMap(pins))
     );
   const result: WirePath[] = [];
   for (const w of ws) {
-    if (used.has(w._id)) continue;
+    if (used.has(w._id) || (editable && !editable(w))) continue;
     used.add(w._id);
     let ps = w.d_points.map(point),
       members = [w];
@@ -41,7 +41,7 @@ export function wirePaths(sheet: dsnSheet, ports = symbols(sheet).flatMap(pins))
           incident = endpoints.get(key(p));
         if (stop(p) || incident?.length !== 2) break;
         const next = incident.find((i) => !used.has(i._id));
-        if (!next) break;
+        if (!next || (editable && !editable(next))) break;
         used.add(next._id);
         let qs = next.d_points.map(point);
         if (atStart) {

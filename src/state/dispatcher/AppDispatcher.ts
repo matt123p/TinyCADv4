@@ -1,3 +1,4 @@
+import type { BomAttributeName, BomColumn } from '../../model/dsnBomEntry';
 ﻿import { SimulationAction } from '../../simulation/actions';
 import {
   SetDocument,
@@ -7,6 +8,7 @@ import {
   SetFileData,
   BomClose,
   BomGenerate,
+  SetBomColumns,
   RegisterTSheet,
   UnregisterTSheet,
   AddImage,
@@ -177,6 +179,7 @@ export function actionSetDocument(
   filename: string,
   id: FileIdType,
   folderId: string,
+  projectVersion?: string,
 ) {
   const action: SetDocument = {
     type: DocActionTypes.SetDocument,
@@ -184,6 +187,7 @@ export function actionSetDocument(
     filename,
     id,
     folderId,
+    projectVersion,
   };
   return action;
 }
@@ -195,11 +199,16 @@ export function actionBomClose() {
   return action;
 }
 
-export function actionBomGenerate() {
+export function actionBomGenerate(drawing?: dsnDrawing) {
   const action: BomGenerate = {
     type: DocActionTypes.BomGenerate,
+    ...(drawing ? { drawing } : {}),
   };
   return action;
+}
+
+export function actionSetBomColumns(columns: readonly BomColumn[]): SetBomColumns {
+  return { type: DocActionTypes.SetBomColumns, columns };
 }
 
 export function actionRegisterTSheet(tsheet: TSheet) {
@@ -241,6 +250,8 @@ export function actionSetFileData(
   id: FileIdType,
   folderId: string,
   drawingVersion: number,
+  projectVersion?: string,
+  simulationPanelVisible?: boolean,
 ) {
   const action: SetFileData = {
     type: DocActionTypes.SetFileData,
@@ -248,6 +259,8 @@ export function actionSetFileData(
     id,
     folderId,
     drawingVersion,
+    projectVersion,
+    simulationPanelVisible,
   };
   return action;
 }
@@ -464,10 +477,11 @@ export function actionSheetRename(sheet_name: string) {
   return action;
 }
 
-export function actionSheetAdd(sheet_name: string) {
+export function actionSheetAdd(sheet_name: string, hierarchical = false) {
   const action: MenuSheetAdd = {
     type: MenuActionTypes.MenuSheetAdd,
     sheet_name,
+    ...(hierarchical ? { hierarchical: true } : {}),
   };
   return action;
 }
@@ -586,11 +600,12 @@ export function actionUpdateColoursAllSheets(colours: SheetColours) {
   return action;
 }
 
-export function actionDrc(drc: DrcOptions, netlist: NetlistData) {
+export function actionDrc(drc: DrcOptions, netlist: NetlistData, projectTabKey?: string) {
   const action: SetDRC = {
     type: DialogActionTypes.SetDRC,
     drc,
     netlist: netlist,
+    projectTabKey,
   };
   return action;
 }
@@ -661,8 +676,8 @@ export function actionSymbolDelete(index: number) {
   return action;
 }
 
-export function actionSymbolAdd() {
-  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd };
+export function actionSymbolAdd(name?: BomAttributeName) {
+  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd, name };
   return action;
 }
 

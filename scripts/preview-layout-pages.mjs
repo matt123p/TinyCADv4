@@ -35,6 +35,6 @@ for (const [id, artwork, ids] of [
   await sharp(Buffer.from(result.svg))
     .resize({ width: 1782 })
     .png()
-    .toFile(`docs/${id}-a4.png`);
+    .toFile(`docs/images/libraries/${id}-a4.png`);
   console.log(`${id}: ${ids.length} native-size components fit A4`);
 }

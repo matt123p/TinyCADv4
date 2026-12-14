@@ -26,7 +26,7 @@ const proof = await layoutProofPage(records, records.map(record => record.device
 await writeFile(path.join(output, 'network-layout-a4.dsn'), proof.dsn);
 await writeFile(path.join(output, 'network-layout-a4.svg'), proof.svg);
 await sharp(Buffer.from(proof.svg)).resize({ width: 1782 }).png()
-  .toFile(path.join(root, 'docs/network-layout-a4.png'));
+  .toFile(path.join(root, 'docs/images/libraries/network-layout-a4.png'));
 const thumbnails = [];
 for (const record of records) {
   const component = new DOMParser().parseFromString(record.xml, 'text/xml');
@@ -151,7 +151,7 @@ await sharp({
 })
   .composite(parts)
   .png()
-  .toFile(path.join(root, 'docs/network-layout.png'));
+  .toFile(path.join(root, 'docs/images/libraries/network-layout.png'));
 console.log(
-  `Rendered ${records.length} native symbols in ${output}; updated docs/network-layout.png`,
+  `Rendered ${records.length} native symbols in ${output}; updated docs/images/libraries/network-layout.png`,
 );

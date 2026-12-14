@@ -1,3 +1,5 @@
+import type { StoredComponent } from './library-edit';
+
 export type ProviderKind =
   | 'openai'
   | 'anthropic'
@@ -30,12 +32,16 @@ export interface ToolCall {
 export interface ToolResult {
   data: unknown;
   images?: Attachment[];
+  attachments?: Attachment[];
   error?: boolean;
+  retainedComponents?: StoredComponent[];
+  placementHistory?: { documentId: string; sheetId: string; reference?: string }[];
 }
 export interface ChatProgress {
   kind:
     | 'error'
     | 'retry'
+    | 'compaction'
     | 'request'
     | 'response'
     | 'reasoning'
@@ -47,13 +53,18 @@ export interface ChatProgress {
     | 'web-search';
   at?: number;
   text: string;
+  data?: unknown;
 }
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'tool';
   text?: string;
   attachments?: Attachment[];
+  editorContext?: { data: unknown; attachments?: Attachment[] };
+  instructions?: string;
+  availableTools?: ToolSpec[];
   calls?: ToolCall[];
   reasoning?: string;
+  usage?: { inputTokens?: number; outputTokens?: number; reasoningTokens?: number };
   webSearches?: {
     id: string;
     status: string;
@@ -78,6 +89,7 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 export interface ChatTransport {
+  contextBudget?: number;
   complete(
     messages: ChatMessage[],
     system: string,

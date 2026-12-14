@@ -1,7 +1,7 @@
 {
   "@fluentui/react-icons@2.0.320": { "files": ["fluent-icons.txt"] },
   "@icons/material@0.2.4": { "license": "MIT AND Apache-2.0", "files": ["icons-material.txt", "mdi.txt", "apache-2.0.txt"] },
-  "@napi-rs/canvas-*@0.1.100": { "license": "MIT and bundled Skia notices", "files": ["canvas.txt", "skia.txt"] },
+  "@napi-rs/canvas-*@1.2.1": { "license": "MIT and bundled Skia notices", "files": ["canvas.txt", "skia.txt"] },
   "@rollup/rollup-*@4.53.3": { "files": ["rollup.txt"] },
   "@swc/helpers@0.3.17": { "files": ["swc-helpers-mit.txt"] },
   "blob@0.0.4": { "license": "MIT", "files": ["blob.txt"] },

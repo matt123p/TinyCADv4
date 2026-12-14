@@ -1,12 +1,18 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import { RecentDrawingMenu } from './recentDrawingMenu';
+import { WorkspaceDocumentMenus, WorkspaceFileItems, WorkspaceSettingsItems } from './workspaceMenus';
+import { browserProjectHost } from '../../io/projects';
+import { isLocalDesignExport } from '../../io/designExports';
 import React, { Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSelector } from 'react-redux';
 import {
   actionCommand,
   actionBomClose,
   actionCommandWithDefault,
   actionMenuBrowserClose,
   actionSelectDialog,
-  actionBomGenerate,
 } from '../../state/dispatcher/AppDispatcher';
 import {
   Toolbar as FluentToolbar,
@@ -67,7 +73,7 @@ import {
 import { ActionCreators } from 'redux-undo';
 import { SPICE_COMPONENTS, insertSpiceComponent, showSpiceLibrary } from '../../io/spiceComponents';
 import {
-  downloadBom,
+  saveBom,
   fileSave,
   librarySave,
   fileNew,
@@ -80,6 +86,7 @@ import {
   importSymbolsFromFile,
   importImageFromFile,
   handleMenuCommand,
+  usesLocalDownloads,
 } from '../../io/files';
 import { CurrentFile, ToolbarDefaults } from '../../state/stores/altStoreReducer';
 import { tclib, tclibLibraryEntry } from '../../model/tclib';
@@ -92,6 +99,7 @@ import {
   SUPPORTED_LANGUAGES,
 } from '../../i18n/languages';
 import { openCurrentAppUrl, openExternalUrl } from '../../util/navigation';
+import { useDesignExportDestination } from '../controls/useDesignExportDestination';
 import { helpLinks, manualLinks } from '../../../shared/helpLinks';
 import { LanguageFlag } from '../controls/LanguageFlag';
 
@@ -190,11 +198,14 @@ const useStyles = makeStyles({
 });
 
 interface ToolbarProps {
+  projectOpen?: boolean;
+  hierarchicalSymbolSheet?: boolean;
   simulationPanelVisible?: boolean;
   simulationToolbarRef?: React.Ref<HTMLSpanElement>;
   simulationSheet?: boolean;
   chatOpen?: boolean;
   onToggleChat?: () => void;
+  saveBlocked?: boolean;
   menu_command: string;
   wireMode: WireMode;
   can_undo: boolean;
@@ -255,6 +266,7 @@ const SplitMenuButton: React.FC<{
   onMenuItemClick: (item: MenuItemConfig) => void;
   styles: ReturnType<typeof useStyles>;
 }> = ({ text, optionsSuffix, mainImage, highlighted, onMainClick, menuItems, onMenuItemClick, styles }) => {
+  useUiTextLanguage();
   return (
     <div className={styles.splitButton}>
       <ToolbarButton
@@ -267,7 +279,7 @@ const SplitMenuButton: React.FC<{
       <Menu>
         <MenuTrigger disableButtonEnhancement>
           <ToolbarButton
-            aria-label={`${text} ${optionsSuffix}`}
+            aria-label={String((text)) + " " + String((optionsSuffix))}
             icon={<ChevronDownRegular />}
             className={styles.splitButtonMenu}
           />
@@ -450,36 +462,235 @@ const ScrollableToolbarWrapper: React.FC<{ children: React.ReactNode; className?
   );
 };
 
-export const Toolbar: React.FC<ToolbarProps> = (props) => {
+function ToolbarSurface({ children, label }: { children: React.ReactNode; label?: string }) {
+  const styles = useStyles();
+  return (
+    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
+      <FluentToolbar className={styles.toolbarContent} aria-label={label}>
+        {children}
+      </FluentToolbar>
+    </ScrollableToolbarWrapper>
+  );
+}
+
+export function EditorToolbarFrame({
+  children,
+  label,
+  chatOpen,
+  onToggleChat,
+  onAbout,
+}: Pick<ToolbarProps, 'chatOpen' | 'onToggleChat'> & {
+  children: React.ReactNode;
+  label?: string;
+  onAbout?: () => void;
+}) {
   const styles = useStyles();
   const { t, i18n } = useTranslation();
-  const chatButton = process.env.TARGET_SYSTEM === 'electron' && props.onToggleChat && (
-    <ToolbarButton
-      aria-label="Chat"
-      title="Chat"
-      icon={<ChatSparkleRegular />}
-      aria-expanded={!!props.chatOpen}
-      aria-controls="tinycad-chat"
-      className={props.chatOpen ? styles.highlight : undefined}
-      onClick={props.onToggleChat}
-    >
-      Chat
-    </ToolbarButton>
-  );
-  const m = props.menu_command;
   const currentLanguage = normalizeLanguageCode(i18n.language);
-  const currentLanguageAbbreviation = currentLanguage.slice(0, 2).toLowerCase();
+  return (
+    <ToolbarSurface label={label}>
+        {children}
+        <div className={styles.spacer} />
+        {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') && onToggleChat && (
+          <ToolbarButton
+            aria-label={uiText("Chat")}
+            title={uiText("Chat")}
+            icon={<ChatSparkleRegular />}
+            aria-expanded={!!chatOpen}
+            aria-controls="tinycad-chat"
+            className={chatOpen ? styles.highlight : undefined}
+            onClick={onToggleChat}
+          >{uiText("Chat")}</ToolbarButton>
+        )}
+        {process.env.TARGET_SYSTEM === 'web' && (
+          <ToolbarButton
+            aria-label="ChatGPT"
+            title="ChatGPT"
+            icon={<ChatSparkleRegular />}
+            onClick={() => openExternalUrl('https://chatgpt.com/plugins/plugin_asdk_app_6afaa00040cc819194e19167c9b05694')}
+          >ChatGPT</ToolbarButton>
+        )}
+        <Menu checkedValues={{ language: [currentLanguage] }} hasCheckmarks hasIcons>
+          <MenuTrigger disableButtonEnhancement>
+            <ToolbarButton
+              aria-label={t('toolbar.languageMenu')}
+              title={t('toolbar.language')}
+              icon={<GlobeRegular />}
+            >
+              {currentLanguage.slice(0, 2).toLowerCase()}
+            </ToolbarButton>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={() => openExternalUrl(manualLinks(currentLanguage).languageTranslation)}>
+                {t('toolbar.aboutTranslations')}
+              </MenuItem>
+              <MenuDivider />
+              {SUPPORTED_LANGUAGES.map((language) => (
+                <MenuItemRadio
+                  key={language.code}
+                  name="language"
+                  value={language.code}
+                  lang={language.code}
+                  icon={{
+                    children: <LanguageFlag language={language.code} />,
+                    style: { width: 24 },
+                  }}
+                  onClick={() => {
+                    persistLanguagePreference(language.code);
+                    void i18n.changeLanguage(language.code);
+                  }}
+                >
+                  {language.label}
+                </MenuItemRadio>
+              ))}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+        {process.env.TARGET_SYSTEM !== 'electron' && onAbout && (
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <ToolbarButton
+                aria-label={t('toolbar.help')}
+                title={t('toolbar.help')}
+                icon={<QuestionCircleRegular />}
+              />
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItem
+                  icon={<ImageIcon src={discordImage} />}
+                  onClick={() => openExternalUrl(helpLinks.discord)}
+                >
+                  {t('toolbar.discord')}
+                </MenuItem>
+                <MenuItem
+                  icon={<DocumentRegular />}
+                  onClick={() => openExternalUrl(manualLinks(currentLanguage).home)}
+                >
+                  {t('toolbar.manual')}
+                </MenuItem>
+                <MenuItem onClick={() => openExternalUrl(helpLinks.issues)}>
+                  {t('toolbar.reportIssue')}
+                </MenuItem>
+                <MenuDivider />
+                <MenuItem onClick={onAbout}>{t('toolbar.aboutTinyCAD')}</MenuItem>
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        )}
+    </ToolbarSurface>
+  );
+}
 
-  const changeLanguage = (code: string) => {
-    persistLanguagePreference(code);
-    void i18n.changeLanguage(code);
+export function EditorZoomButtons({
+  canZoomIn, canZoomOut, zoomIn, zoomOut,
+}: {
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  zoomIn(): void;
+  zoomOut(): void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ToolbarButton
+        aria-label={t('toolbar.zoomIn')}
+        title={t('toolbar.zoomIn')}
+        icon={<ZoomInRegular />}
+        disabled={!canZoomIn}
+        onClick={zoomIn}
+      />
+      <ToolbarButton
+        aria-label={t('toolbar.zoomOut')}
+        title={t('toolbar.zoomOut')}
+        icon={<ZoomOutRegular />}
+        disabled={!canZoomOut}
+        onClick={zoomOut}
+      />
+    </>
+  );
+}
+
+export function EditorToolbarDivider() {
+  const styles = useStyles();
+  return <ToolbarDivider className={styles.divider} />;
+}
+
+function BomExportButtons({ dispatch }: { dispatch: Dispatch<any> }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = React.useState(false);
+  const destination = useDesignExportDestination('bom');
+  const localDesignExport = useSelector(isLocalDesignExport);
+  async function save(chooseLocation: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await dispatch(saveBom(chooseLocation) as any);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (localDesignExport) {
+    return (
+      <ToolbarButton
+        aria-label={t('toolbar.downloadBomAria')}
+        icon={<ArrowDownloadRegular />}
+        disabled={busy}
+        onClick={() => { void save(true); }}
+      >
+        {t('toolbar.downloadBom')}
+      </ToolbarButton>
+    );
+  }
+  return (
+    <>
+      {destination && (
+        <ToolbarButton
+          aria-label={t('toolbar.save')}
+          title={t('toolbar.save') + ' — ' + destination}
+          icon={<SaveRegular />}
+          disabled={busy}
+          onClick={() => { void save(false); }}
+        />
+      )}
+      <ToolbarButton
+        aria-label={t('toolbar.saveAs')}
+        title={t('toolbar.saveAs')}
+        icon={<SaveCopyRegular />}
+        disabled={busy}
+        onClick={() => { void save(true); }}
+      />
+    </>
+  );
+}
+
+export const Toolbar: React.FC<ToolbarProps> = (props) => {
+  const styles = useStyles();
+  const localDownloads = useSelector(usesLocalDownloads);
+  const { t } = useTranslation();
+  const sharedActions = {
+    chatOpen: props.chatOpen,
+    onToggleChat: props.onToggleChat,
+    onAbout: () => { props.dispatch(actionSelectDialog('about', null)); },
   };
+  const m = props.menu_command;
+
+  if (m === 'reference_painter') {
+    return (
+      <ToolbarSurface label={t('dialogues.annotate.title')}>
+        <ToolbarButton icon={<DismissRegular />} onClick={() => props.dispatch(actionCommand('escape'))}>
+          {t('dialogues.annotate.stopPainter')}
+        </ToolbarButton>
+        <span role="status" style={{ whiteSpace: 'nowrap' }}>{t('dialogues.annotate.painterHint')}</span>
+      </ToolbarSurface>
+    );
+  }
 
   // BOM sheet toolbar
   if (props.selected_sheet === -1) {
     return (
-      <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-        <FluentToolbar>
+      <EditorToolbarFrame {...sharedActions}>
           <ToolbarButton
             aria-label={t('toolbar.closeBomAria')}
             icon={<DismissRegular />}
@@ -487,24 +698,16 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           >
             {t('toolbar.closeBom')}
           </ToolbarButton>
-          <ToolbarButton
-            aria-label={t('toolbar.downloadBomAria')}
-            icon={<ArrowDownloadRegular />}
-            onClick={() => props.dispatch(downloadBom)}
-          >
-            {t('toolbar.downloadBom')}
-          </ToolbarButton>
-          {chatButton}
-        </FluentToolbar>
-      </ScrollableToolbarWrapper>
+          <EditorToolbarDivider />
+          <BomExportButtons dispatch={props.dispatch} />
+      </EditorToolbarFrame>
     );
   }
 
   // Browser sheet toolbar
   if (props.selected_sheet < -1) {
     return (
-      <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-        <FluentToolbar>
+      <EditorToolbarFrame {...sharedActions}>
           <ToolbarDivider className={styles.divider} />
           <ToolbarButton
             aria-label={t('toolbar.closeHelpAria')}
@@ -513,28 +716,25 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           >
             {t('toolbar.close')}
           </ToolbarButton>
-          {chatButton}
-        </FluentToolbar>
-      </ScrollableToolbarWrapper>
+      </EditorToolbarFrame>
     );
   }
 
   // Library editor toolbar (no symbol selected)
   if (props.editLibrary && !props.editSymbol) {
     return (
-      <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-        <FluentToolbar>
-          {process.env.TARGET_SYSTEM === 'filesystem' && (
-             <ToolbarButton
-                aria-label={t('toolbar.open')}
-                title={t('toolbar.openLibrary')}
-                icon={<FolderOpenRegular />}
-                onClick={() => props.dispatch(fileOpen())}
-             >
-               {t('toolbar.open')}
-             </ToolbarButton>
+      <EditorToolbarFrame {...sharedActions}>
+          {browserProjectHost && <WorkspaceDocumentMenus />}
+          {process.env.TARGET_SYSTEM === 'workspace' && !props.projectOpen && (
+            <ToolbarButton
+              aria-label={t('toolbar.open')}
+              title={t('toolbar.openLibrary')}
+              icon={<FolderOpenRegular />}
+              onClick={() => props.dispatch(fileOpen())}
+            >
+              {t('toolbar.open')}
+            </ToolbarButton>
           )}
-
           <ToolbarButton
             aria-label={t('toolbar.save')}
             title={t('toolbar.saveLibrary')}
@@ -545,7 +745,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             {t('toolbar.save')}
           </ToolbarButton>
 
-           {process.env.TARGET_SYSTEM === 'filesystem' && (
+           {browserProjectHost && !localDownloads && (
              <ToolbarButton
                 aria-label={t('toolbar.saveAs')}
                 title={t('toolbar.saveLibraryAs')}
@@ -570,9 +770,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             disabled={!props.can_redo}
             onClick={() => props.dispatch(ActionCreators.redo())}
           />
-          {chatButton}
-        </FluentToolbar>
-      </ScrollableToolbarWrapper>
+      </EditorToolbarFrame>
     );
   }
 
@@ -626,8 +824,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
   };
 
   return (
-    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-      <FluentToolbar className={styles.toolbarContent}>
+    <EditorToolbarFrame {...sharedActions}>
         {/* File Menu */}
         {process.env.TARGET_SYSTEM !== 'electron' && (
          <Menu>
@@ -636,20 +833,35 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
-              { process.env.TARGET_SYSTEM === 'filesystem' && (
-                  <MenuItem icon={<FolderOpenRegular />} onClick={() => props.dispatch(fileOpen())}>
-                    {t('toolbar.open')}
-                  </MenuItem>
+              {browserProjectHost && <WorkspaceFileItems />}
+              <RecentDrawingMenu />
+              <MenuDivider />
+              {!localDownloads && (
+                <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
+                  onClick={() => props.dispatch(props.editLibrary ? librarySaveAs : fileSaveAs)}>
+                  {t('toolbar.saveAs')}…
+                </MenuItem>
               )}
-              {!props.editLibrary && <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress} onClick={() => props.dispatch(fileSaveWithoutResults)}>
-                Save without results...
-              </MenuItem>}
-              <MenuItem icon={<ImageRegular />} onClick={() => props.dispatch(exportSvg)}>
-                {t('toolbar.exportSvg')}
-              </MenuItem>
-              <MenuItem icon={<SaveCopyRegular />} onClick={() => props.dispatch(exportPdf)}>
-                {t('toolbar.exportPdf')}
-              </MenuItem>
+              {!props.editLibrary && (
+                <MenuItem icon={<SaveCopyRegular />} disabled={props.saveInProgress || props.saveBlocked}
+                  onClick={() => props.dispatch(fileSaveWithoutResults)}>
+                  {t('toolbar.saveWithoutResults')}
+                </MenuItem>
+              )}
+              <MenuDivider />
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<ImageRegular />}>{t('toolbar.export')}</MenuItem>
+                </MenuTrigger>
+                <MenuPopover><MenuList>
+                  <MenuItem onClick={() => props.dispatch(exportSvg)}>
+                    {t('toolbar.exportSvg')}
+                  </MenuItem>
+                  <MenuItem onClick={() => props.dispatch(exportPdf)}>
+                    {t('toolbar.exportPdf')}
+                  </MenuItem>
+                </MenuList></MenuPopover>
+              </Menu>
               <Menu>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem icon={<ArrowDownloadRegular />}>{t('toolbar.import')}</MenuItem>
@@ -667,15 +879,27 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
               <MenuItem icon={<SettingsRegular />} onClick={() => props.dispatch(actionSelectDialog('annotate', null))}>
                 {t('toolbar.annotateSymbols')}
               </MenuItem>
-              <MenuItem icon={<DataAreaRegular />} onClick={() => props.dispatch(actionBomGenerate())}>
+              <MenuItem icon={<DataAreaRegular />} onClick={() => props.dispatch(handleMenuCommand('tools-bom'))}>
                 {t('toolbar.billOfMaterials')}
               </MenuItem>
-              <MenuItem icon={<ShareRegular />} onClick={() => props.dispatch(actionSelectDialog('netlist', null))}>
-                {t('toolbar.generateNetlist')}
-              </MenuItem>
-              <MenuItem icon={<ShareRegular />} onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
-                {t('toolbar.generateSpiceNetlist')}
-              </MenuItem>
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<ShareRegular />}>{t('toolbar.generate')}</MenuItem>
+                </MenuTrigger>
+                <MenuPopover><MenuList>
+                  <MenuItem onClick={() => props.dispatch(actionSelectDialog('netlist', null))}>
+                    {t('toolbar.generateNetlist')}
+                  </MenuItem>
+                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
+                    {t('toolbar.generateSpiceNetlist')}
+                  </MenuItem>
+                  {props.projectOpen && (
+                    <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
+                      {t('toolbar.createVhdlFile')}
+                    </MenuItem>
+                  )}
+                </MenuList></MenuPopover>
+              </Menu>
               <MenuDivider />
               {/* New Custom Library */}
                <MenuItem icon={<LibraryRegular />} onClick={() => {
@@ -685,6 +909,14 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                }}>
                {t('toolbar.newCustomLibrary')}
               </MenuItem>
+              {!props.editLibrary && (
+                <>
+                  <MenuDivider />
+                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('file-print'))}>
+                    {t('toolbar.print')}…
+                  </MenuItem>
+                </>
+              )}
             </MenuList>
           </MenuPopover>
         </Menu>
@@ -711,12 +943,12 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
           aria-label={t('toolbar.save')}
           title={props.editLibrary ? t('toolbar.saveLibrary') : t('toolbar.saveDesign')}
           icon={<SaveRegular />}
-          disabled={!props.saveNeeded && !props.saveInProgress}
+          disabled={!props.saveNeeded || props.saveInProgress || props.saveBlocked}
           onClick={() => props.dispatch(props.editLibrary ? librarySave : fileSave)}
         >
         </ToolbarButton>
 
-         {process.env.TARGET_SYSTEM === 'filesystem' && (
+         {browserProjectHost && !localDownloads && (
              <ToolbarButton
                aria-label={t('toolbar.saveAs')}
                title={t('toolbar.saveAs')}
@@ -736,8 +968,8 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
             />
           </MenuTrigger>
           <MenuPopover><MenuList>
-            <MenuItem icon={<PulseRegular />} onClick={() => props.dispatch({ type: 'simulation/add', name: 'Simulation' })}>Simulate</MenuItem>
-            <MenuItem icon={<DataLineRegular />} onClick={() => props.dispatch({ type: 'simulation/panel', visible: !props.simulationPanelVisible })}>{props.simulationPanelVisible ? 'Hide charts' : 'Show charts'}</MenuItem>
+            <MenuItem icon={<PulseRegular />} onClick={() => props.dispatch({ type: 'simulation/add', name: 'Simulation' })}>{uiText("Simulate")}</MenuItem>
+            <MenuItem icon={<DataLineRegular />} onClick={() => props.dispatch({ type: 'simulation/panel', visible: !props.simulationPanelVisible })}>{props.simulationPanelVisible ? uiText("Hide charts") : uiText("Show charts")}</MenuItem>
             <MenuDivider />
             <Menu>
               <MenuTrigger disableButtonEnhancement>
@@ -759,24 +991,24 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                 <MenuItem icon={<PulseRegular />}>SPICE</MenuItem>
               </MenuTrigger>
               <MenuPopover><MenuList>
-                <MenuItem icon={<TargetRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'probe' })}>Insert Probe</MenuItem>
-                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'source' })}>Insert Source</MenuItem>
-                <MenuItem icon={<ImageIcon src={power5Image} />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'ground' })}>Insert Ground</MenuItem>
+                <MenuItem icon={<TargetRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'probe' })}>{uiText("Insert Probe")}</MenuItem>
+                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'source' })}>{uiText("Insert Source")}</MenuItem>
+                <MenuItem icon={<ImageIcon src={power5Image} />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'ground' })}>{uiText("Insert Ground")}</MenuItem>
                 <MenuDivider />
-                <MenuItem icon={<ArrowBidirectionalUpDownRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'differential-probe' })}>Insert Differential Probe</MenuItem>
-                <MenuItem icon={<ArrowRightRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'current-probe' })}>Insert Current Probe</MenuItem>
-                <MenuItem icon={<OptionsRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'controlled' })}>Insert Controlled Source</MenuItem>
+                <MenuItem icon={<ArrowBidirectionalUpDownRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'differential-probe' })}>{uiText("Insert Differential Probe")}</MenuItem>
+                <MenuItem icon={<ArrowRightRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'current-probe' })}>{uiText("Insert Current Probe")}</MenuItem>
+                <MenuItem icon={<OptionsRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'controlled' })}>{uiText("Insert Controlled Source")}</MenuItem>
               </MenuList></MenuPopover>
             </Menu>
             <Menu>
               <MenuTrigger disableButtonEnhancement>
-                <MenuItem icon={<DesktopPulseRegular />}>Lab Equipment</MenuItem>
+                <MenuItem icon={<DesktopPulseRegular />}>{uiText("Lab Equipment")}</MenuItem>
               </MenuTrigger>
               <MenuPopover><MenuList>
-                <MenuItem icon={<DesktopPulseRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'scope' })}>Insert Oscilloscope</MenuItem>
-                <MenuItem icon={<GaugeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'meter' })}>Insert Multimeter</MenuItem>
-                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'generator' })}>Insert Function Generator</MenuItem>
-                <MenuItem icon={<BatteryChargeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'supply' })}>Insert Bench Supply</MenuItem>
+                <MenuItem icon={<DesktopPulseRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'scope' })}>{uiText("Insert Oscilloscope")}</MenuItem>
+                <MenuItem icon={<GaugeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'meter' })}>{uiText("Insert Multimeter")}</MenuItem>
+                <MenuItem icon={<PulseSquareRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'generator' })}>{uiText("Insert Function Generator")}</MenuItem>
+                <MenuItem icon={<BatteryChargeRegular />} onClick={() => props.dispatch({ type: 'simulation/insert-control', tool: 'supply' })}>{uiText("Insert Bench Supply")}</MenuItem>
               </MenuList></MenuPopover>
             </Menu>
           </MenuList></MenuPopover>
@@ -812,7 +1044,7 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
         <span ref={props.simulationToolbarRef} style={{ display: 'contents' }} />
         {!props.simulationSheet && <>
         {/* Pin (Only if editing symbol) */}
-        {props.editSymbol && process.env.TARGET_SYSTEM !== 'electron' && (
+        {(props.hierarchicalSymbolSheet || (props.editSymbol && process.env.TARGET_SYSTEM !== 'electron')) && (
           <ToolbarButton
             aria-label={t('toolbar.pin')}
             title={t('toolbar.pin')}
@@ -981,20 +1213,11 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
 
         <ToolbarDivider className={styles.divider} />
 
-        {/* Zoom */}
-        <ToolbarButton
-          aria-label={t('toolbar.zoomIn')}
-          title={t('toolbar.zoomIn')}
-          icon={<ZoomInRegular />}
-          disabled={!props.can_zoom_in}
-          onClick={() => props.dispatch(actionCommand('zoom_in'))}
-        />
-        <ToolbarButton
-          aria-label={t('toolbar.zoomOut')}
-          title={t('toolbar.zoomOut')}
-          icon={<ZoomOutRegular />}
-          disabled={!props.can_zoom_out}
-          onClick={() => props.dispatch(actionCommand('zoom_out'))}
+        <EditorZoomButtons
+          canZoomIn={props.can_zoom_in}
+          canZoomOut={props.can_zoom_out}
+          zoomIn={() => props.dispatch(actionCommand('zoom_in'))}
+          zoomOut={() => props.dispatch(actionCommand('zoom_out'))}
         />
 
         <ToolbarDivider className={styles.divider} />
@@ -1037,90 +1260,18 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem icon={<ColorRegular />} onClick={() => props.dispatch(actionSelectDialog('colours', null))}>
                     {t('toolbar.colours')}
                   </MenuItem>
+                  {process.env.TARGET_SYSTEM === 'workspace' && (
+                    <>
+                      <MenuDivider />
+                      <WorkspaceSettingsItems />
+                    </>
+                  )}
                 </MenuList>
               </MenuPopover>
             </Menu>
           </>
         )}
 
-        <div className={styles.spacer} />
-
-        {chatButton}
-
-        {/* Far Items */}
-        <>
-        <Menu checkedValues={{ language: [currentLanguage] }} hasCheckmarks hasIcons>
-          <MenuTrigger disableButtonEnhancement>
-            <ToolbarButton
-              aria-label={t('toolbar.languageMenu')}
-              title={t('toolbar.language')}
-              icon={<GlobeRegular />}
-            >
-              {currentLanguageAbbreviation}
-            </ToolbarButton>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuItem onClick={() => openExternalUrl(manualLinks(currentLanguage).languageTranslation)}>
-                {t('toolbar.aboutTranslations')}
-              </MenuItem>
-              <MenuDivider />
-              {SUPPORTED_LANGUAGES.map((language) => (
-                <MenuItemRadio
-                  key={language.code}
-                  name="language"
-                  value={language.code}
-                  lang={language.code}
-                  icon={{
-                    children: <LanguageFlag language={language.code} />,
-                    style: { width: 24 },
-                  }}
-                  onClick={() => changeLanguage(language.code)}
-                >
-                  {language.label}
-                </MenuItemRadio>
-              ))}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-
-         {/* Help */}
-        {process.env.TARGET_SYSTEM !== 'electron' && (
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
-              <ToolbarButton
-                aria-label={t('toolbar.help')}
-                title={t('toolbar.help')}
-                icon={<QuestionCircleRegular />}
-              />
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
-                <MenuItem
-                  icon={<ImageIcon src={discordImage} />}
-                  onClick={() => openExternalUrl(helpLinks.discord)}
-                >
-                  {t('toolbar.discord')}
-                </MenuItem>
-                <MenuItem
-                  icon={<DocumentRegular />}
-                  onClick={() => openExternalUrl(manualLinks(currentLanguage).home)}
-                >
-                  {t('toolbar.manual')}
-                </MenuItem>
-                <MenuItem onClick={() => openExternalUrl(helpLinks.issues)}>
-                  {t('toolbar.reportIssue')}
-                </MenuItem>
-                <MenuDivider />
-                <MenuItem onClick={() => props.dispatch(actionSelectDialog('about', null))}>
-                  {t('toolbar.aboutTinyCAD')}
-                </MenuItem>
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        )}
-        </>
-      </FluentToolbar>
-    </ScrollableToolbarWrapper>
+    </EditorToolbarFrame>
   );
 };

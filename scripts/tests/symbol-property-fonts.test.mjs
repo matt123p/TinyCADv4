@@ -12,7 +12,7 @@ test('symbol property fonts inherit by name, support bulk overrides, and round-t
     import { DocActionTypes } from './src/state/actions/docActions';
     import { decodeDrawing, encodeDrawing } from './src/io/dsnCodec';
     import { ioXML } from './src/io/ioXml';
-    import { XMLBuilder } from './src/util/xmlBuilder';
+    import { XMLBuilder } from './src/util/xmlbuilder';
     import { DocItemTypes } from './src/model/dsnItem';
     import ServerSymbol from './renderer/ServerSymbol';
 

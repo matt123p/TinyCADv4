@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { ModelPicker } from './ModelPicker';
 import { providerLabels } from './ConnectionWizard';
@@ -23,6 +25,7 @@ export function ConnectionSettings({
   onDisconnect: () => Promise<void>;
   onClose: () => void;
 }) {
+  useUiTextLanguage();
   const [draft, setDraft] = useState(settings),
     [pending, setPending] = useState(false),
     [error, setError] = useState('');
@@ -43,7 +46,7 @@ export function ConnectionSettings({
       await action();
     } catch (e) {
       setPending(false);
-      setError(e instanceof Error ? e.message : 'Could not update settings.');
+      setError(e instanceof Error ? e.message : uiText("Could not update settings."));
     }
   };
   return (
@@ -57,10 +60,10 @@ export function ConnectionSettings({
       }}
     >
       <div className="chat-wizard-heading">
-        <h2 id="chat-settings-title">AI settings</h2>
+        <h2 id="chat-settings-title">{uiText("AI settings")}</h2>
         <button
           type="button"
-          aria-label="Close AI settings"
+          aria-label={uiText("Close AI settings")}
           disabled={pending}
           onClick={onClose}
         >
@@ -69,20 +72,18 @@ export function ConnectionSettings({
       </div>
       <section
         className="chat-current-connection"
-        aria-label="Current connection"
+        aria-label={uiText("Current connection")}
       >
         <h3>{providerLabels[settings.provider]}</h3>
-        <p>
-          {method === 'local'
-            ? 'Connected to local Ollama (no API key)'
+        <p>{method === 'local'
+            ? uiText("Connected to local Ollama (no API key)")
             : method === 'api-key'
-            ? 'Connected using an API key'
+            ? uiText("Connected using an API key")
             : method === 'chatgpt'
-            ? 'Signed in with ChatGPT'
-            : 'Signed in with Google'}
-        </p>
+            ? uiText("Signed in with ChatGPT")
+            : uiText("Signed in with Google")}</p>
         {email && <strong>{email}</strong>}
-        {project && <p>Project: {project}</p>}
+        {project && <p>{uiText("Project:")} {project}</p>}
         {['compatible', 'ollama'].includes(settings.provider) && (
           <p>{settings.endpoint}</p>
         )}
@@ -91,13 +92,11 @@ export function ConnectionSettings({
           className="chat-disconnect"
           disabled={pending}
           onClick={() => run(onDisconnect)}
-        >
-          {method === 'local'
-            ? 'Disconnect Ollama'
+        >{method === 'local'
+            ? uiText("Disconnect Ollama")
             : method === 'api-key'
-            ? 'Clear API key'
-            : 'Sign out'}
-        </button>
+            ? uiText("Clear API key")
+            : uiText("Sign out")}</button>
       </section>
       <ModelPicker
         inline
@@ -109,21 +108,15 @@ export function ConnectionSettings({
         }
       />
       {error && (
-        <p className="chat-account-error" role="alert">
-          {error}
-        </p>
+        <p className="chat-account-error" role="alert">{uiText(error)}</p>
       )}
       <div className="chat-wizard-footer">
-        <button type="button" disabled={pending} onClick={onClose}>
-          Cancel
-        </button>
+        <button type="button" disabled={pending} onClick={onClose}>{uiText("Cancel")}</button>
         <button
           type="button"
           disabled={pending || !draft.model}
           onClick={() => run(() => onSave(draft))}
-        >
-          Save
-        </button>
+        >{uiText("Save")}</button>
       </div>
     </dialog>
   );

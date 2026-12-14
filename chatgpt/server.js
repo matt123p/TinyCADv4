@@ -13,6 +13,10 @@ export function createChatGPTServer(
     storageDir: join(homedir(), '.config', 'tinycad', 'chatgpt'),
   }),
 ) {
+  return createServer(createChatGPTHandler(runtime));
+}
+
+export function createChatGPTHandler(runtime, prefix = '/api/chat/chatgpt') {
   const csrf = randomBytes(32).toString('base64url');
   const local = (value) => {
     try {
@@ -23,7 +27,7 @@ export function createChatGPTServer(
       return false;
     }
   };
-  return createServer(async (request, response) => {
+  return async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Type', 'application/json');
     const json = (status, value) => {
@@ -33,8 +37,8 @@ export function createChatGPTServer(
     const origin = request.headers.origin;
     if (
       !local(`http://${request.headers.host}`) ||
-      (origin && !local(origin)) ||
-      request.headers['sec-fetch-site'] === 'cross-site'
+      (origin && (!local(origin) || new URL(origin).host !== request.headers.host)) ||
+      (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')
     ) {
       json(403, {
         error: { message: 'Use ChatGPT sign-in from locally hosted TinyCAD.' },
@@ -42,7 +46,9 @@ export function createChatGPTServer(
       return;
     }
     const url = new URL(request.url, 'http://127.0.0.1');
-    const path = url.pathname.replace(/^\/api\/chat\/chatgpt/, '');
+    const path = url.pathname.startsWith(prefix)
+      ? url.pathname.slice(prefix.length)
+      : url.pathname;
     try {
       if (request.method === 'GET' && path === '/account') {
         json(200, { result: { ...(await runtime.session()), csrf } });
@@ -107,7 +113,7 @@ export function createChatGPTServer(
       }
       json(error.status || 400, { error: safeError(error) });
     }
-  });
+  };
 }
 if (
   process.argv[1] &&

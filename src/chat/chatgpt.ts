@@ -9,14 +9,22 @@ import {
   ToolSpec,
   Attachment,
 } from './types';
-import { toolPayload } from './providers';
+import { toolPayload, withToolAttachments } from './providers';
 import { thinkingParameters } from './thinking';
-import { ModelOutputLimitError } from './errors';
+import { isContextLimit, ModelContextLimitError, ModelOutputLimitError } from './errors';
+import { tokenUsage } from './usage';
 
-// Hosted browser builds have no approved OAuth backend. Local development
-// uses the loopback broker; Electron always uses its main-process runtime.
+const contextManagement = [{ type: 'compaction', compact_threshold: 24_000 }];
+
+// The local OAuth callback must be reachable from the browser.
 export const chatGPTSignInAvailable =
-  isElectron || process.env.NODE_ENV === 'development';
+  isElectron ||
+  (process.env.TARGET_SYSTEM === 'workspace' &&
+    typeof location !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
+
+const workspaceChatGPTUrl = (route: string) =>
+  new URL('workspace-api/chat/chatgpt/' + route, document.baseURI);
 
 export interface ChatGPTAccount {
   available: boolean;
@@ -38,6 +46,7 @@ function failure(error: {
   code?: string;
   requestId?: string;
 }) {
+  if (isContextLimit(error)) return new ModelContextLimitError();
   const message =
     error.code === 'subscription_sharing_usage_limit_exceeded'
       ? 'ChatGPT plan usage limit reached. Open Manage usage to review your app and account limits.'
@@ -59,7 +68,7 @@ export async function chatGPTAccount(
 ): Promise<any> {
   if (!chatGPTSignInAvailable)
     throw new Error(
-      'ChatGPT sign-in is available in TinyCAD Desktop and browser development builds.',
+      'ChatGPT sign-in is available in TinyCAD Desktop and local workspaces.',
     );
   if (isElectron) {
     if (!window.electronAPI?.chatgptAccount)
@@ -69,7 +78,7 @@ export async function chatGPTAccount(
     return reply.result;
   }
   const session = operation === 'session';
-  const response = await fetch('/api/chat/chatgpt/account', {
+  const response = await fetch(workspaceChatGPTUrl('account'), {
     method: session ? 'GET' : 'POST',
     credentials: 'omit',
     redirect: 'error',
@@ -81,7 +90,7 @@ export async function chatGPTAccount(
   });
   if (!response.ok && response.status === 404)
     throw new Error(
-      'ChatGPT sign-in is available in TinyCAD Desktop and locally hosted TinyCAD. Start the local ChatGPT runtime to use it in this browser.',
+      'ChatGPT sign-in is available in TinyCAD Desktop and locally hosted TinyCAD. Open the workspace on the machine running TinyCAD.',
     );
   let reply;
   try {
@@ -131,9 +140,10 @@ export function chatGPTRequest(
   messages: ChatMessage[],
   instructions: string,
   tools: ToolSpec[],
+  plan = true,
 ) {
   const input: any[] = [];
-  for (const message of messages) {
+  for (const message of withToolAttachments(messages)) {
     if (message.role === 'user')
       input.push({
         role: 'user',
@@ -146,7 +156,7 @@ export function chatGPTRequest(
       input.push({
         type: 'function_call_output',
         call_id: message.call.id,
-        namespace: 'tinycad',
+        ...(plan ? { namespace: 'tinycad' } : {}),
         name: message.call.name,
         output: [
           {
@@ -167,35 +177,35 @@ export function chatGPTRequest(
             type: 'function_call',
             call_id: call.id,
             name: call.name,
-            namespace: 'tinycad',
+            ...(plan ? { namespace: 'tinycad' } : {}),
             arguments: JSON.stringify(call.arguments),
           });
       }
     }
   }
   const effort = thinkingParameters(settings).reasoning_effort;
+  let start = input.length - 1;
+  while (start >= 0 && input[start].type !== 'compaction') start--;
+  const functions = tools.map((tool) => ({ type: 'function', ...tool, strict: false }));
   return {
     model: settings.model,
     instructions,
-    input,
+    input: start < 0 ? input : input.slice(start),
     store: false,
     stream: true,
-    include: ['reasoning.encrypted_content', 'web_search_call.action.sources'],
+    ...(messages.length > 1 ? { context_management: contextManagement } : {}),
+    include: plan ? ['reasoning.encrypted_content', 'web_search_call.action.sources'] : ['reasoning.encrypted_content'],
     reasoning: { ...(effort ? { effort } : {}), summary: 'auto' },
-    tools: [
+    tools: !plan ? functions : tools.length ? [
       {
         type: 'namespace',
         name: 'tinycad',
         description:
           'Read, create, render and edit the current TinyCAD circuit and symbols.',
-        tools: tools.map((tool) => ({
-          type: 'function',
-          ...tool,
-          strict: false,
-        })),
+        tools: functions,
       },
       { type: 'web_search' },
-    ],
+    ] : [],
   };
 }
 async function desktopResponse(
@@ -355,7 +365,10 @@ export async function readChatGPTResponse(
           ? 'Searched the web'
           : 'Searching the web'
       }${detail ? ` · ${detail}` : ''}`;
-      progress?.({ kind: 'web-search', text: draft });
+      progress?.({
+        kind: 'web-search', text: draft,
+        ...(event.type === 'response.output_item.done' ? { data: event.item } : {}),
+      });
     }
     if (event.type === 'response.output_text.delta') text += event.delta;
     if (event.type === 'response.reasoning_summary_text.delta')
@@ -426,6 +439,7 @@ export async function readChatGPTResponse(
       );
     return {
       role: 'assistant',
+      usage: tokenUsage(completed.usage),
       native: { responses: output },
       text: output
         .filter((item: any) => item.type === 'message')
@@ -443,7 +457,7 @@ export async function readChatGPTResponse(
         .filter((item: any) => item.type === 'reasoning')
         .flatMap((item: any) => item.summary || [])
         .map((part: any) => part.text || '')
-        .join('\n'),
+        .join('\n') || reasoning,
       calls: output
         .filter((item: any) => item.type === 'function_call')
         .map((item: any) => {
@@ -469,6 +483,7 @@ export function createChatGPTTransport(
   profileId?: string,
 ): ChatTransport {
   return {
+    contextBudget: 240_000,
     async complete(messages, system, tools, signal, progress) {
       progress?.({
         kind: 'request',
@@ -480,7 +495,7 @@ export function createChatGPTTransport(
       };
       const response = isElectron
         ? await desktopResponse(body, signal)
-        : await fetch('/api/chat/chatgpt/responses', {
+        : await fetch(workspaceChatGPTUrl('responses'), {
             method: 'POST',
             redirect: 'error',
             credentials: 'omit',

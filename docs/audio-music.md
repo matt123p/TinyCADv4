@@ -10,9 +10,9 @@ Connection points sit in the centres of the sockets and snap to the normal drawi
 
 Bodies use compact drawing sizes: a vocal microphone is 24 × 36 mm, an eight-mono-input analogue mixer 60 × 72 mm, and audio rack units share a 64 mm width with 12 mm per rack unit of body height. These are layout proportions, not scale equipment drawings. Speaker symbols show the front silhouette beside a rear connection panel; mixer inputs/outputs are grouped above their control surfaces. Digital mixer faders represent a bank of channels. Analogue mixers show their mono strips, two stereo strips and master fader. Rack captions sit below the body; the 24-pair patchbay uses the same 64 × 12 mm body as other 1U audio equipment. Connector symbols show a plug silhouette beside its cable connection face; adapter leads show the individual cable ends.
 
-The [A4 placement preview](audio-music-a4.png) shows 18 mixed items at their native placement sizes. It is a size/contact-sheet review, with no connected or operational circuit implied.
+The [A4 placement preview](images/libraries/audio-music-a4.png) shows 18 mixed items at their native placement sizes. It is a size/contact-sheet review, with no connected or operational circuit implied.
 
-![Eighteen audio resources at native size on A4](audio-music-a4.png)
+![Eighteen audio resources at native size on A4](images/libraries/audio-music-a4.png)
 
 Use matching signal types: microphone, instrument, line, headphones and amplified speaker feeds differ. Balanced mono TRS, stereo TRS, CTIA headset TRRS and MIDI mini-TRS are separately named. MIDI Type A and Type B are distinct; MIDI carries performance/control data rather than audio. ADAT and S/PDIF are distinct digital formats. The generic digital stage-link and Dante stageboxes are separate resources; an Ethernet-shaped socket does not establish protocol compatibility.
 
@@ -161,11 +161,11 @@ The drawing does not automatically route mixer channels, join patchbay normals, 
 
 ## Artwork galleries
 
-[Microphones](audio-microphones.png) · [Mixers](audio-mixers.png) · [Recording and computers](audio-recording.png) · [Speakers and amplifiers](audio-speakers.png) · [Instruments and MIDI](audio-instruments.png) · [Patching and routing](audio-routing.png) · [Connectors and adapters](audio-connectors.png) · [Room and stage positions](audio-stage.png).
+[Microphones](images/libraries/audio-microphones.png) · [Mixers](images/libraries/audio-mixers.png) · [Recording and computers](images/libraries/audio-recording.png) · [Speakers and amplifiers](images/libraries/audio-speakers.png) · [Instruments and MIDI](images/libraries/audio-instruments.png) · [Patching and routing](images/libraries/audio-routing.png) · [Connectors and adapters](images/libraries/audio-connectors.png) · [Room and stage positions](images/libraries/audio-stage.png).
 
-![Microphone artwork](audio-microphones.png)
+![Microphone artwork](images/libraries/audio-microphones.png)
 
-![Mixer artwork](audio-mixers.png)
+![Mixer artwork](images/libraries/audio-mixers.png)
 
 ## Online survey and sources
 
@@ -200,4 +200,4 @@ The public TinyCAD service validates and renders the exact final definitions. Re
 
 ## Bundled example
 
-Open **Open Example → Examples → Two-person podcast studio** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/podcast-studio.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/podcast-studio.dsn) · [Preview](../bundled-examples/images/podcast-studio.png).
+Choose **Open Example → Schematics → Two-person podcast studio** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/podcast-studio.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/podcast-studio.dsn) · [Preview](../bundled-examples/images/podcast-studio.png).

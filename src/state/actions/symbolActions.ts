@@ -1,3 +1,4 @@
+import type { BomAttributeName } from '../../model/dsnBomEntry';
 import { DocItem, dsnPin, SymbolPropertyFont } from '../../model/dsnItem';
 import { tclibLibraryEntry } from '../../model/tclib';
 
@@ -82,6 +83,7 @@ export interface SymbolDelete {
 
 export interface SymbolAdd {
   type: SymbolActionTypes.SymbolAdd;
+  name?: BomAttributeName;
 }
 
 export interface SymbolEditPin {

@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Field } from '@fluentui/react-components';
 import { InstrumentConfig, scopeDisplay } from '../../simulation/instruments';
@@ -51,6 +53,7 @@ function ScaleDial({
   unit: string;
   change: (value: string) => void;
 }) {
+  useUiTextLanguage();
   const index = scopeStepIndex(value, steps, unit);
   const actual = positiveQuantity(value, unit);
   const custom =
@@ -62,13 +65,11 @@ function ScaleDial({
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ ...flex, flexWrap: 'nowrap', gap: 4 }}>
-        <span style={{ fontSize: 11, width: 48, flexShrink: 0 }} title={label}>
-          {unit === 's' ? 'Time/div' : 'V/div'}
-        </span>
+        <span style={{ fontSize: 11, width: 48, flexShrink: 0 }} title={label}>{unit === 's' ? uiText("Time/div") : uiText("V/div")}</span>
         <Button
           size="small"
           style={{ minWidth: 22, width: 22, padding: 0 }}
-          aria-label={`Decrease ${label}`}
+          aria-label={uiText("Decrease {{value0}}", { value0: (label) })}
           disabled={!custom && index === 0}
           onClick={() => step(-1)}
         >
@@ -88,14 +89,14 @@ function ScaleDial({
               width: 2,
               height: 8,
               background: '#f2cc4d',
-              margin: '2px auto',
+              margin: "2px auto",
             }}
           />
         </div>
         <Button
           size="small"
           style={{ minWidth: 22, width: 22, padding: 0 }}
-          aria-label={`Increase ${label}`}
+          aria-label={uiText("Increase {{value0}}", { value0: (label) })}
           disabled={!custom && index === steps.length - 1}
           onClick={() => step(1)}
         >
@@ -105,15 +106,15 @@ function ScaleDial({
           style={{ font: 'bold 11px Consolas,monospace', whiteSpace: 'nowrap' }}
           title={
             custom
-              ? 'Imported custom scale; turn the dial to select a standard step'
+              ? uiText("Imported custom scale; turn the dial to select a standard step")
               : undefined
           }
         >
-          {scopeQuantity(actual, unit)}/div{custom ? '*' : ''}
+          {scopeQuantity(actual, unit)}{uiText("/div")}{custom ? '*' : ''}
         </output>
       </div>
       <input
-        aria-label={`${label} dial`}
+        aria-label={uiText("{{value0}} dial", { value0: (label) })}
         type="range"
         min={0}
         max={steps.length - 1}
@@ -147,6 +148,7 @@ export function Oscilloscope({
   fresh: boolean;
   change: (patch: Partial<InstrumentConfig>) => void;
 }) {
+  useUiTextLanguage();
   const [menu, setMenu] = useState('Trigger');
   const [measurements, setMeasurements] = useState(true);
   const held = useRef<ReturnType<typeof scopeDisplay>>();
@@ -165,7 +167,7 @@ export function Oscilloscope({
         stop: held.current.start + positiveQuantity(c.timebase, 's') * 10,
       }
     : undefined;
-  const modeLabel = { auto: 'Auto', normal: 'Normal', single: 'Single' }[
+  const modeLabel = { auto: uiText("Auto"), normal: 'Normal', single: uiText("Single") }[
     c.acquisition
   ];
   const visible = !!scope;
@@ -183,20 +185,20 @@ export function Oscilloscope({
     : checking
     ? 'CHECKING'
     : !fresh
-    ? 'NO ACQUISITION'
+    ? uiText("NO ACQUISITION")
     : holding
-    ? 'WAIT · HOLDING LAST TRACE'
+    ? uiText("WAIT · HOLDING LAST TRACE")
     : !visible
-    ? 'WAITING FOR TRIGGER'
+    ? uiText("WAITING FOR TRIGGER")
     : scope.triggered
     ? c.acquisition === 'single'
-      ? 'SINGLE · STOPPED'
+      ? uiText("SINGLE · STOPPED")
       : 'TRIGGERED'
-    : 'AUTO · UNTRIGGERED';
+    : uiText("AUTO · UNTRIGGERED");
   const softKey = (label: string, value: string, click: () => void) => (
     <Button
       size="small"
-      aria-label={`${label}: ${value}`}
+      aria-label={String((label)) + ": " + String((value))}
       onClick={click}
       style={{
         width: '100%',
@@ -219,14 +221,13 @@ export function Oscilloscope({
     change(scopePositionPatch(c, ch, divisions));
   return (
     <section
-      aria-label="Oscilloscope front panel"
+      aria-label={uiText("Oscilloscope front panel")}
       style={{ width: '100%', minWidth: 0 }}
     >
       <div
         style={{ ...flex, justifyContent: 'space-between', marginBottom: 4 }}
       >
-        <div role="group" aria-label="Scope menus" style={flex}>
-          {['Channel A', 'Channel B', 'Horizontal', 'Trigger', 'Measure'].map(
+        <div role="group" aria-label={uiText("Scope menus")} style={flex}>{[uiText("Channel A"), uiText("Channel B"), uiText("Horizontal"), uiText("Trigger"), uiText("Measure")].map(
             (item) => (
               <Button
                 key={item}
@@ -238,14 +239,13 @@ export function Oscilloscope({
                 {item}
               </Button>
             ),
-          )}
-        </div>
+          )}</div>
         <Button
           size="small"
-          aria-label={`Trigger mode: ${modeLabel}`}
+          aria-label={uiText("Trigger mode: {{value0}}", { value0: (modeLabel) })}
           onClick={cycleMode}
         >
-          Trigger: {modeLabel} ↻
+           {uiText("Trigger:")} {modeLabel} ↻
         </Button>
       </div>
       <div
@@ -260,7 +260,7 @@ export function Oscilloscope({
           <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
             <div
               role="region"
-              aria-label="Oscilloscope screen"
+              aria-label={uiText("Oscilloscope screen")}
               style={{
                 flex: '1 1 240px',
                 minWidth: 0,
@@ -286,8 +286,7 @@ export function Oscilloscope({
                   {scopeQuantity(parseQuantity(c.level, 'V'), 'V')}
                 </span>
                 <span>
-                  H {scopeQuantity(positiveQuantity(c.timebase, 's'), 's')}/div
-                </span>
+                  H {scopeQuantity(positiveQuantity(c.timebase, 's'), 's')}{uiText("/div")} </span>
               </div>
               {visible ? (
                 <Waveform
@@ -325,20 +324,17 @@ export function Oscilloscope({
                     backgroundSize: '10% 12.5%',
                   }}
                 >
-                  <span>
-                    {checking
-                      ? 'Checking recorded acquisition…'
+                  <span>{checking
+                      ? uiText("Checking recorded acquisition…")
                       : !fresh
-                      ? 'Connect inputs, then press Acquire'
-                      : 'No matching edge in this record'}
-                  </span>
+                      ? uiText("Connect inputs, then press Acquire")
+                      : uiText("No matching edge in this record")}</span>
                 </div>
               )}
-              <div style={{ borderTop: '1px solid #30464c', paddingTop: 3 }}>
-                {(['A', 'B'] as const).map((ch) => (
+              <div style={{ borderTop: "1px solid #30464c", paddingTop: 3 }}>{(['A', 'B'] as const).map((ch) => (
                   <div
                     key={ch}
-                    aria-label={`Channel ${ch} measurements`}
+                    aria-label={uiText("Channel {{value0}} measurements", { value0: (ch) })}
                     style={{
                       ...flex,
                       color: colors[ch],
@@ -348,16 +344,16 @@ export function Oscilloscope({
                     }}
                   >
                     <strong
-                      title={`Position ${Number(
+                      title={uiText("Position {{value0}} divisions", { value0: (Number(
                         position(ch).toFixed(2),
-                      )} divisions`}
+                      )) })}
                     >
                       {ch}{' '}
                       {scopeQuantity(
                         positiveQuantity(ch === 'A' ? c.scaleA : c.scaleB, 'V'),
                         'V',
                       )}
-                      /div {ch === 'A' ? c.couplingA : c.couplingB}
+                       {uiText("/div")} {ch === 'A' ? c.couplingA : c.couplingB}
                     </strong>
                     {measurements &&
                       (
@@ -389,7 +385,7 @@ export function Oscilloscope({
                               {
                                 peakToPeak: 'Vpp',
                                 frequency: 'Freq',
-                                period: 'Period',
+                                period: uiText("Period"),
                                 rms: 'RMS',
                               }[kind]
                             }{' '}
@@ -400,22 +396,19 @@ export function Oscilloscope({
                         );
                       })}
                   </div>
-                ))}
-              </div>
-              <div style={{ color: '#8faab5', fontSize: 10, marginTop: 2 }}>
-                10 × 8 divisions · Recorded · Acquire to refresh
-              </div>
+                ))}</div>
+              <div style={{ color: '#8faab5', fontSize: 10, marginTop: 2 }}>{uiText("10 × 8 divisions · Recorded · Acquire to refresh")}</div>
             </div>
             <aside
-              aria-label={`${menu} menu`}
+              aria-label={uiText("{{value0}} menu", { value0: (menu) })}
               title={
                 menu === 'Trigger'
-                  ? 'Auto displays untriggered records; Normal holds the last trace; Single captures once. Press Acquire for a new record.'
+                  ? uiText("Auto displays untriggered records; Normal holds the last trace; Single captures once. Press Acquire for a new record.")
                   : menu.startsWith('Channel')
-                  ? 'Position moves the trace without changing voltage measurements. AC coupling removes the DC mean.'
+                  ? uiText("Position moves the trace without changing voltage measurements. AC coupling removes the DC mean.")
                   : menu === 'Horizontal'
-                  ? 'Ten time divisions across. Acquire records a new time span.'
-                  : 'Measurements use the visible time window.'
+                  ? uiText("Ten time divisions across. Acquire records a new time span.")
+                  : uiText("Measurements use the visible time window.")
               }
               style={{
                 ...panel,
@@ -437,20 +430,20 @@ export function Oscilloscope({
               </strong>
               {menu === 'Trigger' && (
                 <>
-                  {softKey('Mode', modeLabel, cycleMode)}
+                  {softKey(uiText("Mode"), modeLabel, cycleMode)}
                   {softKey('Source', c.trigger, () =>
                     change({ trigger: c.trigger === 'A' ? 'B' : 'A' }),
                   )}
                   {softKey(
-                    'Edge',
-                    c.edge === 'rising' ? 'Rising ↗' : 'Falling ↘',
+                    uiText("Edge"),
+                    c.edge === 'rising' ? uiText("Rising ↗") : uiText("Falling ↘"),
                     () =>
                       change({
                         edge: c.edge === 'rising' ? 'falling' : 'rising',
                       }),
                   )}
                   <Field
-                    label="Level (V)"
+                    label={uiText("Level (V)")}
                     size="small"
                     orientation="horizontal"
                     style={{
@@ -461,7 +454,7 @@ export function Oscilloscope({
                     }}
                   >
                     <input
-                      aria-label="Trigger level (V)"
+                      aria-label={uiText("Trigger level (V)")}
                       type="number"
                       step={
                         positiveQuantity(
@@ -484,7 +477,7 @@ export function Oscilloscope({
                       }}
                     />
                   </Field>
-                  {softKey('Level', 'Set to 0 V', () =>
+                  {softKey(uiText("Level"), uiText("Set to 0 V"), () =>
                     change({ level: '0V' }),
                   )}
                 </>
@@ -512,20 +505,20 @@ export function Oscilloscope({
                           },
                     ),
                   )}
-                  {softKey('Position', '↑ 0.5 div', () =>
+                  {softKey(uiText("Position"), uiText("↑ 0.5 div"), () =>
                     setPosition(channel, Math.min(4, position(channel) + 0.5)),
                   )}
-                  {softKey('Position', '↓ 0.5 div', () =>
+                  {softKey(uiText("Position"), uiText("↓ 0.5 div"), () =>
                     setPosition(channel, Math.max(-4, position(channel) - 0.5)),
                   )}
-                  {softKey('Position', 'Set to zero', () =>
+                  {softKey(uiText("Position"), uiText("Set to zero"), () =>
                     setPosition(channel, 0),
                   )}
                 </>
               )}
               {menu === 'Horizontal' && (
                 <>
-                  {softKey('Timebase', 'Faster', () =>
+                  {softKey(uiText("Timebase"), uiText("Faster"), () =>
                     change({
                       timebase: scopeNextStep(
                         c.timebase,
@@ -535,7 +528,7 @@ export function Oscilloscope({
                       ),
                     }),
                   )}
-                  {softKey('Timebase', 'Slower', () =>
+                  {softKey(uiText("Timebase"), uiText("Slower"), () =>
                     change({
                       timebase: scopeNextStep(
                         c.timebase,
@@ -549,7 +542,7 @@ export function Oscilloscope({
               )}
               {menu === 'Measure' && (
                 <>
-                  {softKey('Readouts', measurements ? 'On' : 'Off', () =>
+                  {softKey(uiText("Readouts"), measurements ? 'On' : uiText("Off"), () =>
                     setMeasurements((value) => !value),
                   )}
                 </>
@@ -569,7 +562,7 @@ export function Oscilloscope({
           {(['A', 'B'] as const).map((ch) => (
             <section
               key={ch}
-              aria-label={`Channel ${ch} vertical controls`}
+              aria-label={uiText("Channel {{value0}} vertical controls", { value0: (ch) })}
               style={{
                 ...panel,
                 padding: 6,
@@ -584,10 +577,9 @@ export function Oscilloscope({
                   fontSize: 11,
                 }}
               >
-                CHANNEL {ch} · VERTICAL
-              </strong>
+                 {uiText("CHANNEL")} {ch}  {uiText("· VERTICAL")} </strong>
               <ScaleDial
-                label={`${ch} volts / division`}
+                label={uiText("{{value0}} volts / division", { value0: (ch) })}
                 value={ch === 'A' ? c.scaleA : c.scaleB}
                 steps={scopeVoltageSteps}
                 unit="V"
@@ -596,11 +588,9 @@ export function Oscilloscope({
               <div
                 style={{ ...flex, flexWrap: 'nowrap', gap: 4, marginTop: 2 }}
               >
-                <span style={{ fontSize: 11, width: 48, flexShrink: 0 }}>
-                  Position
-                </span>
+                <span style={{ fontSize: 11, width: 48, flexShrink: 0 }}>{uiText("Position")}</span>
                 <input
-                  aria-label={`${ch} Position (div)`}
+                  aria-label={uiText("{{value0}} Position (div)", { value0: (ch) })}
                   type="range"
                   min={Math.min(-4, position(ch))}
                   max={Math.max(4, position(ch))}
@@ -620,7 +610,7 @@ export function Oscilloscope({
                 <Button
                   size="small"
                   style={{ minWidth: 24, width: 24, padding: 0 }}
-                  aria-label={`Zero ${ch} position`}
+                  aria-label={uiText("Zero {{value0}} position", { value0: (ch) })}
                   onClick={() => setPosition(ch, 0)}
                 >
                   0
@@ -629,14 +619,12 @@ export function Oscilloscope({
             </section>
           ))}
           <section
-            aria-label="Horizontal controls"
-            style={{ ...panel, padding: 6, borderTop: '3px solid #c7d6e2' }}
+            aria-label={uiText("Horizontal controls")}
+            style={{ ...panel, padding: 6, borderTop: "3px solid #c7d6e2" }}
           >
-            <strong style={{ display: 'block', marginBottom: 2, fontSize: 11 }}>
-              HORIZONTAL
-            </strong>
+            <strong style={{ display: 'block', marginBottom: 2, fontSize: 11 }}>{uiText("HORIZONTAL")}</strong>
             <ScaleDial
-              label="Time / division (s)"
+              label={uiText("Time / division (s)")}
               value={c.timebase}
               steps={scopeTimeSteps}
               unit="s"

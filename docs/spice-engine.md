@@ -1,6 +1,6 @@
 # SPICE engine
 
-TinyCAD runs ngspice locally. Browser filesystem and Google Drive modes use WebAssembly in a dedicated worker. Electron uses a bundled native helper process and ngspice shared library. Runtime selection follows `TARGET_SYSTEM`; Electron requires its bundled native engine. Users do not need a separate simulator installation.
+TinyCAD runs ngspice locally. Browser and self-hosted workspace builds use WebAssembly in a dedicated worker. Electron uses a bundled native helper process and ngspice shared library. Runtime selection follows `TARGET_SYSTEM`; Electron requires its bundled native engine. Users do not need a separate simulator installation.
 
 Upstream references: [ngspice manual](https://ngspice.sourceforge.io/docs/ngspice-manual.pdf) and [shared-library interface](https://ngspice.sourceforge.io/shared.html).
 

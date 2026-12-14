@@ -92,6 +92,43 @@
   line-height: 1.5;
   color: #536c7b;
 }
+.chat-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.chat-history > ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-history > ul > li > button {
+  width: 100%;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-project-memories {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+  line-height: 1.5;
+}
+.chat-project-memories li {
+  padding-bottom: 8px;
+}
+.chat-project-memories li > span {
+  display: block;
+  margin-bottom: 4px;
+}
+.chat-memory-status {
+  padding: 4px 12px;
+}
 .chat-message {
   margin-bottom: 12px;
   padding: 10px;

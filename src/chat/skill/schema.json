@@ -246,6 +246,13 @@
               "name": "SHOW_RULERS",
               "type": "xs:string",
               "children": []
+            },
+            {
+              "kind": "element",
+              "name": "SHOW_SIMULATION_PANEL",
+              "type": "xs:boolean",
+              "minOccurs": "0",
+              "children": []
             }
           ]
         }

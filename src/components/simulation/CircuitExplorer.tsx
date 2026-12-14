@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
@@ -74,32 +76,28 @@ const uid = () => crypto.randomUUID();
 const tools = [
   {
     id: 'measure',
-    label: 'Measurements',
-    description:
-      'Read values such as gain, rise time or RMS from an acquisition.',
+    get label() { return uiText("Measurements"); },
+    get description() { return uiText("Read values such as gain, rise time or RMS from an acquisition."); },
   },
   {
     id: 'tune',
-    label: 'Tune / sweep',
-    description:
-      'Try component values and compare their effect without changing the saved circuit.',
+    get label() { return uiText("Tune / sweep"); },
+    get description() { return uiText("Try component values and compare their effect without changing the saved circuit."); },
   },
   {
     id: 'checks',
-    label: 'Requirements',
-    description: 'Check named measurements against the limits you choose.',
+    get label() { return uiText("Requirements"); },
+    get description() { return uiText("Check named measurements against the limits you choose."); },
   },
   {
     id: 'op',
-    label: 'DC overlay',
-    description:
-      'Show DC voltages, currents or power directly on the schematic.',
+    get label() { return uiText("DC overlay"); },
+    get description() { return uiText("Show DC voltages, currents or power directly on the schematic."); },
   },
   {
     id: 'advanced',
-    label: 'Analysis lab',
-    description:
-      'Explore frequency response, component tolerances and test cases with guided studies.',
+    get label() { return uiText("Analysis lab"); },
+    get description() { return uiText("Explore frequency response, component tolerances and test cases with guided studies."); },
   },
 ];
 
@@ -160,6 +158,7 @@ export function CircuitExplorer({
   checking?: boolean;
   onAcquisition?: (id: string) => void;
 }) {
+  useUiTextLanguage();
   const dispatch = useDispatch(),
     store = useStore<docDrawing>(),
     setup = sheet.simulation;
@@ -432,7 +431,7 @@ export function CircuitExplorer({
         start(async (controller) => {
           const completed = await execute(overrides, controller);
           if (completed.state === 'failed')
-            throw new Error(completed.error || 'Tuning run failed.');
+            throw new Error(completed.error || uiText("Tuning run failed."));
         }),
       500,
     );
@@ -469,7 +468,7 @@ export function CircuitExplorer({
         .filter((i) => i.NodeName === DocItemTypes.Symbol)
         .map((i) => ({
           key: JSON.stringify([s.id || s.name, symbolReference(i)]),
-          label: `${symbolReference(i)} — ${s.name}`,
+          label: String((symbolReference(i))) + " — " + String((s.name)),
           symbol: i,
           sheet: s.id || s.name,
         })),
@@ -539,7 +538,7 @@ export function CircuitExplorer({
             name: `${
               selectedTarget
                 ? symbolReference(selectedTarget.symbol)
-                : 'Parameter'
+                : uiText("Parameter")
             } ${chosen.key}`,
             sheet: selectedTarget?.sheet || '$parameter',
             reference: selectedTarget
@@ -623,9 +622,9 @@ export function CircuitExplorer({
       onChange={(_, d) => change(d.value)}
       style={{ maxWidth: '100%' }}
     >
-      {optional && <option value="">None</option>}
+      {optional && <option value="">{uiText("None")}</option>}
       {!optional && !sources.has(value) && (
-        <option value={value}>{value || 'Choose signal'}</option>
+        <option value={value}>{value || uiText("Choose signal")}</option>
       )}
       {[...sources].map(([key, label]) => (
         <option key={key} value={key}>
@@ -635,12 +634,12 @@ export function CircuitExplorer({
     </Select>
   );
   return (
-    <section className="circuit-explorer" aria-label="Circuit Explorer">
-      <h3>Circuit Explorer</h3>
+    <section className="circuit-explorer" aria-label={uiText("Circuit Explorer")}>
+      <h3>{uiText("Circuit Explorer")}</h3>
       <div className="simulation-tool-layout">
         <TabList
           vertical
-          aria-label="Circuit Explorer tools"
+          aria-label={uiText("Circuit Explorer tools")}
           size="small"
           selectedValue={tab}
           onTabSelect={(_, d) => {
@@ -655,24 +654,20 @@ export function CircuitExplorer({
                 {tool.label}
               </Tab>
             ))}
-          <Tab value="tools">Add tools</Tab>
+          <Tab value="tools">{uiText("Add tools")}</Tab>
         </TabList>
         <div
           className="simulation-tool-content"
           role="tabpanel"
           aria-label={
-            tools.find((tool) => tool.id === tab)?.label || 'Add tools'
+            tools.find((tool) => tool.id === tab)?.label || uiText("Add tools")
           }
         >
           {tab === 'tools' ? (
             <>
-              <h3>Add an exploration tool</h3>
-              <p className="simulation-help">
-                Choose a tool when you need it. Its controls appear in the list
-                on the left.
-              </p>
-              <div className="simulation-tool-catalog">
-                {tools.map((tool) => (
+              <h3>{uiText("Add an exploration tool")}</h3>
+              <p className="simulation-help">{uiText("Choose a tool when you need it. Its controls appear in the list on the left.")}</p>
+              <div className="simulation-tool-catalog">{tools.map((tool) => (
                   <div key={tool.id} className="simulation-tool-choice">
                     <div>
                       <strong>{tool.label}</strong>
@@ -680,25 +675,20 @@ export function CircuitExplorer({
                     </div>
                     <Button
                       size="small"
-                      aria-label={`${
-                        enabledTools.has(tool.id) ? 'Open' : 'Add'
-                      } ${tool.label}`}
+                      aria-label={String((enabledTools.has(tool.id) ? 'Open' : 'Add')) + " " + String((tool.label))}
                       onClick={() => showTool(tool.id)}
-                    >
-                      {enabledTools.has(tool.id) ? 'Open' : 'Add'}
-                    </Button>
+                    >{enabledTools.has(tool.id) ? uiText("Open") : uiText("Add")}</Button>
                   </div>
-                ))}
-              </div>
+                ))}</div>
             </>
           ) : (
             <>
               <div className="simulation-tool-heading">
-                <h3>{tools.find((tool) => tool.id === tab)?.label}</h3>
+                <h3>{uiText(tools.find((tool) => tool.id === tab)?.label)}</h3>
                 <Button
                   size="small"
                   appearance="subtle"
-                  title="Hide these controls; saved settings are kept"
+                  title={uiText("Hide these controls; saved settings are kept")}
                   onClick={() => {
                     setEnabledTools((current) => {
                       const next = new Set(current);
@@ -707,13 +697,9 @@ export function CircuitExplorer({
                     });
                     setTab('tools');
                   }}
-                >
-                  Hide tool
-                </Button>
+                >{uiText("Hide tool")}</Button>
               </div>
-              <p className="simulation-help">
-                {tools.find((tool) => tool.id === tab)?.description}
-              </p>
+              <p className="simulation-help">{uiText(tools.find((tool) => tool.id === tab)?.description)}</p>
             </>
           )}
           {advancedOpened && (
@@ -730,19 +716,15 @@ export function CircuitExplorer({
           )}
           {tab === 'measure' && (
             <>
-              <p style={{ fontSize: 12 }}>
-                {evaluation.captured
-                  ? `Captured results · ${new Date(
+              <p style={{ fontSize: 12 }}>{evaluation.captured
+                  ? uiText("Captured results · {{value0}} · {{value1}} · {{value2}}{{value3}}", { value0: (new Date(
                       run.created,
-                    ).toLocaleString()} · ${run.analysis.kind} · ${run.state}${
-                      !acquisitionData && !data
+                    ).toLocaleString()), value1: (run.analysis.kind), value2: (run.state), value3: (!acquisitionData && !data
                         ? ' · numerical data not retained'
                         : fresh
                         ? ''
-                        : ' · circuit changed'
-                    }`
-                  : 'Current definitions; run again to capture reproducible results.'}
-              </p>
+                        : ' · circuit changed') })
+                  : uiText("Current definitions; run again to capture reproducible results.")}</p>
               {definitions.map((def) => {
                 const result = results.find((r) => r.id === def.id);
                 return (
@@ -768,16 +750,14 @@ export function CircuitExplorer({
                           e.preventDefault();
                           openEvidence(def);
                         }}
-                      >
-                        {result?.state === 'valid'
+                      >{result?.state === 'valid'
                           ? measurementValue(result)
-                          : 'Cannot measure'}
-                      </Button>
+                          : uiText("Cannot measure")}</Button>
                       {result?.state !== 'valid' && (
                         <span style={{ fontSize: 12 }}>
                           {' '}
                           {result?.explanation ||
-                            'No measurement result is available.'}
+                            uiText("No measurement result is available.")}
                         </span>
                       )}
                     </summary>
@@ -790,7 +770,7 @@ export function CircuitExplorer({
                       />
                     )}
                     <div style={row}>
-                      <Field label="Measurement" size="small">
+                      <Field label={uiText("Measurement")} size="small">
                         <Select
                           size="small"
                           value={def.kind}
@@ -809,7 +789,7 @@ export function CircuitExplorer({
                         </Select>
                       </Field>
                     </div>
-                    <Field label="Signal / component" size="small">
+                    <Field label={uiText("Signal / component")} size="small">
                       {selectSource(def.source, (source) =>
                         editMetric({ ...def, source }),
                       )}
@@ -829,7 +809,7 @@ export function CircuitExplorer({
                       'attenuation',
                       'bandpassQ',
                     ].includes(def.kind) && (
-                      <Field label="Input reference" size="small">
+                      <Field label={uiText("Input reference")} size="small">
                         {selectSource(
                           def.reference || '',
                           (reference) => editMetric({ ...def, reference }),
@@ -837,18 +817,16 @@ export function CircuitExplorer({
                         )}
                       </Field>
                     )}
-                    <div style={row}>
-                      {(['from', 'to'] as const).map((key) => (
+                    <div style={row}>{(['from', 'to'] as const).map((key) => (
                         <Text
                           key={key}
-                          label={`${key} (s or Hz; blank = full range)`}
+                          label={uiText("{{value0}} (s or Hz; blank = full range)", { value0: (key) })}
                           value={def[key] || ''}
                           onChange={(value) =>
                             editMetric({ ...def, [key]: value })
                           }
                         />
-                      ))}
-                    </div>
+                      ))}</div>
                     {[
                       'value',
                       'gain',
@@ -858,7 +836,7 @@ export function CircuitExplorer({
                       'attenuation',
                     ].includes(def.kind) && (
                       <Text
-                        label="At (s or Hz; blank = start)"
+                        label={uiText("At (s or Hz; blank = start)")}
                         value={def.at || ''}
                         onChange={(at) => editMetric({ ...def, at })}
                       />
@@ -867,7 +845,7 @@ export function CircuitExplorer({
                       def.kind,
                     ) && (
                       <Text
-                        label="Reference gain (ratio, or peak)"
+                        label={uiText("Reference gain (ratio, or peak)")}
                         value={def.referenceGain || '1'}
                         onChange={(referenceGain) =>
                           editMetric({ ...def, referenceGain })
@@ -884,14 +862,14 @@ export function CircuitExplorer({
                     ].includes(def.kind) && (
                       <div style={row}>
                         <Text
-                          label="Initial / low level"
+                          label={uiText("Initial / low level")}
                           value={def.initial || ''}
                           onChange={(initial) =>
                             editMetric({ ...def, initial })
                           }
                         />
                         <Text
-                          label="Final / high level"
+                          label={uiText("Final / high level")}
                           value={def.final || ''}
                           onChange={(final) => editMetric({ ...def, final })}
                         />
@@ -905,7 +883,7 @@ export function CircuitExplorer({
                       'delay',
                     ].includes(def.kind) && (
                       <Text
-                        label="Crossing level (blank = midpoint)"
+                        label={uiText("Crossing level (blank = midpoint)")}
                         value={def.threshold || ''}
                         onChange={(threshold) =>
                           editMetric({ ...def, threshold })
@@ -914,19 +892,17 @@ export function CircuitExplorer({
                     )}
                     {def.kind === 'settlingTime' && (
                       <Text
-                        label="Settling tolerance (%)"
+                        label={uiText("Settling tolerance (%)")}
                         value={def.tolerance || '2'}
                         onChange={(tolerance) =>
                           editMetric({ ...def, tolerance })
                         }
                       />
                     )}
-                    <p style={{ fontSize: 12 }}>
-                      {result?.state === 'valid'
+                    <p style={{ fontSize: 12 }}>{result?.state === 'valid'
                         ? measurementValue(result)
                         : result?.explanation ||
-                          'No measurement result is available.'}
-                    </p>
+                          uiText("No measurement result is available.")}</p>
                     <Button
                       size="small"
                       onClick={() =>
@@ -936,9 +912,7 @@ export function CircuitExplorer({
                           ),
                         })
                       }
-                    >
-                      Remove measurement
-                    </Button>
+                    >{uiText("Remove measurement")}</Button>
                   </details>
                 );
               })}
@@ -963,19 +937,15 @@ export function CircuitExplorer({
                     ],
                   })
                 }
-              >
-                Add measurement
-              </Button>
+              >{uiText("Add measurement")}</Button>
             </>
           )}
           {tab === 'checks' && (
             <>
               {!definitions.length && (
                 <p>
-                  Add a measurement before defining a requirement.{' '}
-                  <Button size="small" onClick={() => showTool('measure')}>
-                    Add measurements
-                  </Button>
+                   {uiText("Add a measurement before defining a requirement.")}{' '}
+                  <Button size="small" onClick={() => showTool('measure')}>{uiText("Add measurements")}</Button>
                 </p>
               )}
               {rules.map((rule) => {
@@ -998,11 +968,11 @@ export function CircuitExplorer({
                       </Button>
                     </summary>
                     <Text
-                      label="Requirement name"
+                      label={uiText("Requirement name")}
                       value={rule.name}
                       onChange={(name) => editRule({ ...rule, name })}
                     />
-                    <Field label="Named measurement" size="small">
+                    <Field label={uiText("Named measurement")} size="small">
                       <Select
                         size="small"
                         value={rule.measurement}
@@ -1013,9 +983,7 @@ export function CircuitExplorer({
                         {!definitions.some(
                           (d) => d.id === rule.measurement,
                         ) && (
-                          <option value={rule.measurement}>
-                            Missing measurement
-                          </option>
+                          <option value={rule.measurement}>{uiText("Missing measurement")}</option>
                         )}
                         {definitions.map((d) => (
                           <option key={d.id} value={d.id}>
@@ -1026,7 +994,7 @@ export function CircuitExplorer({
                     </Field>
                     <Select
                       size="small"
-                      aria-label="Requirement comparison"
+                      aria-label={uiText("Requirement comparison")}
                       value={rule.comparison}
                       onChange={(_, d) =>
                         editRule({
@@ -1036,27 +1004,27 @@ export function CircuitExplorer({
                         })
                       }
                     >
-                      <option value="between">Between (inclusive)</option>
-                      <option value="atLeast">At least</option>
-                      <option value="atMost">At most</option>
+                      <option value="between">{uiText("Between (inclusive)")}</option>
+                      <option value="atLeast">{uiText("At least")}</option>
+                      <option value="atMost">{uiText("At most")}</option>
                     </Select>
                     <div style={row}>
                       {rule.comparison !== 'atMost' && (
                         <Text
-                          label="Lower limit"
+                          label={uiText("Lower limit")}
                           value={rule.lower}
                           onChange={(lower) => editRule({ ...rule, lower })}
                         />
                       )}{' '}
                       {rule.comparison !== 'atLeast' && (
                         <Text
-                          label="Upper limit"
+                          label={uiText("Upper limit")}
                           value={rule.upper}
                           onChange={(upper) => editRule({ ...rule, upper })}
                         />
                       )}
                       <Text
-                        label="Unit (must match metric)"
+                        label={uiText("Unit (must match metric)")}
                         value={rule.unit}
                         onChange={(unit) => editRule({ ...rule, unit })}
                       />
@@ -1069,9 +1037,7 @@ export function CircuitExplorer({
                           requirements: rules.filter((r) => r.id !== rule.id),
                         })
                       }
-                    >
-                      Remove requirement
-                    </Button>
+                    >{uiText("Remove requirement")}</Button>
                   </details>
                 );
               })}
@@ -1094,9 +1060,7 @@ export function CircuitExplorer({
                     ],
                   })
                 }
-              >
-                Add requirement
-              </Button>
+              >{uiText("Add requirement")}</Button>
               <Button
                 size="small"
                 onClick={() =>
@@ -1119,18 +1083,13 @@ export function CircuitExplorer({
                     'application/json',
                   )
                 }
-              >
-                Export report
-              </Button>
+              >{uiText("Export report")}</Button>
             </>
           )}
           {tab === 'tune' && (
             <>
-              <p style={{ fontSize: 12 }}>
-                Tuning values are temporary until Apply. Select a component and
-                its numeric property, source setting or named parameter.
-              </p>
-              <Field label="Component" size="small">
+              <p style={{ fontSize: 12 }}>{uiText("Tuning values are temporary until Apply. Select a component and its numeric property, source setting or named parameter.")}</p>
+              <Field label={uiText("Component")} size="small">
                 <Select
                   size="small"
                   value={target}
@@ -1139,17 +1098,17 @@ export function CircuitExplorer({
                     setProperty('');
                   }}
                 >
-                  <option value="">Choose component</option>
+                  <option value="">{uiText("Choose component")}</option>
                   {targets.map((t) => (
                     <option key={t.key} value={t.key}>
                       {t.label}
                     </option>
                   ))}
-                  <option value="$parameter">Setup parameter</option>
+                  <option value="$parameter">{uiText("Setup parameter")}</option>
                 </Select>
               </Field>
               <div style={row}>
-                <Field label="Property" size="small">
+                <Field label={uiText("Property")} size="small">
                   <Select
                     size="small"
                     value={property || properties[0]?.key || ''}
@@ -1166,9 +1125,7 @@ export function CircuitExplorer({
                   size="small"
                   disabled={!properties.length || bindings.length >= 100}
                   onClick={addBinding}
-                >
-                  Add tuning control
-                </Button>
+                >{uiText("Add tuning control")}</Button>
               </div>
               {bindings.map((binding) => {
                 let original = '',
@@ -1204,29 +1161,29 @@ export function CircuitExplorer({
                 return (
                   <details key={binding.id} open style={{ margin: '12px 0' }}>
                     <summary>
-                      {binding.name} ({binding.unit}) · saved {original}
+                      {binding.name} ({binding.unit}{uiText(") · saved")} {original}
                     </summary>
                     <div style={row}>
                       <Text
-                        label="Control name"
+                        label={uiText("Control name")}
                         value={binding.name}
                         onChange={(name) => edit({ name })}
                       />
                       <Text
-                        label="Unit"
+                        label={uiText("Unit")}
                         value={binding.unit}
                         onChange={(unit) => edit({ unit })}
                       />
                     </div>
                     <Input
                       size="small"
-                      aria-label={`${binding.name} temporary value`}
+                      aria-label={uiText("{{value0}} temporary value", { value0: (binding.name) })}
                       value={overrides[binding.id] ?? original}
                       onChange={(_, d) => changeOverride(binding.id, d.value)}
                     />
                     <input
                       type="range"
-                      aria-label={`${binding.name} slider`}
+                      aria-label={uiText("{{value0}} slider", { value0: (binding.name) })}
                       disabled={!!issue}
                       min={0}
                       max={1000}
@@ -1252,25 +1209,25 @@ export function CircuitExplorer({
                     />
                     <div style={row}>
                       <Text
-                        label="Minimum"
+                        label={uiText("Minimum")}
                         value={binding.minimum}
                         onChange={(minimum) => edit({ minimum })}
                       />
                       <Text
-                        label="Maximum"
+                        label={uiText("Maximum")}
                         value={binding.maximum}
                         onChange={(maximum) => edit({ maximum })}
                       />
                     </div>
                     <div style={row}>
                       <Checkbox
-                        label="Log slider"
+                        label={uiText("Log slider")}
                         checked={binding.logarithmic}
                         onChange={(_, d) => edit({ logarithmic: !!d.checked })}
                       />
                       <Select
                         size="small"
-                        aria-label={`${binding.name} preferred values`}
+                        aria-label={uiText("{{value0}} preferred values", { value0: (binding.name) })}
                         value={binding.series}
                         onChange={(_, d) =>
                           edit({
@@ -1294,9 +1251,7 @@ export function CircuitExplorer({
                             ),
                           });
                         }}
-                      >
-                        Remove
-                      </Button>
+                      >{uiText("Remove")}</Button>
                     </div>
                     {issue && <p role="alert">{issue}</p>}
                   </details>
@@ -1304,12 +1259,12 @@ export function CircuitExplorer({
               })}
               <div style={row}>
                 <Checkbox
-                  label="Automatically rerun"
+                  label={uiText("Automatically rerun")}
                   checked={auto}
                   onChange={(_, d) => setAuto(!!d.checked)}
                 />
                 <Checkbox
-                  label="Compare curves"
+                  label={uiText("Compare curves")}
                   checked={compare}
                   onChange={(_, d) => setCompare(!!d.checked)}
                 />
@@ -1323,12 +1278,8 @@ export function CircuitExplorer({
                     })
                   }
                   disabled={busy}
-                >
-                  Run tuning
-                </Button>
-                <Button size="small" onClick={reset}>
-                  Reset
-                </Button>
+                >{uiText("Run tuning")}</Button>
+                <Button size="small" onClick={reset}>{uiText("Reset")}</Button>
                 <Button
                   size="small"
                   disabled={!undo.length}
@@ -1342,9 +1293,7 @@ export function CircuitExplorer({
                         await execute(restored, controller);
                       });
                   }}
-                >
-                  Undo tuning
-                </Button>
+                >{uiText("Undo tuning")}</Button>
                 <Button
                   size="small"
                   disabled={!Object.keys(overrides).length || busy}
@@ -1362,16 +1311,12 @@ export function CircuitExplorer({
                       setError(String(e));
                     }
                   }}
-                >
-                  Apply
-                </Button>
+                >{uiText("Apply")}</Button>
               </div>
               {compare && resolved && baseline && !points.length && (
                 <>
                   <p style={{ fontSize: 12 }}>
-                    Previous acquisition: {previousRun.created}. Dashed curves
-                    are the previous values.
-                  </p>
+                     {uiText("Previous acquisition:")} {previousRun.created}{uiText(". Dashed curves are the previous values.")} </p>
                   <Waveform
                     compact
                     data={resolved}
@@ -1382,8 +1327,8 @@ export function CircuitExplorer({
               )}
               {!!bindings.length && (
                 <details>
-                  <summary>One-variable sweep</summary>
-                  <Field label="Variable" size="small">
+                  <summary>{uiText("One-variable sweep")}</summary>
+                  <Field label={uiText("Variable")} size="small">
                     <Select
                       size="small"
                       value={selectedBinding?.id || ''}
@@ -1400,7 +1345,7 @@ export function CircuitExplorer({
                   </Field>
                   <Select
                     size="small"
-                    aria-label="Sweep spacing"
+                    aria-label={uiText("Sweep spacing")}
                     value={sweep.mode}
                     onChange={(_, d) =>
                       update({
@@ -1412,13 +1357,13 @@ export function CircuitExplorer({
                       })
                     }
                   >
-                    <option value="list">Explicit values</option>
-                    <option value="linear">Linear</option>
-                    <option value="log">Logarithmic</option>
+                    <option value="list">{uiText("Explicit values")}</option>
+                    <option value="linear">{uiText("Linear")}</option>
+                    <option value="log">{uiText("Logarithmic")}</option>
                   </Select>
                   {sweep.mode === 'list' ? (
                     <Text
-                      label="Values (space or semicolon separated)"
+                      label={uiText("Values (space or semicolon separated)")}
                       value={sweep.values}
                       onChange={(values) =>
                         update({
@@ -1433,7 +1378,7 @@ export function CircuitExplorer({
                   ) : (
                     <div style={row}>
                       <Text
-                        label="Start"
+                        label={uiText("Start")}
                         value={sweep.start}
                         onChange={(start) =>
                           update({
@@ -1446,7 +1391,7 @@ export function CircuitExplorer({
                         }
                       />
                       <Text
-                        label="Stop"
+                        label={uiText("Stop")}
                         value={sweep.stop}
                         onChange={(stop) =>
                           update({
@@ -1458,7 +1403,7 @@ export function CircuitExplorer({
                           })
                         }
                       />
-                      <Field label="Points (2–100)" size="small">
+                      <Field label={uiText("Points (2–100)")} size="small">
                         <Input
                           size="small"
                           type="number"
@@ -1579,21 +1524,17 @@ export function CircuitExplorer({
                         setError(String(e));
                       }
                     }}
-                  >
-                    Run sweep
-                  </Button>
+                  >{uiText("Run sweep")}</Button>
                 </details>
               )}
               {busy && (
                 <div style={row}>
-                  <span role="status">Running {progress}</span>
-                  <Button size="small" onClick={() => abort.current?.abort()}>
-                    Cancel
-                  </Button>
+                  <span role="status">{uiText("Running")} {progress}</span>
+                  <Button size="small" onClick={() => abort.current?.abort()}>{uiText("Cancel")}</Button>
                 </div>
               )}
               {!!setup.sweeps?.length && (
-                <Field label="Saved sweep" size="small">
+                <Field label={uiText("Saved sweep")} size="small">
                   <Select
                     size="small"
                     value={batchId}
@@ -1606,17 +1547,15 @@ export function CircuitExplorer({
                       setBatchDefinitions(batch.measurements);
                       setPoints(restoredSweep(batch, setup));
                     }}
-                  >
-                    {setup.sweeps.map((batch) => (
+                  >{setup.sweeps.map((batch) => (
                       <option key={batch.id} value={batch.id}>
                         {new Date(batch.created).toLocaleString()} ·{' '}
                         {batch.binding.name} ·{' '}
                         {batch.state === 'running' && !busy
-                          ? 'interrupted'
+                          ? uiText("interrupted")
                           : batch.state}
                       </option>
-                    ))}
-                  </Select>
+                    ))}</Select>
                 </Field>
               )}
               {!!points.length && (
@@ -1628,17 +1567,16 @@ export function CircuitExplorer({
                           <th>
                             {resultBinding?.name} ({resultBinding?.unit})
                           </th>
-                          <th>Run</th>
+                          <th>{uiText("Run")}</th>
                           {batchDefinitions.map((d) => (
                             <th key={d.id}>{measurementTitle(d)}</th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody>
-                        {points.map((p, i) => (
+                      <tbody>{points.map((p, i) => (
                           <tr key={i}>
                             <td>{format(p.value)}</td>
-                            <td title={`${p.run.id} ${p.run.buildId}`}>
+                            <td title={String((p.run.id)) + " " + String((p.run.buildId))}>
                               {p.run.state}
                             </td>
                             {batchDefinitions.map((d) => {
@@ -1646,16 +1584,13 @@ export function CircuitExplorer({
                                 (m) => m.id === d.id,
                               );
                               return (
-                                <td key={d.id} title={r?.explanation}>
-                                  {r?.state === 'valid'
-                                    ? `${format(r.value)} ${r.unit}`
-                                    : r?.state || 'unavailable'}
-                                </td>
+                                <td key={d.id} title={r?.explanation}>{r?.state === 'valid'
+                                    ? String((format(r.value))) + " " + String((r.unit))
+                                    : r?.state || 'unavailable'}</td>
                               );
                             })}
                           </tr>
-                        ))}
-                      </tbody>
+                        ))}</tbody>
                     </table>
                   </div>
                   <Button
@@ -1671,12 +1606,10 @@ export function CircuitExplorer({
                         'application/json',
                       )
                     }
-                  >
-                    Export sweep report
-                  </Button>
+                  >{uiText("Export sweep report")}</Button>
                   {compare && plotPoints.length > 0 && (
                     <>
-                      <Field label="Overlay signal" size="small">
+                      <Field label={uiText("Overlay signal")} size="small">
                         {selectSource(
                           overlaySignal ||
                             sweepTraces[0]?.name ||
@@ -1686,7 +1619,7 @@ export function CircuitExplorer({
                         )}
                       </Field>
                       <p style={{ fontSize: 12 }}>
-                        First curve: {resultBinding?.name} ={' '}
+                         {uiText("First curve:")} {resultBinding?.name} ={' '}
                         {plotPoints[0].value} {resultBinding?.unit}
                       </p>
                       <Waveform
@@ -1704,7 +1637,7 @@ export function CircuitExplorer({
                             '',
                         ]}
                         overlays={plotPoints.slice(1).map((p) => ({
-                          label: `${resultBinding?.name}=${p.value}`,
+                          label: String((resultBinding?.name)) + "=" + String((p.value)),
                           data: deriveTraces(
                             p.data,
                             p.run.explorer?.traces || sweepTraces,
@@ -1715,7 +1648,7 @@ export function CircuitExplorer({
                   )}
                   {sweepMetric && (
                     <>
-                      <Field label="Metric versus parameter" size="small">
+                      <Field label={uiText("Metric versus parameter")} size="small">
                         <Select
                           size="small"
                           value={sweepMetric.id}
@@ -1743,15 +1676,10 @@ export function CircuitExplorer({
           )}
           {tab === 'op' && (
             <>
-              <p style={{ fontSize: 12 }}>
-                Fresh, completed operating-point acquisitions only. Currents and
-                signed consumed power use solver branch currents or an ideal
-                resistor’s V/R. Other device information is shown only when
-                supplied by the solver.
-              </p>
+              <p style={{ fontSize: 12 }}>{uiText("Fresh, completed operating-point acquisitions only. Currents and signed consumed power use solver branch currents or an ideal resistor’s V/R. Other device information is shown only when supplied by the solver.")}</p>
               <Select
                 size="small"
-                aria-label="Schematic DC annotations"
+                aria-label={uiText("Schematic DC annotations")}
                 value={mode}
                 onChange={(_, d) => {
                   const next = d.value as typeof mode;
@@ -1765,15 +1693,13 @@ export function CircuitExplorer({
                   ),
                 )}
               </Select>
-              <p role="status">
-                {run?.analysis.kind !== 'op'
-                  ? 'Run Operating Point to annotate the drawing.'
+              <p role="status">{run?.analysis.kind !== 'op'
+                  ? uiText("Run Operating Point to annotate the drawing.")
                   : !fresh
-                  ? 'Acquisition is stale; run again.'
+                  ? uiText("Acquisition is stale; run again.")
                   : Object.keys(run.explorer?.overrides || {}).length
-                  ? 'Run the saved circuit without temporary tuning to annotate the drawing.'
-                  : `${run.analysis.temperature} °C · ${run.created} · ${run.backend} ${run.buildId}`}
-              </p>
+                  ? uiText("Run the saved circuit without temporary tuning to annotate the drawing.")
+                  : String((run.analysis.temperature)) + " °C · " + String((run.created)) + " · " + String((run.backend)) + " " + String((run.buildId))}</p>
               {mode === 'diagnostics' &&
                 data?.vectors
                   .filter((v) => /^@/.test(v.name))
@@ -1784,16 +1710,13 @@ export function CircuitExplorer({
                   ))}
               {mode === 'diagnostics' &&
                 !data?.vectors.some((v) => /^@/.test(v.name)) && (
-                  <p>
-                    No device operating-point vectors were supplied for this
-                    acquisition.
-                  </p>
+                  <p>{uiText("No device operating-point vectors were supplied for this acquisition.")}</p>
                 )}
             </>
           )}
           {evidence && (
             <div style={{ marginTop: 12 }}>
-              <b>{measurementTitle(evidence)} — evidence</b>
+              <b>{measurementTitle(evidence)}  {uiText("— evidence")}</b>
               <p>{results.find((r) => r.id === evidence.id)?.explanation}</p>
               {evidenceData ? (
                 <Waveform
@@ -1806,17 +1729,12 @@ export function CircuitExplorer({
                   evidence={results.find((r) => r.id === evidence.id)?.evidence}
                 />
               ) : (
-                <p>
-                  No waveform data is available for this measurement. Run a new
-                  acquisition to view its evidence.
-                </p>
+                <p>{uiText("No waveform data is available for this measurement. Run a new acquisition to view its evidence.")}</p>
               )}
-              <Button size="small" onClick={() => setEvidence(undefined)}>
-                Close evidence
-              </Button>
+              <Button size="small" onClick={() => setEvidence(undefined)}>{uiText("Close evidence")}</Button>
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{uiText(error)}</p>}
         </div>
       </div>
     </section>

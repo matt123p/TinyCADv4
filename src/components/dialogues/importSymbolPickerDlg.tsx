@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { FunctionComponent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -76,8 +77,7 @@ export const ImportSymbolPickerDialog: FunctionComponent<ImportSymbolPickerDialo
           <DialogTitle>{t('dialogues.importSymbol.title')}</DialogTitle>
           <DialogContent>
             <p>{t('dialogues.importSymbol.message')}</p>
-            <div className={styles.list}>
-              {props.symbols.map((item, index) => {
+            <div className={styles.list}>{props.symbols.map((item, index) => {
                 const selectedRow = index === selectedIndex;
                 return (
                   <div
@@ -92,11 +92,10 @@ export const ImportSymbolPickerDialog: FunctionComponent<ImportSymbolPickerDialo
                         count: item.name.ppp,
                       })}
                     </div>
-                    {item.spiceImportError && <div className={styles.symbolMeta}>SPICE model skipped. {item.spiceImportError}</div>}
+                    {item.spiceImportError && <div className={styles.symbolMeta}>{uiText("SPICE model skipped.")} {item.spiceImportError}</div>}
                   </div>
                 );
-              })}
-            </div>
+              })}</div>
           </DialogContent>
           <DialogActions>
             <Button

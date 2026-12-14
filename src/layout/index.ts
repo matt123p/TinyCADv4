@@ -1,6 +1,9 @@
 export { optimiseLayout } from './optimise';
 export { analyseLayout } from './analyse';
 export { connectivitySignature, sameConnectivity } from './connectivity';
+export { composeLayout } from './compose';
+export { extractComposeProblem } from './composeProblem';
+export type { ComposeOptions, ComposeResult } from './compose';
 export type {
   LayoutOptions,
   LayoutResult,

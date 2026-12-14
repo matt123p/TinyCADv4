@@ -1,0 +1,53 @@
+name: Release regression tests
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GHDL: ghdl-mcode
+      PARCEL_WORKERS: 2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: sudo apt-get update && sudo apt-get install -y ghdl-mcode
+      - run: npm run typecheck
+      - run: npm run typecheck:server
+      - run: npm run check:i18n
+      - run: npm run test:regression
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:layout:browser
+      - run: npm run test:chat:browser -- --max-failures=0
+      - name: Upload failed browser traces
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: regression-browser-failures
+          path: .tmp/*-browser-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:electron
+      - run: npm run test:project:electron

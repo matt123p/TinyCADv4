@@ -583,7 +583,7 @@ const NetlistTypeEditorDialog: React.FC<NetlistTypeEditorDialogProps> = ({
     if (!childEditorOpen && focusedCell && tableRef.current) {
       const cell = document.getElementById(`nt-cell-${focusedCell.row}-${focusedCell.col}`);
       if (cell) {
-        const focusable = cell.querySelector('input, button') as HTMLElement;
+        const focusable = cell.querySelector("input, button") as HTMLElement;
         if (focusable) {
           focusable.focus();
           if ((focusable as HTMLInputElement).select) {

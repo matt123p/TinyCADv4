@@ -10,15 +10,24 @@ import { loadComponent } from './load-component.mjs';
 const zip = new Uint8Array([80, 75, 3, 4, 1, 2, 3]);
 const xml = new TextEncoder().encode('<TinyCADSheets/>');
 const shared = { '../../../shared/drawingFiles.js': formats };
-const filesystemMocks = {
+const filesystem = {
   ...shared,
   './recentDrawings': { updateRecentDrawings: async () => [] },
+};
+const drive = {
+  ...shared,
+  '../cloud/cloudSession': { googleFileFetch: (...args) => globalThis.fetch(...args) },
+  './driveWorkspace': {
+    DriveWorkspace: class {
+      async driveId(id) { return id; }
+    },
+  },
 };
 
 test('filesystem Save suggests .dzn on compression and preserves the original .dsn', async () => {
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
-    filesystemMocks,
+    filesystem,
   );
   let options, written;
   const old = {
@@ -37,6 +46,7 @@ test('filesystem Save suggests .dzn on compression and preserves the original .d
     }),
   };
   globalThis.window = {
+    showOpenFilePicker: async () => [],
     showSaveFilePicker: async (opts) => {
       options = opts;
       return selected;
@@ -65,7 +75,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
   const { FileSystemUserManager } = loadComponent(
     'src/io/filesystem/filesystemUserManager.ts',
     {
-      ...filesystemMocks,
+      ...filesystem,
       '../dsnCodec': {
         decodeDrawing: async (bytes) => {
           decoded.push(new Uint8Array(bytes));
@@ -87,6 +97,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
       ['renamed.dzn', xml],
     ]) {
       globalThis.window = {
+        showSaveFilePicker: async () => null,
         showOpenFilePicker: async (opts) => {
           options = opts;
           return [
@@ -116,7 +127,7 @@ test('filesystem Open accepts both extensions and sends bytes to header detectio
 test('Drive uploads update the extension and MIME with content while preserving file ID', async () => {
   const { GoogleUserManager } = loadComponent(
     'src/io/google/googleUserManager.ts',
-    shared,
+    drive,
   );
   const manager = new GoogleUserManager();
   manager.getToken = () => 'test-token';
@@ -124,32 +135,21 @@ test('Drive uploads update the extension and MIME with content while preserving 
     requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
-    return requests.length % 2
-      ? new Response(null, {
-          status: 200,
-          headers: {
-            Location:
-              'https://www.googleapis.com/upload/drive/v3/files/existing?upload_id=test',
-          },
-        })
-      : new Response(JSON.stringify({ id: 'existing' }), { status: 200 });
+    return Response.json({ id: 'existing' });
   };
+  const metadata = async body => JSON.parse((await body.text()).match(/\r\n\r\n({[^\r\n]*})\r\n/)[1]);
   try {
     const zipped = await manager.saveFile(zip, {
       name: 'lesson.dsn',
       id: 'existing',
     });
     assert.equal(requests[0].options.method, 'PATCH');
-    assert.match(requests[0].url, /existing\?uploadType=resumable/);
-    assert.deepEqual(JSON.parse(requests[0].options.body), {
+    assert.match(requests[0].url, /existing\?uploadType=multipart/);
+    assert.deepEqual(await metadata(requests[0].options.body), {
       name: 'lesson.dzn',
       mimeType: formats.COMPRESSED_DRAWING_MIME,
     });
-    assert.equal(requests[1].options.method, 'PUT');
-    assert.deepEqual(
-      new Uint8Array(await requests[1].options.body.arrayBuffer()),
-      zip,
-    );
+    assert.ok(Buffer.from(await requests[0].options.body.arrayBuffer()).includes(Buffer.from(zip)));
     assert.equal(zipped.id, 'existing');
     assert.equal(zipped.name, 'lesson.dzn');
     const plain = await manager.saveFile(xml, {
@@ -157,7 +157,7 @@ test('Drive uploads update the extension and MIME with content while preserving 
       id: 'existing',
     });
     assert.equal(plain.name, 'lesson.dsn');
-    assert.deepEqual(JSON.parse(requests[2].options.body), {
+    assert.deepEqual(await metadata(requests[1].options.body), {
       name: 'lesson.dsn',
       mimeType: 'application/xml',
     });
@@ -166,14 +166,50 @@ test('Drive uploads update the extension and MIME with content while preserving 
   }
 });
 
+test('Drive export Save As selects a writable folder and Save updates the same file', async () => {
+  const { GoogleUserManager } = loadComponent('src/io/google/googleUserManager.ts', drive);
+  const manager = new GoogleUserManager();
+  manager.getToken = () => 'test-token';
+  const original = globalThis.fetch;
+  const uploads = [];
+  globalThis.fetch = async (value, options) => {
+    const url = new URL(value);
+    if (url.pathname === '/drive/v3/files/drawing')
+      return Response.json({ parents: ['folder'] });
+    if (url.pathname === '/drive/v3/files')
+      return Response.json(url.searchParams.has('pageToken') ? {
+        files: [{ id: 'second', name: 'Second', capabilities: { canAddChildren: true } }],
+      } : {
+        nextPageToken: 'next',
+        files: [
+          { id: 'folder', name: 'Exports', capabilities: { canAddChildren: true } },
+          { id: 'readonly', name: 'Read only', capabilities: { canAddChildren: false } },
+        ],
+      });
+    const metadata = JSON.parse((await options.body.text()).match(/\r\n\r\n({[^\r\n]*})\r\n/)[1]);
+    uploads.push({ path: url.pathname, method: options.method, metadata });
+    return Response.json({ id: 'export-id', name: 'Materials.csv' });
+  };
+  try {
+    const { folders, preferred } = await manager.exportFolders('drawing');
+    assert.equal(preferred, 'folder');
+    assert.deepEqual(folders.map(({ id }) => id), ['folder', 'second']);
+    const saved = await manager.saveExport('header', { name: 'Materials.csv', folderId: preferred }, 'text/csv');
+    await manager.saveExport('updated', saved, 'text/csv');
+    assert.deepEqual(uploads.map(({ method }) => method), ['POST', 'PATCH']);
+    assert.deepEqual(uploads[0].metadata.parents, ['folder']);
+    assert.equal(uploads[1].path, '/upload/drive/v3/files/export-id');
+    assert.equal(uploads[1].metadata.parents, undefined);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('Electron packaging and Drive UI registration include .dzn', async () => {
-  const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
-  for (const associations of [
-    pkg.build.fileAssociations,
-    pkg.build.linux.fileAssociations,
-  ])
+  const config = JSON.parse(await fs.readFile('electron-builder.json', 'utf8'));
+  for (const associations of [config.fileAssociations, config.linux.fileAssociations])
     assert.ok(associations.some((a) => a.ext === 'dzn'));
-  assert.ok(pkg.build.files.includes('shared/**/*'));
+  assert.ok(config.files.includes('shared/**/*'));
   const drive = JSON.parse(
     await fs.readFile('config/google-drive-ui.json', 'utf8'),
   );
@@ -187,13 +223,13 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), 'tinycad-dzn-dialog-'),
   );
-  let openOptions, saveOptions, completed;
+  let openOptions, saveOptions, completed, loaded, recentFiles;
   globalThis.drawingDialogMock = {
     showOpenDialog: async (options) => {
       openOptions = options;
       return { canceled: true };
     },
-    showSaveDialog: async (options) => {
+    showSaveDialog: async (_window, options) => {
       saveOptions = options;
       return { filePath: path.join(directory, 'lesson.dzn') };
     },
@@ -218,7 +254,7 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
               contents:
                 args.path === 'electron'
                   ? 'export const dialog=globalThis.drawingDialogMock;'
-                  : 'export default class Store {get(){return [];} set(){}}',
+                  : 'export default class Store {files = []; get(){return this.files;} set(key, value){this.files = value;}}',
             }));
           },
         },
@@ -233,6 +269,8 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
       webContents: {
         send: (channel, data) => {
           if (channel === 'file-saved') completed(data);
+          if (channel === 'file-loaded') loaded(data);
+          if (channel === 'recent-files') recentFiles = data;
         },
       },
     };
@@ -257,6 +295,27 @@ test('Electron Open lists both extensions and Save suggests the format-matching 
       new Uint8Array(await fs.readFile(path.join(directory, 'lesson.dzn'))),
       zip,
     );
+
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    const standalone = new Promise((resolve) => { loaded = resolve; });
+    io.loadFile(window, original, false, () => {});
+    await standalone;
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dsn', 'lesson.dzn']);
+    const project = new Promise((resolve) => { loaded = resolve; });
+    io.loadFile(window, original, false, () => {}, null, true, directory);
+    await project;
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    const projectSave = new Promise((resolve) => { completed = resolve; });
+    io.saveFile(window, { id: original, name: 'lesson.dsn', content: xml }, true);
+    assert.equal((await projectSave).success, true);
+    assert.deepEqual(recentFiles.map(({ name }) => name), ['lesson.dzn']);
+    globalThis.drawingDialogMock.showSaveDialog = async (owner) => {
+      assert.equal(owner, window);
+      throw new Error('Could not open save dialog');
+    };
+    const failed = new Promise((resolve) => { completed = resolve; });
+    io.saveFile(window, { name: 'unsaved.dsn', content: xml }, true);
+    assert.deepEqual(await failed, { success: false });
   } finally {
     delete globalThis.drawingDialogMock;
     await fs.rm(directory, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { Dispatch } from 'react';
 import {
   Dialog,
@@ -261,7 +262,7 @@ class PrintPreviewDialog extends React.PureComponent<
       const { openPdfForPrinting } = await import('../../io/print');
       const keepPreviewOpen = await openPdfForPrinting(
         { ...this.props.drawing, sheets },
-        this.props.title ?? 'TinyCAD Print',
+        this.props.title ?? uiText("TinyCAD Print"),
       );
       if (keepPreviewOpen) {
         this.setState({ advancedPrinting: false });

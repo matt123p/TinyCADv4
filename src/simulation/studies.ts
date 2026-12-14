@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/uiText";
 import {
   AnalysisDefinition,
   SimulationRun,
@@ -136,7 +137,7 @@ export function studyPlan(
         error = `${binding.name}: sampled non-positive physical value (${value} ${binding.unit}).`;
     });
     return {
-      label: `${def.kind === 'corners' ? 'Corner' : 'Sample'} ${index + 1}`,
+      label: String((def.kind === 'corners' ? uiText('Corner') : uiText('Sample'))) + " " + String((index + 1)),
       overrides,
       ...(error ? { error } : {}),
     };

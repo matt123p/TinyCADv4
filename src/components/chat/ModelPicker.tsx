@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef, useState } from 'react';
 import { latestModels, modelLabel } from '../../chat/models';
 import { sliderThinkingLevel, thinkingLabel } from '../../chat/thinking';
@@ -17,6 +19,7 @@ export function ModelPicker({
   disabled: boolean;
   onChange: (model: string, thinking: string) => void;
 }) {
+  useUiTextLanguage();
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const recentHistory = useRef<string[]>([]);
@@ -62,7 +65,7 @@ export function ModelPicker({
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
     container.current
-      ?.querySelector<HTMLInputElement>('input:checked, input')
+      ?.querySelector<HTMLInputElement>("input:checked, input")
       ?.focus();
     return () => {
       document.removeEventListener('pointerdown', outside);
@@ -117,16 +120,14 @@ export function ModelPicker({
           ref={trigger}
           type="button"
           className="chat-model-trigger"
-          aria-label="Select model and thinking level"
+          aria-label={uiText("Select model and thinking level")}
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={disabled}
-          title={`${
-            modelLabel(settings.model) || 'Select model'
-          } · ${thinkingLabel(
+          title={uiText("{{value0}} · {{value1}} thinking", { value0: (modelLabel(settings.model) || uiText('Select model')), value1: (thinkingLabel(
             settings.provider,
             settings.thinkingLevel,
-          )} thinking`}
+          )) })}
           onClick={() => setOpen(!open)}
         >
           <svg
@@ -147,13 +148,13 @@ export function ModelPicker({
       {(inline || open) && !disabled && (
         <div
           role={inline ? undefined : 'dialog'}
-          aria-label={inline ? undefined : 'Model and thinking'}
+          aria-label={inline ? undefined : uiText("Model and thinking")}
           className={inline ? 'chat-model-defaults' : 'chat-model-popup'}
           onKeyDown={(event) => {
             if (inline || event.key !== 'Tab') return;
             const focusable = Array.from(
               event.currentTarget.querySelectorAll<HTMLElement>(
-                'button, input, summary',
+                "button, input, summary",
               ),
             ).filter((item) => item.getClientRects().length);
             const first = focusable[0],
@@ -168,21 +169,21 @@ export function ModelPicker({
             }
           }}
         >
-          <strong>Select model</strong>
+          <strong>{uiText("Select model")}</strong>
           <div className="chat-model-list">
             {!!availableRecent.length && (
               <fieldset>
-                <legend>Recently selected</legend>
+                <legend>{uiText("Recently selected")}</legend>
                 {rows(availableRecent)}
               </fieldset>
             )}
             <fieldset>
-              <legend>Latest models</legend>
+              <legend>{uiText("Latest models")}</legend>
               {rows(latest.filter((id) => !availableRecent.includes(id)))}
-              {!latest.length && <p>Enter a model ID below.</p>}
+              {!latest.length && <p>{uiText("Enter a model ID below.")}</p>}
             </fieldset>
             <details className="chat-more-models">
-              <summary>More models</summary>
+              <summary>{uiText("More models")}</summary>
               {rows(
                 models.filter(
                   (id) => !latest.includes(id) && !availableRecent.includes(id),
@@ -191,9 +192,8 @@ export function ModelPicker({
               {settings.provider !== 'openai' && (
                 <div className="chat-custom-model">
                   <label>
-                    Model ID
-                    <input
-                      aria-label="Model ID"
+                     {uiText("Model ID")} <input
+                      aria-label={uiText("Model ID")}
                       value={custom}
                       onChange={(e) => setCustom(e.target.value)}
                     />
@@ -202,9 +202,7 @@ export function ModelPicker({
                     type="button"
                     disabled={!custom.trim()}
                     onClick={() => choose(custom)}
-                  >
-                    Use model
-                  </button>
+                  >{uiText("Use model")}</button>
                 </div>
               )}
             </details>
@@ -217,9 +215,7 @@ export function ModelPicker({
             }
           />
           {!inline && (
-            <button type="button" onClick={close}>
-              Done
-            </button>
+            <button type="button" onClick={close}>{uiText("Done")}</button>
           )}
         </div>
       )}

@@ -3,23 +3,36 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { loadComponent } from './load-component.mjs';
+import * as projectFiles from '../../shared/projectFiles.js';
 const thinkingModule = loadComponent('src/chat/thinking.ts', {});
+const errors = loadComponent('src/chat/errors.ts', {});
+const compaction = loadComponent('src/chat/compaction.ts', {});
 const {
   providerRequest,
   parseProviderResponse,
   createTransport,
   byokAuth,
   listProviderModels,
+  toolPayload,
+  withToolAttachments,
 } = loadComponent('src/chat/providers.ts', {
   './thinking': thinkingModule,
-  './stream': loadComponent('src/chat/stream.ts', {}),
-  './errors': loadComponent('src/chat/errors.ts', {}),
+  './stream': loadComponent('src/chat/stream.ts', { './errors': errors }),
+  './errors': errors,
+  './compaction': compaction,
+  './chatgpt': {
+    chatGPTRequest: (...args) => chatgptModule.chatGPTRequest(...args),
+    readChatGPTResponse: (...args) => chatgptModule.readChatGPTResponse(...args),
+  },
   './models': loadComponent('src/chat/models.ts', {}),
 });
-const { ChatSession } = loadComponent('src/chat/session.ts', {});
+const { ChatSession, chatHistoryTool } = loadComponent('src/chat/session.ts', { './compaction': compaction, './errors': errors });
+const bomModel = loadComponent('src/model/dsnBomEntry.ts', {});
+const symbolInformation = loadComponent('src/model/symbolInformation.ts', { './dsnBomEntry': bomModel });
 const { toolSpecs, checkArguments } = loadComponent(
   'src/chat/tool-specs.ts',
-  {},
+  { '../model/symbolInformation': symbolInformation, '../../shared/projectFiles': projectFiles,
+    './placement-zones': loadComponent('src/chat/placement-zones.ts', {}) },
 );
 const context = vm.createContext({ console, TextEncoder });
 vm.runInContext(
@@ -94,6 +107,45 @@ test('direct tools include every MCP operation plus editor and netlist tools', (
     /baseRevision/,
   );
 });
+test('the built-in symbol information skill uses the same fields as the editor tool', () => {
+  const spec = toolSpecs.find(({ name }) => name === 'set_symbol_information');
+  const guide = resources['references/symbol-information.md'];
+  const schema = spec.parameters.properties.information.items.properties.name;
+  for (const name of symbolInformation.SYMBOL_INFORMATION_NAMES) {
+    assert.ok(guide.includes(name));
+    assert.doesNotThrow(() => checkArguments(
+      { baseRevision: '1', information: [{ name, value: 'test' }] },
+      spec.parameters,
+    ));
+  }
+  assert.deepEqual(schema.enum, [
+    'Vendor', 'SKU', 'Price', 'Web Link', 'Purchasing Notes', 'Manufacturer Part Number', 'Package',
+  ]);
+  assert.throws(() => checkArguments(
+    { baseRevision: '1', information: [{ name: 'Footprint', value: 'SOIC-8' }] },
+    spec.parameters,
+  ), /invalid string value/);
+  assert.ok(resources['references/editor-common.md'].includes('references/symbol-information.md'));
+});
+
+test('the purchasing tool exposes explicit fields and the live skill directs placed-part edits to it', () => {
+  const spec = toolSpecs.find(({ name }) => name === 'update_part_attributes');
+  const part = {
+    reference: 'R1', sheet: 1, vendor: 'Example Supplier', sku: 'R-1000',
+    unitPrice: '0.12', productUrl: 'https://example.test/parts/r-1000', package: 'RES_0603',
+  };
+  assert.doesNotThrow(() => checkArguments({ baseRevision: '1', parts: [part] }, spec.parameters));
+  assert.throws(() => checkArguments({ baseRevision: '1', parts: [] }, spec.parameters), /invalid array size/);
+  assert.throws(() => checkArguments({
+    baseRevision: '1', parts: [{ ...part, sheet: undefined }],
+  }, spec.parameters), /sheet/);
+  for (const name of ['editor-common', 'symbol-information']) {
+    const reference = resources[`references/${name}.md`];
+    assert.equal(reference, fs.readFileSync(new URL(`../../src/chat/skill/${name}.md`, import.meta.url), 'utf8').replaceAll('\r\n', '\n'));
+    assert.match(reference, /`update_part_attributes`/);
+  }
+});
+
 test('OpenAI tool history preserves adjacent responses before preview vision messages', () => {
   const messages = [
     { role: 'user', text: 'Convert', attachments: [pdf, image] },
@@ -296,6 +348,46 @@ test('session executes tools serially, returns failures to the model and continu
   assert.deepEqual(executed, ['read_drawing', 'render_drawing']);
   assert.equal(session.messages.at(-1).text, 'Done');
 });
+
+test('repeated unchanged read rounds are stopped before the tool limit', async () => {
+  let requests = 0;
+  const session = new ChatSession('skill', toolSpecs, async () => ({ data: { revision: 'same' } }));
+  const name = 'drawing_context';
+  await assert.rejects(session.send('Continue the edit', [], {
+    async complete(_messages, system) {
+      requests++;
+      if (requests >= 3) assert.match(system, /Do not repeat unchanged checks/);
+      return { role: 'assistant', calls: [{ id: String(requests), name, arguments: { parts: true } }] };
+    },
+  }, new AbortController().signal, () => {}), /repeated tool checks/);
+  assert.equal(requests, 4);
+  assert.equal(session.messages[0].status, 'error');
+  assert.equal(session.messages.filter(({ role }) => role === 'tool').length, 4);
+});
+
+test('the progress deadline lets research continue past five minutes and stops at ten', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+  let providerSignal;
+  let progress;
+  const turn = session.send('Continue', [], {
+    complete(_messages, _system, _tools, signal, report) {
+      providerSignal = signal;
+      progress = report;
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  }, new AbortController().signal, () => {});
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(providerSignal.aborted, false);
+  progress({ kind: 'web-search', text: 'Web search completed' });
+  t.mock.timers.tick(5 * 60_000 - 1);
+  assert.equal(session.messages[0].status, 'working');
+  t.mock.timers.tick(1);
+  await assert.rejects(turn, /10 minutes without/);
+  assert.equal(session.messages[0].status, 'error');
+  assert.match(session.messages[0].progress.at(-1).text, /10 minutes without/);
+});
 test('Stop answers pending tool calls without executing mutations, and conversation can resume', async () => {
   const abort = new AbortController();
   let executions = 0;
@@ -433,11 +525,22 @@ test('native auto-tidy uses the actual optimizer and verifies serialization conn
   assert.match(result.definition, /TinyCADSheets/);
 });
 
+test('auto-layout points power markers away from the incoming wire and across a through wire', () => {
+  const definition = '<TinyCAD><NAME>Main</NAME>' +
+    '<WIRE a="20,20" b="50,20"/><POWER pos="20,20" which="0" direction="3">VCC</POWER>' +
+    '<WIRE a="20,55" b="70,55"/><POWER pos="45,55" which="4" direction="3">0</POWER></TinyCAD>';
+  const result = native('auto_tidy_drawing', { definition, phases: ['routing'], maxPasses: 2 });
+  assert.equal(result.serializationConnectivityPreserved, true);
+  assert.match(result.definition, /<POWER[^>]*pos="20,20"[^>]*direction="2"[^>]*>VCC/);
+  assert.match(result.definition, /<POWER[^>]*pos="45,55"[^>]*direction="[01]"[^>]*>0/);
+});
+
 test('drawing validation accepts persisted SPICE document and simulation sheet identities', () => {
   const setup = loadComponent('src/simulation/contracts.ts', {}).defaultSetup();
   const definition = '<TinyCADSheets><DSNIDENTITY id="document-1"/>' +
     '<TinyCAD id="sheet-1"><NAME>Main</NAME></TinyCAD>' +
     '<SimulationSheet id="simulation-1" name="Transient" version="1">' + JSON.stringify(setup) + '</SimulationSheet>' +
+    '<DSNSETTINGS><SHOW_RULERS>1</SHOW_RULERS><SHOW_SIMULATION_PANEL>0</SHOW_SIMULATION_PANEL></DSNSETTINGS>' +
     '</TinyCADSheets>';
   const result = native('validate_drawing', { definition });
   assert.equal(result.valid, true, JSON.stringify(result));
@@ -636,15 +739,16 @@ test('changing a model preserves portable conversation and reconstructs tool cal
   ];
   session.changeModel();
   assert.equal(session.messages.length, 3);
-  assert.ok(session.messages.every((m) => !m.native));
-  const request = providerRequest(
-    settings('anthropic'),
-    session.messages,
-    'skill',
-    [],
-  );
-  assert.equal(request.body.messages[1].content[0].type, 'tool_use');
-  assert.equal(request.body.messages[1].content[0].id, 'call-1');
+  assert.equal(session.messages[1].native[0].signature, 'old-model');
+  await session.send('Continue', [], {
+    async complete(messages, system) {
+      assert.ok(messages.every((m) => !m.native && !m.calls));
+      const request = providerRequest(settings('anthropic'), messages, system, []);
+      assert.doesNotMatch(JSON.stringify(request.body), /old-model/);
+      assert.match(JSON.stringify(request.body), /call-1/);
+      return { role: 'assistant', text: 'Continued' };
+    },
+  }, new AbortController().signal, () => {});
 });
 
 test('TinyCAD website and account URLs use the serving origin in browser builds', () => {
@@ -1095,13 +1199,210 @@ const chatgptModule = loadComponent('src/chat/chatgpt.ts', {
   './response-output': loadComponent('src/chat/response-output.ts', {}),
   './citations': loadComponent('src/chat/citations.ts', {}),
   '../io/apiServer': { isElectron: false },
-  './providers': {
-    toolPayload: loadComponent('src/chat/providers.ts', {
-      './thinking': thinkingModule,
-    }).toolPayload,
-  },
+  './providers': { toolPayload, withToolAttachments },
   './thinking': thinkingModule,
-  './errors': loadComponent('src/chat/errors.ts', {}),
+  './errors': errors,
+});
+
+test('OpenAI leaves native compaction off for the first request without history', () => {
+  const body = chatgptModule.chatGPTRequest(settings('openai'),
+    [{ role: 'user', text: 'Fresh chat' }], 'skill', toolSpecs, true);
+  assert.equal(body.context_management, undefined);
+});
+
+test('a large tool result in a first turn does not trigger proactive summarization', async () => {
+  const requests = [];
+  const progress = [];
+  const call = { id: 'drawing', name: 'read_drawing', arguments: {} };
+  const result = { data: { drawing: 'x'.repeat(50_000) } };
+  const session = new ChatSession('skill', toolSpecs, async () => result);
+  await session.send('Read this drawing', [], {
+    contextBudget: 10_000,
+    async complete(messages, instructions, tools) {
+      requests.push({ messages, tools });
+      return requests.length === 1 ? { role: 'assistant', calls: [call] } : { role: 'assistant', text: 'Read it.' };
+    },
+  }, new AbortController().signal, (event) => progress.push(event));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].tools.length, toolSpecs.length);
+  assert.deepEqual(requests[1].messages.at(-1).result, result);
+  assert.equal(progress.some(({ kind }) => kind === 'compaction'), false);
+});
+
+test('OpenAI context overflow switches to Responses and replays only the compacted context and later items', async () => {
+  const requests = [];
+  const compactionItem = { type: 'compaction', id: 'compact_1', encrypted_content: 'opaque' };
+  const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Ready' }] };
+  const transport = createTransport({
+    ...settings('openai'), endpoint: 'https://api.openai.com/v1',
+  }, byokAuth('openai', 'test'), async (url, request) => {
+    requests.push({ url, body: JSON.parse(request.body) });
+    if (requests.length === 1)
+      return Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 });
+    const output = requests.length === 2 ? [compactionItem, message] : [message];
+    return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } })}\n\n`,
+      { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'), [
+    { role: 'user', text: 'Older request' }, { role: 'assistant', text: 'Older reply' },
+  ]);
+  const send = (text) => session.send(text, [], transport, new AbortController().signal, () => {});
+  await send('Earlier request');
+  await send('Follow-up');
+  assert.ok(requests[0].url.endsWith('/chat/completions'));
+  assert.ok(requests[1].url.endsWith('/responses'));
+  assert.equal(requests[1].body.context_management[0].type, 'compaction');
+  assert.deepEqual(requests[2].body.input.slice(0, 2), [compactionItem, message]);
+  assert.equal(requests[2].body.input[2].content[0].text, 'Follow-up');
+  assert.equal(session.messages[2].text, 'Earlier request');
+});
+
+test('other providers summarize an overflowing turn and retry with the current reference and full visible history', async () => {
+  const requests = [];
+  const provider = {
+    async complete(messages, instructions, tools) {
+      requests.push({ messages, instructions, tools });
+      if (requests.length === 2) throw new errors.ModelContextLimitError();
+      return { role: 'assistant', text: tools.length ? 'Answered' : 'The user selected U12.' };
+    },
+  };
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'));
+  const signal = new AbortController().signal;
+  await session.send('Remember U12', [], provider, signal, () => {});
+  await session.send('Check it', [], provider, signal, () => {}, { data: { file: 'Main.dsn' } });
+  assert.equal(requests[2].tools.length, 0);
+  assert.match(requests[2].messages[0].text, /Remember U12/);
+  assert.match(requests[3].instructions, /selected U12/);
+  assert.equal(requests[3].messages.length, 1);
+  assert.match(requests[3].messages[0].text, /Main\.dsn/);
+  assert.deepEqual(session.messages.filter(({ role }) => role === 'user').map(({ text }) => text),
+    ['Remember U12', 'Check it']);
+});
+
+test('a continued transcript preserves the discussion and tool evidence without replaying archived tool calls', async () => {
+  const call = { id: 'old-call', name: 'read_project_file', arguments: { path: 'notes.txt' } };
+  const archived = [
+    { role: 'user', text: 'Review this schematic', attachments: [{ name: 'photo.png', mime: 'image/png', data: '' }] },
+    { role: 'assistant', calls: [call], native: { signature: 'old-provider-state' } },
+    { role: 'tool', call, result: { data: { value: '4.7k' } } },
+    { role: 'tool', call: { id: 'check', name: 'read_skill_reference', arguments: {} },
+      result: { data: { content: 'obsolete format reference '.repeat(1000) } } },
+    { role: 'assistant', calls: [{ ...call, id: 'interrupted-call' }] },
+    { role: 'assistant', text: 'R1 is 4.7k.' },
+  ];
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('unexpected tool'), archived);
+  await session.send('What about R2?', [], {
+    async complete(messages, system) {
+      assert.deepEqual(messages.map(({ role }) => role),
+        ['user', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant', 'user']);
+      assert.match(messages[0].text, /photo\.png/);
+      assert.match(messages[2].text, /notes\.txt/);
+      assert.match(messages[2].text, /4\.7k/);
+      assert.ok(messages[3].text.includes(archived[3].result.data.content));
+      assert.match(system, /saved transcript/);
+      assert.ok(messages.every((message) => !message.calls && !message.native && !message.attachments?.length));
+      return { role: 'assistant', text: 'R2 is next.' };
+    },
+  }, new AbortController().signal, () => {});
+  assert.deepEqual(session.messages.slice(0, archived.length), archived);
+  assert.equal(session.messages.at(-1).text, 'R2 is next.');
+});
+
+test('continuing after multiple interrupted attempts carries forward the existing research and edits', async () => {
+  const receipt = (name, args, data) => ({
+    role: 'tool', call: { id: name, name, arguments: args }, result: { data },
+  });
+  const drawing = receipt('read_drawing', { sheet: 1, reference: 'J_ID259' }, {
+    pins: [['1', 'IN'], ['2', 'OUT']], revision: '12',
+  });
+  const searchStep = (detail) => ({ kind: 'web-search', text: 'Searched the web · ' + detail });
+  const archived = [
+    { role: 'user', status: 'error', text: 'Replace the connector with an isolated input.',
+      progress: [searchStep('quad isolator datasheet')] },
+    receipt('search_bundled_symbols', { query: 'isolator' }, { symbols: [{ name: 'Quad isolator' }] }),
+    { role: 'assistant', webSearches: [{ id: 'web', status: 'completed',
+      action: { url: 'https://example.com/datasheet.pdf' } }] },
+    drawing,
+    receipt('place_from_library', { sheet: 1 }, { applied: true, placements: [{ reference: 'U12' }] }),
+    receipt('place_from_library', { sheet: 1 }, { applied: true, placements: [{ reference: 'U13' }] }),
+    { role: 'user', status: 'stopped', text: 'Continue',
+      progress: [searchStep('quad isolator datasheet'), searchStep('isolator input threshold')] },
+    { ...drawing, call: { ...drawing.call, id: 'another-id' } },
+  ];
+  const session = new ChatSession('skill', toolSpecs, () => assert.fail('archived tool calls must never be replayed'), archived);
+  await session.send('Please continue.', [], {
+    async complete(messages, system) {
+      assert.ok(messages.every(({ role, calls, native }) => role !== 'tool' && !calls && !native));
+      assert.match(system, /next unfinished step/);
+      assert.ok(messages[0].text.includes(archived[0].text));
+      const evidence = messages.map(({ text }) => text).join('\n');
+      assert.equal(messages.filter(({ text }) => text?.startsWith('Archived tool read_drawing')).length, 2);
+      for (const detail of ['J_ID259', 'Quad isolator', 'U12', 'U13'])
+        assert.ok(evidence.includes(detail), detail);
+      for (const step of ['quad isolator datasheet', 'https://example.com/datasheet.pdf', 'isolator input threshold'])
+        assert.ok(evidence.includes(step), step);
+      return { role: 'assistant', text: 'The parts are placed. The connections are next.' };
+    },
+  }, new AbortController().signal, () => {});
+  assert.deepEqual(session.messages.slice(0, archived.length), archived);
+});
+
+test('chat persistence and resumption retain full data, original files, and the captured editor context', async () => {
+  const { chatTranscript } = loadComponent('src/chat/history.ts', {});
+  const archived = [
+    { role: 'user', status: 'working', text: 'Review the datasheet',
+      attachments: [pdf], editorContext: { data: { target: 'Original.dsn' }, attachments: [image] },
+      liveText: 'Partially written reply' },
+    { role: 'assistant', native: { responses: [{ type: 'reasoning', encrypted_content: 'opaque' }] } },
+    { role: 'tool', call: calls[0], result: { images: [image], data: { content: 'original '.repeat(1050) } } },
+  ];
+  const stored = JSON.parse(JSON.stringify(chatTranscript('complete-record', archived))).messages;
+  assert.deepEqual(stored, [{ ...archived[0], status: 'stopped' }, ...archived.slice(1)]);
+  const session = new ChatSession('skill', [chatHistoryTool], () => assert.fail('unexpected external tool'), stored);
+  let requests = 0;
+  await session.send('Continue', [], {
+    async complete(messages) {
+      if (requests++ === 0) {
+        assert.match(messages[0].text, /Original\.dsn/);
+        assert.match(messages[0].text, /Partially written reply/);
+        assert.deepEqual(messages[0].attachments, [pdf, image]);
+        assert.ok(messages.some(({ text }) => text?.includes(stored[2].result.data.content)));
+        return { role: 'assistant', calls: [
+          { id: 'original-file', name: chatHistoryTool.name, arguments: { message: 1, attachment: 1 } },
+          { id: 'exact-result', name: chatHistoryTool.name, arguments: { message: 3 } },
+        ] };
+      }
+      assert.deepEqual(messages.at(-2).result.attachments, [pdf]);
+      const page = messages.at(-1).result.data;
+      assert.equal(page.nextOffset, 8000);
+      assert.match(page.content, /original /);
+      assert.equal(page.attachments[0].saved, true);
+      return { role: 'assistant', text: 'Done' };
+    },
+  }, new AbortController().signal, () => {});
+});
+test('native project PDFs follow all tool replies using the upload input format', () => {
+  const messages = [
+    { role: 'user', text: 'Read the datasheet' },
+    { role: 'assistant', calls },
+    { role: 'tool', call: calls[0], result: { data: { path: 'Docs/datasheet.pdf' }, attachments: [pdf] } },
+    { role: 'tool', call: calls[1], result: { data: {} } },
+  ];
+  const openai = providerRequest(settings('openai'), messages, 'skill', []);
+  assert.deepEqual(openai.body.messages.slice(-3).map(({ role }) => role), ['tool', 'tool', 'user']);
+  assert.equal(openai.body.messages.at(-1).content.at(-1).file.file_data, 'data:application/pdf;base64,aGVsbG8=');
+
+  const anthropic = providerRequest(settings('anthropic'), messages, 'skill', []);
+  assert.deepEqual(anthropic.body.messages.at(-1).content.map(({ type }) => type), ['tool_result', 'tool_result', 'text', 'document']);
+
+  const gemini = providerRequest(settings('gemini'), messages, 'skill', []);
+  const parts = gemini.body.contents.at(-1).parts;
+  assert.equal(parts[1].functionResponse.id, calls[1].id);
+  assert.deepEqual(parts.at(-1).inlineData, { mimeType: pdf.mime, data: pdf.data });
+
+  const chatgpt = chatgptModule.chatGPTRequest(settings('openai'), messages, 'skill', []);
+  assert.equal(chatgpt.input.at(-2).call_id, calls[1].id);
+  assert.equal(chatgpt.input.at(-1).content.at(-1).type, 'input_file');
 });
 test('ChatGPT plan request uses stateless Responses, namespaced local tools, files and exact signed history', () => {
   const native = {
@@ -1560,7 +1861,9 @@ test('connection defaults preserve an available model and otherwise select the l
   assert.equal(defaultModel([]), '');
 });
 
-test('ChatGPT HTTP failure does not claim the model is responding and the activity records failure', async () => {
+test('ChatGPT HTTP failure does not claim the model is responding and the activity records failure', async (t) => {
+  globalThis.document = { baseURI: 'http://localhost:8080/' };
+  t.after(() => { delete globalThis.document; });
   const savedFetch = globalThis.fetch;
   const events = [];
   globalThis.fetch = async () =>
@@ -2091,6 +2394,89 @@ test('runtime instructions inject bundled library names and search priority in b
   }
 });
 
+test('live editor guidance directs validated component IDs straight to placement or library addition', () => {
+  const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
+  for (const name of ['editor-common.md', 'editor-drawing.md', 'editor-library.md', 'simulation.md']) {
+    const source = fs.readFileSync(new URL('../../src/chat/skill/' + name, import.meta.url), 'utf8');
+    assert.equal(resources['references/' + name], source.replace(/\r\n/g, '\n'));
+  }
+  const prompt = editorChatSystem({ library: false, webSearch: false });
+  assert.match(prompt, /successful tool receipt is enough to proceed/);
+  assert.match(prompt, /Read `references\/file-format.md` only when composing or patching raw XML/);
+  assert.match(prompt, /use its componentId next/);
+  for (const tool of ['build_circuit', 'wire_connections', 'auto_layout', 'set_component_values'])
+    assert.match(prompt, new RegExp('`' + tool + '`'));
+  assert.doesNotMatch(prompt, /create_ic_symbol\(includeDefinition: true\)/);
+  const create = toolSpecs.find(({ name }) => name === 'create_ic_symbol');
+  assert.match(create.description, /use the returned componentId immediately/);
+  assert.ok(!toolSpecs.find(({ name }) => name === 'place_component').parameters.required.includes('baseRevision'));
+});
+
+test('runtime instructions prompt proactive circuit memory only in project mode', () => {
+  const { editorChatSystem } = loadComponent('src/chat/prompt.ts', { './skill/resources.json': resources });
+  const context = { library: false, webSearch: false, projectBrief: 'A connector test fixture.' };
+  const prompt = editorChatSystem({ ...context, project: true });
+  assert.match(prompt, /call remember_project_note before your final reply/);
+  assert.match(prompt, /Call save_project_brief before your final reply/);
+  assert.match(prompt, /supply rails and named nets, and verified simulation findings/);
+  assert.match(prompt, /use forget_project_note on any superseded note/);
+  assert.match(prompt, /A connector test fixture/);
+  assert.doesNotMatch(editorChatSystem(context), /remember_project_note|A connector test fixture/);
+});
+
+test('automatic memory review updates the project brief and collects new notes where needed', async () => {
+  const { projectMemoryReview, reviewProjectTurn, shouldReviewProjectTurn } = loadComponent('src/chat/project-memory.ts', {
+    '../../shared/projectFiles': projectFiles,
+  });
+  const tool = (name, data, error = false) => ({
+    role: 'tool', call: { name, arguments: {} }, result: { data, error },
+  });
+  const turn = [
+    { role: 'user', status: 'complete', text: 'Use a 5 V supply.', attachments: [{ data: 'image bytes' }] },
+    tool('place_spice_control', { reference: 'V2' }),
+    tool('read_project_file', { text: 'full file contents' }),
+    tool('wire_connections', { error: 'failed wiring details' }, true),
+    { role: 'assistant', text: 'V2 now supplies 5 V.', reasoning: 'private model reasoning' },
+  ];
+  const signal = new AbortController().signal;
+  assert.equal(shouldReviewProjectTurn(turn), true);
+  assert.equal(shouldReviewProjectTurn([{ ...turn[0], status: 'stopped' }, turn.at(-1)]), false);
+  const remembered = [...turn.slice(0, -1), tool('remember_project_note', {}), turn.at(-1)];
+  assert.equal(shouldReviewProjectTurn(remembered), true);
+  assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool('forget_project_note', {}), turn.at(-1)]), false);
+  assert.equal(shouldReviewProjectTurn([...turn.slice(0, -1), tool('remember_project_note', {}, true), turn.at(-1)]), true);
+  const known = 'Pin 2 is ground.';
+  const previousBrief = 'A test fixture for connector pin mapping.';
+  const brief = 'A 5 V test fixture for connector pin mapping.';
+  const result = await reviewProjectTurn(turn, 'Driver.dsn', [known], previousBrief, {
+    async complete(messages, system, tools) {
+      assert.ok(system.startsWith(projectMemoryReview));
+      assert.deepEqual(tools, []);
+      assert.deepEqual(messages.map(({ role }) => role), ['user']);
+      const payload = JSON.parse(messages[0].text);
+      assert.equal(payload.drawing, 'Driver.dsn');
+      assert.equal(payload.brief, previousBrief);
+      assert.equal(payload.collectNotes, true);
+      assert.deepEqual(payload.savedNotes, [known]);
+      assert.deepEqual(payload.evidence.map(({ tool }) => tool), ['place_spice_control']);
+      assert.doesNotMatch(messages[0].text, /image bytes|full file contents|failed wiring details|private model reasoning/);
+      return { text: JSON.stringify({ brief, notes: ['Driver.dsn uses a 5 V supply at V2.', known, 'API key: 1234'] }) };
+    },
+  }, signal);
+  assert.deepEqual(result, { brief, notes: ['Driver.dsn uses a 5 V supply at V2.'] });
+  for (const proposed of [brief, 'x'.repeat(601)]) {
+    assert.deepEqual(await reviewProjectTurn(remembered, undefined, [], brief, {
+      async complete(messages) {
+        assert.equal(JSON.parse(messages[0].text).collectNotes, false);
+        return { text: JSON.stringify({ brief: proposed, notes: ['An extra note'] }) };
+      },
+    }, signal), { notes: [] });
+  }
+  await assert.rejects(
+    reviewProjectTurn(turn, undefined, [], '', { complete: async () => ({ text: 'a prose reply' }) }, signal),
+    SyntaxError,
+  );
+});
 
 test('existing bundled passive pin labels are preserved while generated symbols require names', () => {
   const blank = symbol.replace(/(<PIN[^>]*>)[^<]*(<\/PIN>)/g, '$1$2');

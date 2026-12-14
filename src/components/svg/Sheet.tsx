@@ -1,4 +1,6 @@
+import { uiText } from "../../i18n/uiText";
 import React, { Dispatch } from 'react';
+import i18next from 'i18next';
 import { TDrawing } from './Drawing';
 import { OperatingPointOverlay } from '../simulation/OperatingPointOverlay';
 import TDesignDetails from './DesignDetails';
@@ -48,6 +50,8 @@ import { Ruler } from '../controls/Ruler';
 import { actionSetMousePosition } from '../../state/actions/viewActions';
 import { subscribeNetlist } from '../../io/netlists/netlistSync';
 import { NetlistData } from '../../io/netlists/netlistGenerator';
+import { hierarchyDragType, hierarchyDropEvent } from '../../io/projectStorage';
+import { handleSchematicDoubleClick } from '../../io/projects';
 
 interface TSheetProps {
   sheet_name: string;
@@ -62,6 +66,7 @@ interface TSheetProps {
   display_add: boolean;
   add: DocItem;
   cursor: string;
+  paintingReferences: boolean;
   page_size: Coordinate;
   details: SheetDetails;
   hover_obj: DocItem | DocItem[];
@@ -204,7 +209,10 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   private _prevDiv: HTMLDivElement = null;
 
   // Called on component construction
+  private readonly languageChanged = () => this.forceUpdate();
+
   componentDidMount() {
+    i18next.on('languageChanged', this.languageChanged);
     this.resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
             this.setState({
@@ -245,6 +253,13 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   componentDidUpdate(prevProps: TSheetProps) {
     // Re-attach resize observer if the div ref changed
     this.attachResizeObserver();
+
+    if (this.props.paintingReferences && !prevProps.paintingReferences) {
+      // Let the dialog finish restoring focus before enabling canvas shortcuts.
+      requestAnimationFrame(() => {
+        if (this.props.paintingReferences) this._div?.focus({ preventScroll: true });
+      });
+    }
 
     if (prevProps.zoom !== this.props.zoom) {
       this.applyPendingZoomAnchor();
@@ -340,6 +355,7 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   }
 
   componentWillUnmount() {
+    i18next.off('languageChanged', this.languageChanged);
     this._prevDiv?.removeEventListener('wheel', this.onwheel);
     this.setTouchListeners(this._prevDiv, false);
     if (this._long_press_timer !== null) window.clearTimeout(this._long_press_timer);
@@ -355,21 +371,18 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
     setTimeout(() => this.props.dispatch(actionUnregisterTSheet(this)), 0);
   }
 
-  onshowItem(id: number) {
-    const item = this.props.items.find((f) => f._id === id);
-    if (item) {
-      const update = updateFactory(item);
-      const bb = update.getBoundingRect();
-
-      let scale = this.props.zoom / 100.0;
-      let offset = (this.border + 0.5) * scale;
-
-      const x = bb.x1 * scale + offset - this._div.clientWidth / 2;
-      const y = bb.y1 * scale + offset - this._div.clientHeight / 2;
-
-      this._div.scrollLeft = x;
-      this._div.scrollTop = y;
+  onshowItem(id: number, point?: Coordinate, sheet?: string) {
+    if (!this._div || (sheet && sheet !== this.props.sheet_name)) return;
+    if (!point) {
+      const item = this.props.items.find((f) => f._id === id);
+      if (!item) return;
+      const { x1, y1 } = updateFactory(item).getBoundingRect();
+      point = [x1, y1];
     }
+    const scale = this.props.zoom / 100;
+    const offset = (this.border + 0.5) * scale;
+    this._div.scrollLeft = point[0] * scale + offset - this._div.clientWidth / 2;
+    this._div.scrollTop = point[1] * scale + offset - this._div.clientHeight / 2;
   }
 
   onkeydown(e: any) {
@@ -622,16 +635,16 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
     });
     this.props.dispatch(actionSetMousePosition([x, y]));
 
-    this.props.dispatch(
-      actionEditorEvent(
-        name,
-        [x, y],
-        [x - this._mouse_drag_start[0], y - this._mouse_drag_start[1]],
-        [event_x, event_y],
-        { x: clientX, y: clientY },
-        key,
-      ),
+    const action = actionEditorEvent(
+      name,
+      [x, y],
+      [x - this._mouse_drag_start[0], y - this._mouse_drag_start[1]],
+      [event_x, event_y],
+      { x: clientX, y: clientY },
+      key,
     );
+    this.props.dispatch(name === 'ldoubleclick' && key === 0
+      ? handleSchematicDoubleClick(action) : action);
 
     if (name === 'lbuttondown' && !this._in_mouse_drag) {
       this._mouse_drag_start = [x, y];
@@ -1398,8 +1411,8 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
           borderRadius: '50px',
           border: '1px solid rgba(255, 255, 255, 0.15)',
           background: active 
-            ? 'linear-gradient(135deg, #d83b01 0%, #b83200 100%)'
-            : 'linear-gradient(135deg, #0078d4 0%, #005a9e 100%)',
+            ? "linear-gradient(135deg, #d83b01 0%, #b83200 100%)"
+            : "linear-gradient(135deg, #0078d4 0%, #005a9e 100%)",
           color: '#ffffff',
           fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
           fontSize: '14px',
@@ -1412,16 +1425,16 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
           WebkitTapHighlightColor: 'transparent',
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.transform = 'translateX(-50%) scale(1.05)';
+          e.currentTarget.style.transform = uiText("translateX(-50%) scale(1.05)");
           e.currentTarget.style.boxShadow = '0 12px 38px rgba(0, 0, 0, 0.3)';
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.transform = 'translateX(-50%) scale(1)';
+          e.currentTarget.style.transform = uiText("translateX(-50%) scale(1)");
           e.currentTarget.style.boxShadow = '0 8px 32px rgba(0, 0, 0, 0.24)';
         }}
       >
         <span style={{ fontSize: '16px' }}>{active ? '❌' : '🔍'}</span>
-        <span>{active ? 'Hide Loupe' : 'Show Loupe'}</span>
+        <span>{active ? uiText("Hide Loupe") : uiText("Show Loupe")}</span>
       </button>
     );
   }
@@ -1439,6 +1452,18 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
   ondrop(e: React.DragEvent) {
     e.preventDefault();
     const [x, y] = this.getEventLocation(e);
+
+    const linked = e.dataTransfer.getData(hierarchyDragType);
+    if (linked) {
+      try {
+        const { project, id } = JSON.parse(linked);
+        if (typeof project === 'string' && typeof id === 'string')
+          window.dispatchEvent(new CustomEvent(hierarchyDropEvent, { detail: { project, id, point: [x, y] } }));
+      } catch {
+        // Ignore malformed drag data.
+      }
+      return;
+    }
 
     // We only accept one file at a time
     if (e.dataTransfer.types.indexOf('application/json') >= 0) {
@@ -1701,7 +1726,7 @@ export class TSheet extends React.PureComponent<TSheetProps, TSheetState> {
                       scaleOrign={PIXELS_PER_MM}
                   />
                 </div>
-                <div style={{backgroundColor: '#e0e0e0', borderBottom: '1px solid #999', borderLeft: '1px solid #999'}} />
+                <div style={{backgroundColor: '#e0e0e0', borderBottom: "1px solid #999", borderLeft: "1px solid #999"}} />
                 
             <div
               className="circuit-drawing"
