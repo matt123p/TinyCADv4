@@ -9,8 +9,8 @@ const noGoogleTransport = () => Promise.reject(new Error(i18n.t('browserStorage.
 const emptyConfig = async (): Promise<UserConfig> => ({ fileId: null, libraries: [], libraryFolders: [] });
 
 abstract class RemoteWorkspace extends DriveWorkspace {
-  constructor(private provider: Exclude<RemoteProvider, 'google'>, account: string) {
-    super(() => provider + ':' + account, emptyConfig, noGoogleTransport, providerName(provider));
+  constructor(private provider: Exclude<RemoteProvider, 'google'>, private readonly accountId: string) {
+    super(() => provider + ':' + accountId, emptyConfig, noGoogleTransport, providerName(provider));
   }
 
   protected async rootFolder() {
@@ -22,7 +22,7 @@ abstract class RemoteWorkspace extends DriveWorkspace {
   }
 
   protected async requestFile(path: string, options?: RequestInit) {
-    const response = await cloudFileFetch(this.provider, path, options);
+    const response = await cloudFileFetch(this.provider, path, options, this.accountId);
     if (!response.ok) {
       if (response.status === 409 || response.status === 412)
         throw new Error(i18n.t('browserStorage.workspaceConflict'));

@@ -30,6 +30,81 @@ function setup(target = 'web', session = { account, installation: false }, dialo
 }
 
 try {
+  await test('Dropbox keeps projects and drawings separate for accounts sharing an email', async (t) => {
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const saved = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+    });
+    t.after(() => {
+      if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+      else delete globalThis.localStorage;
+    });
+    const session = { account: { id: 'dbid:A', email: 'shared@example.com' } };
+    const cloud = setup('web', session);
+    const fetchSession = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async (url, options) => {
+      if (url.pathname.endsWith('/session')) return fetchSession(url, options);
+      const id = options.headers.get('X-TinyCAD-Dropbox-Account');
+      requests.push([url.pathname, id]);
+      if (id !== session.account.id) return new Response(null, { status: 401 });
+      if (url.pathname.endsWith('/disconnect')) return new Response(null, { status: 204 });
+      // Both accounts contain the same folder, so a leaked history would resolve.
+      return Response.json({
+        entries: [{ '.tag': 'folder', name: 'Circuit', path_display: '/Circuit' }],
+        has_more: false,
+      });
+    };
+    window.dispatchEvent = () => {};
+    const drive = loadComponent('src/io/google/driveWorkspace.ts', {
+      '../../../shared/projectFiles': projectFiles,
+    });
+    const remote = loadComponent('src/io/cloud/remoteWorkspace.ts', {
+      '../google/driveWorkspace': drive,
+      '../workspace/workspacePaths': loadComponent('src/io/workspace/workspacePaths.ts', {}),
+      './cloudSession': cloud,
+      '../../i18n': { t: key => key },
+    });
+    const storage = loadComponent('src/io/cloud/storageProvider.ts', {
+      './cloudSession': cloud, './remoteWorkspace': remote,
+      '../../i18n': { t: key => key },
+    });
+    const drawings = loadComponent('src/io/recentBrowserDrawings.ts', {
+      './cloud/storageProvider': storage,
+      '../state/dispatcher/AppDispatcher': { actionMenuSetRecentFileList: files => files },
+    });
+    const recent = { operation: 'recent-project-folders' };
+    const first = await storage.connectStorage('dropbox');
+    await first.request({ operation: 'open-recent-project-folder', id: '/Circuit' });
+    const drawing = { id: 'dropbox:/Circuit/Main.dsn', name: 'Main.dsn' };
+    drawings.rememberBrowserDrawing(drawing)(() => {});
+
+    session.account = { ...session.account, id: 'dbid:B' };
+    await assert.rejects(storage.connectStorage('dropbox'), /cloudStorage.sessionExpired/);
+    assert.equal(storage.connectedStorage('dropbox'), first);
+    await storage.disconnectStorage('dropbox');
+    assert.deepEqual(requests.at(-1), ['/api/cloud-storage/dropbox/disconnect', 'dbid:A']);
+    assert.equal(storage.connectedStorage('dropbox'), undefined);
+    const second = await storage.connectStorage('dropbox');
+    assert.notEqual(second, first);
+    await assert.rejects(first.download('/Circuit/Main.dsn'), /cloudStorage.sessionExpired/);
+    await assert.rejects(first.upload({ id: '/Circuit/Main.dsn', data: new Uint8Array() }), /cloudStorage.sessionExpired/);
+    assert.deepEqual(requests.slice(-2), [
+      ['/api/cloud-storage/dropbox/files/files/download', 'dbid:A'],
+      ['/api/cloud-storage/dropbox/files/files/upload', 'dbid:A'],
+    ]);
+    assert.deepEqual(await second.request(recent), []);
+    drawings.publishRecentBrowserDrawings(files => assert.deepEqual(files, []));
+
+    await storage.disconnectStorage('dropbox');
+    session.account = { id: 'dbid:A', email: 'changed@example.com' };
+    const restored = await storage.connectStorage('dropbox');
+    assert.deepEqual(await restored.request(recent), [{ id: '/Circuit', name: 'Circuit' }]);
+    drawings.publishRecentBrowserDrawings(files => assert.deepEqual(files, [drawing]));
+  });
+
   for (const provider of ['google', 'onedrive', 'dropbox']) {
     await test(`connecting ${provider} disconnects the other two providers`, async () => {
       const cloud = setup();
@@ -54,7 +129,8 @@ try {
     await cloud.googleFileFetch('https://www.googleapis.com/drive/v3/files');
     await cloud.cloudFileFetch('google', 'drive/v3/files');
     await cloud.cloudFileFetch('onedrive', 'me/drive/root');
-    await cloud.cloudFileFetch('dropbox', 'files/list_folder');
+    await assert.rejects(cloud.cloudFileFetch('dropbox', 'files/list_folder'), /connectionFailed/);
+    await cloud.cloudFileFetch('dropbox', 'files/list_folder', {}, 'dbid:A');
     assert.deepEqual(cloud.events, ['google', 'onedrive', 'dropbox'].map((provider) =>
       ['cloud_provider_used', { cloud_provider: provider }],
     ));

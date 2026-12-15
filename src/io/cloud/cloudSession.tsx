@@ -32,19 +32,21 @@ function connectionError(provider: RemoteProvider) {
   return new Error(i18n.t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
 }
 
-function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}) {
+function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}, accountId?: string) {
   if (process.env.TARGET_SYSTEM !== 'web') throw connectionError(provider);
   const url = new URL(provider + '/' + path, api);
   if (url.origin !== api.origin || !url.pathname.startsWith(api.pathname))
     throw connectionError(provider);
   const headers = new Headers(options.headers);
   headers.set('X-TinyCAD-Cloud', '1');
+  if (provider === 'dropbox' && accountId) headers.set('X-TinyCAD-Dropbox-Account', accountId);
   return fetch(url, { ...options, headers, credentials: 'include', redirect: 'error' });
 }
 
-export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit) {
+export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit, accountId?: string) {
   return withCloudActivity(async () => {
-    const response = await cloudFetch(provider, 'files/' + path, options);
+    if (provider === 'dropbox' && !accountId) throw connectionError(provider);
+    const response = await cloudFetch(provider, 'files/' + path, options, accountId);
     if (response.ok && !usedProviders.has(provider)) {
       usedProviders.add(provider);
       trackFeature('cloud_provider_used', { cloud_provider: provider });
@@ -68,8 +70,11 @@ export async function cloudSession(provider: RemoteProvider): Promise<CloudSessi
   return response.json();
 }
 
-export async function disconnectCloud(provider: RemoteProvider) {
-  const response = await cloudFetch(provider, 'disconnect', { method: 'POST' });
+export async function disconnectCloud(provider: RemoteProvider, accountId?: string) {
+  if (provider === 'dropbox' && !accountId) return;
+  const response = await cloudFetch(provider, 'disconnect', { method: 'POST' }, accountId);
+  // A stale tab can forget its local workspace without revoking another tab's session.
+  if (provider === 'dropbox' && response.status === 401) return;
   if (!response.ok && response.status !== 404) throw connectionError(provider);
 }
 
