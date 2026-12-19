@@ -403,6 +403,7 @@ export default function BoardCanvas({
   selectedRoutes,
   route,
   airwires,
+  proposal,
   zoneFills,
   checkMarker,
   visibleCopper,
@@ -462,6 +463,7 @@ export default function BoardCanvas({
   selectedRoutes: ReadonlySet<string>;
   route: ManualRoute['path'];
   airwires?: readonly BoardAirwire[];
+  proposal?: import('../../pcb/autoRouteCandidate').RoutingEdit;
   zoneFills?: readonly CopperFeature[];
   checkMarker?: BoardPoint;
   visibleCopper: VisibleCopper;
@@ -1610,6 +1612,18 @@ export default function BoardCanvas({
             pointerEvents="none"
           />
         )}
+        {proposal && <g data-auto-route-preview="" pointerEvents="none" aria-label="Preview">
+          {proposal.addedTracks.map(t => <g key={t.id} transform={svgLengthTransform}>
+            <path d={'M' + point(t.start) + ' L' + point(t.end)} stroke="#0b3537" strokeLinecap="round"
+              strokeWidth={svgLength(t.widthNm + 180000)} />
+            <path d={'M' + point(t.start) + ' L' + point(t.end)} stroke={t.layerId === 'top' ? '#ffcb5c' : '#79dbff'}
+              strokeWidth={svgLength(t.widthNm)} strokeLinecap="round" />
+            <path d={'M' + point(t.start) + ' L' + point(t.end)} stroke="#143532" strokeWidth={2}
+              strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
+          </g>)}
+          {proposal.addedVias.map(v => <circle key={v.id} {...svgCircle(v.positionNm.x, -v.positionNm.y, v.diameterNm / 2)}
+            fill="#113738" stroke="#ffe076" strokeDasharray="3 2" strokeWidth={3} vectorEffect="non-scaling-stroke" />)}
+        </g>}
         {route.length > 0 && (
           <g pointerEvents="none">
             {route.slice(1).map(({ position, layer }, index) => (

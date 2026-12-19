@@ -88,3 +88,30 @@
   [data-board-pad]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   [data-part-body] { cursor: grab; }
 }
+
+.pcb-connection-shelf {
+  display: flex;
+  flex: 0 0 136px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  overflow: auto;
+  background: white;
+  border-top: 1px solid #adbec8;
+  color: #193845;
+  > button { flex-shrink: 0; }
+  .pcb-review-summary { display: grid; gap: 6px; min-width: 180px; }
+  .pcb-review-summary button + button { margin-left: 4px; }
+  .pcb-route-list {
+    flex: 1; overflow-y: auto; max-height: 100%;
+    > div { display: flex; gap: 6px; justify-content: space-between; align-items: center; }
+    > div:hover { background: #eff7f6; }
+  }
+  .pcb-auto-options {
+    max-height: 100%; overflow: auto;
+    summary { cursor: pointer; font-weight: 600; }
+    label { display: block; }
+    input[type=number] { width: 72px; }
+  }
+}

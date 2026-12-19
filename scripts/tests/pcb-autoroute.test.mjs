@@ -95,3 +95,32 @@ test('a locked existing via can bridge the same barrier without drilling', () =>
   const unknown = { ...board, requiredFeatures: [...board.requiredFeatures, 'unknown-constraint'] };
   assert.throws(() => api.searchConnection(unknown, kernel, ...pair), /Unsupported/);
 });
+
+function request(scope, settings = {}) {
+  return { job: crypto.randomUUID(), session: crypto.randomUUID(), scope, settings };
+}
+const wires = board => api.openConnections(api.routeGroups(board, kernel));
+test('one checked suggestion carries no models or document changes and requires the exact input', async () => {
+  const target = wires(led)[0];
+  const input = api.routingInput(led);
+  const task = request({ kind: 'connection', id: target.id });
+  const progress = [];
+  const result = await api.runAutoRoute(input, kernel, task, p => progress.push(p.phase));
+  assert.equal(input.modelAssets, undefined);
+  assert.equal(result.joined, 1, JSON.stringify(result.results));
+  assert.equal(result.total, 1);
+  assert.deepEqual(progress, ['Preparing', 'Searching', 'Refilling', 'Checking']);
+  assert.equal(result.findings.filter(f => f === 'silk-mask').length, 4);
+  assert.equal(wires(led).length, 3);
+  const accepted = await api.acceptRoutes(led, task, result);
+  assert.equal(wires(accepted).length, 2);
+  assert.equal(accepted.modelAssets, led.modelAssets);
+  assert.ok(accepted.tracks.every(t => t.netId === target.netId));
+  await assert.rejects(api.acceptRoutes(led, { ...task, session: 'other' }, result), /out of date/);
+  await assert.rejects(api.acceptRoutes(led, { ...task, settings: { allowVias: false } }, result), /out of date/);
+  await assert.rejects(api.acceptRoutes({ ...led, revision: led.revision + 1 }, task, result), /out of date/);
+  await assert.rejects(api.acceptRoutes({ ...led, title: 'different input' }, task, result), /out of date/);
+  const changed = structuredClone(result);
+  changed.edit.addedTracks[0].widthNm++;
+  await assert.rejects(api.acceptRoutes(led, task, changed), /geometry/);
+});

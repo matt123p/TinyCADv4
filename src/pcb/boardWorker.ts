@@ -4,7 +4,9 @@ import type { ProjectCircuitInput } from './boardParity';
 import type { BoardCamPreview } from './boardCam';
 import type { exportKicadBoard } from './kicadBoardExport';
 import type { BoardInspection } from './boardInspection';
-import type { BoardAirwire } from './boardAirwires';
+import type { OpenConnection } from './autoRoutePlan';
+import type { RoutingRequest, RouteCandidate, RoutingProgress } from './autoRouteCandidate';
+import { routingInput } from './autoRouteCandidate';
 import type { BoardZoneGeometry } from './boardZoneGeometry';
 import type { ManualTrackEdit } from './trackEdits';
 import type { RouteCleanupChange, RouteCleanupResult } from './routeCleanup';
@@ -22,6 +24,8 @@ function withoutModels(board: BoardDocument): BoardGeometryInput {
 }
 
 type BoardWorkerInput =
+  | { kind: 'auto-route'; board: BoardDocument; task: RoutingRequest }
+  | { kind: 'stop-auto-route' }
   | { kind: 'route'; board: BoardDocument; route: ManualRoute }
   | { kind: 'route-clearance'; board: BoardGeometryInput; route: Pick<ManualRoute, 'netId' | 'widthNm' | 'replaceTrack'> }
   | { kind: 'track-edit'; board: BoardDocument; edit: ManualTrackEdit }
@@ -37,13 +41,15 @@ type BoardWorkerInput =
 type BoardWorkerRequest = BoardWorkerInput & { id: number; measureMemory?: boolean };
 
 type BoardWorkerResponse =
+  | { id: number; kind: 'routing-progress'; progress: RoutingProgress }
+  | { id: number; kind: 'routing-result'; candidate: RouteCandidate }
   | { id: number; kind: 'routing-edit'; change: BoardRoutingEdit }
   | { id: number; kind: 'route-clearance'; geometry: RouteClearanceTransfer }
   | { id: number; kind: 'cleanup'; change: RouteCleanupChange }
   | {
       id: number;
       kind: 'geometry';
-      airwires: BoardAirwire[];
+      airwires: OpenConnection[];
       zones: BoardZoneGeometry;
     }
   | { id: number; kind: 'check'; report: BoardCheckReport; wasmMemoryBytes?: number }
@@ -69,6 +75,7 @@ export function createBoardWorker() {
     {
       resolve(data: Exclude<BoardWorkerResponse, { kind: 'error' }>): void;
       reject(error: Error): void;
+      progress?(event: RoutingProgress): void;
     }
   >();
   let closed = false;
@@ -84,6 +91,10 @@ export function createBoardWorker() {
   worker.onmessage = ({ data }: MessageEvent<BoardWorkerResponse>) => {
     const request = pending.get(data.id);
     if (!request) return;
+    if (data.kind === 'routing-progress') {
+      request.progress?.(data.progress);
+      return;
+    }
     pending.delete(data.id);
     if (data.kind === 'error') request.reject(new Error(data.error));
     else request.resolve(data);
@@ -91,12 +102,12 @@ export function createBoardWorker() {
   worker.onerror = (event) => close(event.message || 'PCB worker failed.');
   worker.onmessageerror = () => close('Could not read the PCB worker result.');
 
-  async function request(input: BoardWorkerInput) {
+  async function request(input: BoardWorkerInput, progress?: (event: RoutingProgress) => void) {
     if (closed) throw new Error('The PCB worker is closed.');
     return new Promise<Exclude<BoardWorkerResponse, { kind: 'error' }>>(
       (resolve, reject) => {
         const id = ++sequence;
-        pending.set(id, { resolve, reject });
+        pending.set(id, { resolve, reject, progress });
         try {
           worker.postMessage({ id, ...input } satisfies BoardWorkerRequest);
         } catch (error) {
@@ -109,6 +120,15 @@ export function createBoardWorker() {
 
   return {
     get closed() { return closed; },
+    async autoRoute(board: BoardDocument, task: RoutingRequest, progress: (event: RoutingProgress) => void) {
+      const result = await request({ kind: 'auto-route', board: routingInput(board), task }, progress);
+      if (result.kind !== 'routing-result' || result.candidate.request.job !== task.job ||
+          result.candidate.request.session !== task.session) throw new Error('Unexpected PCB routing result.');
+      return result.candidate;
+    },
+    stopAfterCurrent() {
+      if (!closed) worker.postMessage({ id: sequence, kind: 'stop-auto-route' } satisfies BoardWorkerRequest);
+    },
     async routeClearance(board: BoardDocument, route: Pick<ManualRoute, 'netId' | 'widthNm' | 'replaceTrack'>) {
       const result = await request({ kind: 'route-clearance', board: withoutModels(board), route });
       if (result.kind !== 'route-clearance')

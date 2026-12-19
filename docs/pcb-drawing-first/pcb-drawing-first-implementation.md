@@ -18,7 +18,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 - [x] **3** · Checked manual routing
 - [ ] **4** · Circuit integration
 - [x] **A** · Local routing engine
-- [ ] **B** · Single connection review
+- [x] **B** · Single connection review
 - [ ] **C** · Selected and remaining connections
 - [ ] **5** · Advanced tools and qualification
 - [ ] **6** · Default switch after acceptance

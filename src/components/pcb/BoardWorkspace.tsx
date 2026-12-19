@@ -1,3 +1,6 @@
+import { RouteReview } from './RouteReview';
+import type { RoutingEdit } from '../../pcb/autoRouteCandidate';
+import type { BoardAirwire } from '../../pcb/boardAirwires';
 import { DrawingShelf, starterCard } from './DrawingShelf';
 import { starterReviewedDevices } from '../../io/starterReviewedDevices';
 import { completePadConnection, padSignal, startPadConnection } from '../../pcb/padConnection';
@@ -220,6 +223,8 @@ export default function BoardWorkspace({
   const placementBoard = placementTool && placing.draft || board;
   const [shelfClosed, setShelfClosed] = useState(false);
   const [details, setDetails] = useState(false);
+  const [showConnections, setShowConnections] = useState(false);
+  const [proposal, setProposal] = useState<RoutingEdit>();
   const [layersOpen, setLayersOpen] = useState(false);
   const [loadPart, setLoadPart] = useState(false);
   const pickNumber = React.useRef(0);
@@ -346,7 +351,8 @@ export default function BoardWorkspace({
   }, []);
   const fillPaused = bottomView === 'checks' || camOpen;
   const fillPending = derive && derived?.board !== board && Boolean(
-    board.zones?.length ||
+    drawingFirst && board.footprints?.length && board.nets?.length ||
+      board.zones?.length ||
       board.jumpers?.length ||
       (board.footprints?.length &&
         (board.tracks?.length || board.vias?.length)),
@@ -588,6 +594,15 @@ export default function BoardWorkspace({
     setMeasuring(false);
     setMeasurement([]);
     setRouting(active);
+  }
+
+  function drawWire(wire?: BoardAirwire) {
+    if (!wire) return setRoutingMode(true);
+    const { start, netId } = wire;
+    const part = geometry.features.find(f => f.pads.some(p => p.netId === netId && samePoint(p.position, start)));
+    const pad = part?.pads.find(p => p.netId === netId && samePoint(p.position, start));
+    if (pad) drawFromPad(part.id, pad.id, pad.position);
+    else setRoutingMode(true, { position: start, layerId: 'top', netId });
   }
 
   function drawFromPad(componentId: string, padId: string, position: BoardPoint) {
@@ -2689,6 +2704,7 @@ export default function BoardWorkspace({
           <ToolbarButton onClick={() => {
             finishDrawingAction();
             setDetails(false);
+            setShowConnections(false);
             setShelfClosed(false);
             requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.pcb-shelf input')?.focus());
           }}>Part</ToolbarButton>
@@ -2750,9 +2766,10 @@ export default function BoardWorkspace({
         </ToolbarButton>
         {drawingFirst && <>
           <ToolbarButton disabled={busy || routing || !geometry} onClick={() => setCamOpen(true)}>Make</ToolbarButton>
-          <ToolbarButton aria-pressed={details && bottomView === 'netlist'} onClick={() => {
-            if (details && bottomView === 'netlist') setDetails(false);
-            else openBoardList('netlist');
+          <ToolbarButton aria-pressed={showConnections && !details && !routing} disabled={busy} onClick={() => {
+            finishDrawingAction();
+            setDetails(false);
+            setShowConnections(details || !showConnections);
           }}>Connections</ToolbarButton>
         </>}
         <Menu>
@@ -3141,6 +3158,7 @@ export default function BoardWorkspace({
               selectedNet={hoveredNet || selectedNet}
               selectedRoutes={new Set([...routeGroup, ...(selectedRouteId ? [selectedRouteId] : [])])}
               route={route}
+              proposal={drawingFirst && showConnections ? proposal : undefined}
               airwires={derivedResult?.airwires}
               zoneFills={derivedResult?.zones.fills}
               checkMarker={
@@ -3204,11 +3222,7 @@ export default function BoardWorkspace({
                 setHoverPad(old => old?.component === component && old?.pad === pad ? old :
                   component && pad ? { component, pad } : undefined);
               } : undefined}
-              onAirwire={drawingFirst && canPickObjects ? ({ start, netId }) => {
-                const part = geometry.features.find(f => f.pads.some(p => p.netId === netId && samePoint(p.position, start)));
-                const pad = part?.pads.find(p => p.netId === netId && samePoint(p.position, start));
-                if (pad) drawFromPad(part.id, pad.id, pad.position);
-              } : undefined}
+              onAirwire={drawingFirst && canPickObjects ? drawWire : undefined}
               onPad={(componentId, id, position) => {
                 if (deletionDraft || cleanup) return;
                 if (measuring) measureAt(position);
@@ -3630,6 +3644,12 @@ export default function BoardWorkspace({
             </>}
           </EditorDrawingStack>
           {drawingFirst && !details && !objectPick && (routing ? <div className="pcb-track-shelf">{routeControls}</div> :
+            showConnections && activeCommands && !placementTool && !copperDrawing && !textDrawing ?
+              <RouteReview board={board} session={session} source={circuitStatus}
+                wires={derivedResult?.airwires ?? (fillPending ? undefined : [])}
+                onPreview={setProposal} onDraw={drawWire}
+                onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
+                onList={() => openBoardList('netlist')} onCheck={showBoardChecks} onClose={() => setShowConnections(false)} /> :
             <DrawingShelf board={board} collapsed={shelfClosed} onCollapse={setShelfClosed}
               disabled={busy || !!trackEdit || !!deletionDraft || !!cleanup || !!textEditor}
               onPick={key => void pickPart(key)}

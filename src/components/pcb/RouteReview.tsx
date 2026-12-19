@@ -1,0 +1,166 @@
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Button } from '@fluentui/react-components';
+import type { BoardWorkspaceSession } from '../../io/boardWorkspace';
+import type { BoardDocument } from '../../pcb/board';
+import type { OpenConnection } from '../../pcb/autoRoutePlan';
+import type { AutoRouteSettings } from '../../pcb/autoRouteSearch';
+import { createBoardWorker } from '../../pcb/boardWorker';
+import { acceptRoutes } from '../../pcb/autoRouteCandidate';
+import type { RouteCandidate, RoutingEdit, RoutingProgress, RoutingRequest, RoutingScope } from '../../pcb/autoRouteCandidate';
+
+export function connectionName(board: BoardDocument, wire: OpenConnection) {
+  function label(key: string) {
+    const [id, pad] = key.split(':');
+    const part = board.footprints?.find(p => p.id === id);
+    if (!part) return board.jumpers?.find(j => j.id === id)?.reference + '.' + pad;
+    const component = board.components?.find(c => c.id === part.componentId);
+    const device = board.deviceDefinitions?.find(d => d.id === part.deviceId);
+    const definition = board.footprintDefinitions?.find(f => f.id === device?.footprintId);
+    return component?.reference + '.' + definition?.pads.find(p => p.id === pad)?.label;
+  }
+  return [board.nets?.find(n => n.id === wire.netId)?.name, label(wire.from) + ' → ' + label(wire.to)].join(' · ');
+}
+
+export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onClose, source }: {
+  board: BoardDocument;
+  session: BoardWorkspaceSession;
+  wires?: OpenConnection[];
+  onPreview(edit?: RoutingEdit): void;
+  onDraw(wire?: OpenConnection): void;
+  onLocate(wire: OpenConnection): void;
+  onList(): void;
+  onCheck(): void;
+  onClose(): void;
+  source: string;
+}) {
+  const [sessionId] = useState(() => crypto.randomUUID());
+  const [settings, setSettings] = useState<AutoRouteSettings>({});
+  const [progress, setProgress] = useState<RoutingProgress>();
+  const [candidate, setCandidate] = useState<RouteCandidate>();
+  const [message, setMessage] = useState('');
+  const [scopeLabel, setScopeLabel] = useState('');
+  const [original, setOriginal] = useState(false);
+  const [keeping, setKeeping] = useState(false);
+  const active = useRef<RoutingRequest>();
+  const worker = useRef<ReturnType<typeof createBoardWorker>>();
+  function reset(reason = '') {
+    active.current = undefined;
+    worker.current?.dispose();
+    worker.current = undefined;
+    setCandidate(undefined);
+    setProgress(undefined);
+    setKeeping(false);
+    setOriginal(false);
+    setMessage(reason);
+    onPreview(undefined);
+  }
+  useLayoutEffect(() => {
+    reset();
+    return () => {
+      active.current = undefined;
+      worker.current?.dispose();
+      onPreview(undefined);
+    };
+  }, [board, session, source]);
+
+  async function suggest(scope: RoutingScope, label: string) {
+    reset();
+    const request = { session: sessionId, job: crypto.randomUUID(), scope, settings };
+    active.current = request;
+    setScopeLabel(label);
+    setProgress({ phase: 'Preparing', attempted: 0, remaining: 0 });
+    try {
+      const job = createBoardWorker();
+      worker.current = job;
+      const result = await job.autoRoute(board, request, event => {
+        if (active.current === request) setProgress(event);
+      });
+      if (active.current !== request || session.board !== board) return;
+      setCandidate(result);
+      if (result.joined) onPreview(result.edit);
+    } catch (error) {
+      if (active.current === request) reset(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (active.current === request) {
+        worker.current?.dispose();
+        worker.current = undefined;
+        setProgress(undefined);
+      }
+    }
+  }
+
+  async function keep() {
+    const request = active.current;
+    if (!request || !candidate || keeping) return;
+    setKeeping(true);
+    try {
+      const next = await acceptRoutes(board, request, candidate);
+      if (active.current !== request) return;
+      if (session.board !== board) throw new Error('The board changed. Route again.');
+      session.commit(next);
+      reset();
+    } catch (error) {
+      if (active.current === request) reset(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const failure = candidate?.results.find(r => r.reason);
+  return <section className="pcb-connection-shelf" aria-label="Connections">
+    {progress ? <>
+      <strong role="status">{progress.phase} · {scopeLabel} · {progress.attempted} tried</strong>
+      <Button onClick={() => reset('Cancelled')}>Cancel</Button>
+    </> : candidate ? <>
+      <div className="pcb-review-summary" role="status">
+        <strong>{candidate.joined ? 'Preview' : 'No route found'} · {scopeLabel}</strong>
+        <span>{candidate.joined} of {candidate.total} connections · {(candidate.lengthNm / 1e6).toFixed(2)} mm · {candidate.edit.addedVias.length} vias</span>
+        <span>{candidate.findings.length} other findings · {candidate.remaining.length} open after Keep</span>
+      </div>
+      {!!candidate.joined && <>
+        <Button aria-pressed={original} onClick={() => {
+          setOriginal(!original);
+          onPreview(original ? candidate.edit : undefined);
+        }}>{original ? 'Show preview' : 'Show original'}</Button>
+        <Button appearance="primary" disabled={keeping || original} onClick={() => { void keep(); }}>Keep routes</Button>
+      </>}
+      <Button onClick={() => reset()}>Discard</Button>
+      {failure && <div>
+        <span>{connectionName(board, failure.wire)} · {failure.reason}</span>
+        <Button onClick={() => onLocate(failure.wire)}>Show gap</Button>
+        {!candidate.joined && <Button onClick={() => onDraw(failure.wire)}>Route by hand</Button>}
+      </div>}
+    </> : <>
+      <div className="pcb-review-summary">
+        <strong role="status">{message || (!wires ? 'Checking connections…' :
+          wires.length ? wires.length + ' open' : 'No open connections')}</strong>
+        <div><Button size="small" onClick={onClose}>Parts</Button>
+          <Button size="small" onClick={onList}>All nets</Button>
+          {!wires?.length && <Button size="small" onClick={onCheck}>Check</Button>}</div>
+      </div>
+      {wires && !wires.length && !board.sourceCircuit && <Button onClick={() => onDraw()}>Connect pads</Button>}
+      <div className="pcb-route-list">
+        {wires?.map(wire => <div key={wire.id}>
+          <Button appearance="subtle" title="Route by hand" onClick={() => onDraw(wire)}>{connectionName(board, wire)}</Button>
+          <Button size="small" onClick={() => { void suggest({ kind: 'connection', id: wire.id }, connectionName(board, wire)); }}>
+            Auto-route connection
+          </Button>
+        </div>)}
+      </div>
+      <details className="pcb-auto-options">
+        <summary>Options</summary>
+        <label>Layer <select value={settings.layers?.[0] ?? ''} onChange={event => setSettings({ ...settings,
+          layers: event.target.value ? [event.target.value as 'top' | 'bottom'] : undefined })}>
+          <option value="">All copper</option>
+          {board.copperLayers.map(l => <option key={l.id} value={l.id}>{l.id}</option>)}
+        </select></label>
+        <label><input type="checkbox" checked={settings.allowVias !== false}
+          onChange={event => setSettings({ ...settings, allowVias: event.target.checked })}/> Allow vias</label>
+        <label>Width (mm) <input type="number" placeholder="Rules" min={0.001} step={0.05}
+          onChange={event => setSettings({ ...settings, widthNm: event.target.value ? Math.round(event.target.valueAsNumber * 1e6) : undefined })}/></label>
+        <label>Effort <select value={settings.maxVisits ?? 10000}
+          onChange={event => setSettings({ ...settings, maxVisits: Number(event.target.value) })}>
+          <option value="2000">Quick</option><option value="10000">Normal</option><option value="30000">Thorough</option>
+        </select></label>
+      </details>
+    </>}
+  </section>;
+}

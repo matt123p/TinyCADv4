@@ -164,3 +164,6 @@ export { searchConnection } from '../../src/pcb/autoRouteSearch';
 export { boardAirwires } from '../../src/pcb/boardAirwires';
 export { checkBoard } from '../../src/pcb/boardChecks';
 export { padSignal, startPadConnection, completePadConnection } from '../../src/pcb/padConnection';
+export { runAutoRoute, verifyRouteChecks } from '../../src/pcb/autoRouteJob';
+export { routeGroups, openConnections } from '../../src/pcb/autoRoutePlan';
+export { acceptRoutes, routingInput } from '../../src/pcb/autoRouteCandidate';

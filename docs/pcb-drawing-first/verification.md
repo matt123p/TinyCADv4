@@ -63,3 +63,9 @@ Two offset keepouts forced a layer change. The search added one via, reported bl
 [N1 at 900 × 700](images/implemented-manual.png) · [Browser cases](../../scripts/tests/layout-browser/pcb-drawing.spec.mjs) · [Signal assignment test](../../scripts/tests/pcb-pad-connection.test.mjs)
 
 Seven focused browser cases passed including the placement regression set. The free-pad case starts with a hole and two resistors, cancels a bend, uses keyboard focus and Enter, checks clearance on the second free pad, undoes N1 and its copper together, redoes, decodes the saved file and deletes copper to reopen the airwire. The linked LED case rejects a mismatched destination, keeps the original start, finishes 5V and verifies Undo, Redo and saved geometry. Both open their saved data with the board decoder. The assignment test checks that targeting an existing net drops the provisional one. Type checking passed. The preview uses the existing manual worker for the full candidate and physical airwires for the committed board.
+
+## Milestone B · Single connection review
+
+[Preview at 900 × 700](images/implemented-proposal.png) · [Browser tests](../../scripts/tests/layout-browser/pcb-autoroute.spec.mjs)
+
+Run **Connections → Auto-route connection**. A disposable worker sends progress, validates a private edit with refill and native checks, and returns additions. Patterned copper is display-only. Show original, Discard and Keep routes were exercised on the LED file. Before Keep, the title stayed clean and Undo was disabled. One Undo removed the accepted route and Redo and reopen preserved its exact ID. Injected progress, cancellation, late messages and worker failure left manual routing usable. The headless suite rejected altered output, wrong session, changed settings, revision and input. Type checking, 184 PCB tests and six focused browser tests passed. The circuit strip entry remains part of milestone 4.

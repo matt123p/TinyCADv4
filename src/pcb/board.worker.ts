@@ -1,7 +1,8 @@
 import type { BoardWorkerRequest, BoardWorkerResponse } from './boardWorker';
 import { prepareManualRoute, prepareManualTrackEdit, prepareManualTrackClearance } from './manualBoardRouting';
 import { prepareRouteCleanupChange } from './routeCleanup';
-import { boardAirwires } from './boardAirwires';
+import { openConnections, routeGroups } from './autoRoutePlan';
+import { runAutoRoute } from './autoRouteJob';
 import { inspectBoard } from './boardInspectionJob';
 import { checkBoard } from './boardChecks';
 import { prepareCamPreview } from './boardCam';
@@ -11,9 +12,15 @@ import { boardZoneGeometry } from './boardZoneGeometry';
 import { packRouteClearance } from './routeClearanceTransfer';
 import { projectPcbKernel } from '../io/projectPcbKernel';
 
+const stopping = new Set<number>();
+
 self.addEventListener(
   'message',
   async ({ data }: MessageEvent<BoardWorkerRequest>) => {
+    if (data.kind === 'stop-auto-route') {
+      stopping.add(data.id);
+      return;
+    }
     let reply: BoardWorkerResponse;
     try {
       if (data.kind === 'kicad') {
@@ -26,7 +33,12 @@ self.addEventListener(
         return;
       }
       const kernel = await projectPcbKernel();
-      if (data.kind === 'route') {
+      if (data.kind === 'auto-route') {
+        const candidate = await runAutoRoute(data.board, kernel, data.task, progress =>
+          self.postMessage({ kind: 'routing-progress', id: data.id, progress } satisfies BoardWorkerResponse),
+          () => stopping.has(data.id));
+        reply = { id: data.id, kind: 'routing-result', candidate };
+      } else if (data.kind === 'route') {
         reply = {
           id: data.id,
           kind: 'routing-edit',
@@ -93,7 +105,7 @@ self.addEventListener(
           id: data.id,
           kind: 'geometry',
           zones,
-          airwires: boardAirwires(data.board, kernel, zones.fills, geometry),
+          airwires: openConnections(routeGroups(data.board, kernel, geometry, zones)),
         };
       }
     } catch (error) {
@@ -103,6 +115,7 @@ self.addEventListener(
         error: error instanceof Error ? error.message : String(error),
       };
     }
+    stopping.delete(data.id);
     self.postMessage(reply);
   },
 );
