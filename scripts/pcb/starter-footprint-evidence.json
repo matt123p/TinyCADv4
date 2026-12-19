@@ -211,6 +211,16 @@
       ],
       "sources": {
         "kicad": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/9.0.0/Resistor_THT.pretty/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.kicad_mod"
+      },
+      "device": {
+        "partNumber": "R-Axial-7.62",
+        "pinout": {
+          "1": "1",
+          "2": "2"
+        },
+        "referenceBoard": "examples/pcb/led-classroom/Reference/LED.dpn",
+        "pitchNm": 7620000,
+        "drillNm": 800000
       }
     },
     {
@@ -633,6 +643,16 @@
       ],
       "sources": {
         "kicad": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/9.0.0/LED_THT.pretty/LED_D5.0mm.kicad_mod"
+      },
+      "device": {
+        "partNumber": "LED-5mm",
+        "pinout": {
+          "1": "Cathode",
+          "2": "Anode"
+        },
+        "referenceBoard": "examples/pcb/led-classroom/Reference/LED.dpn",
+        "pitchNm": 2540000,
+        "drillNm": 900000
       }
     },
     {

@@ -1,3 +1,5 @@
+import { newProjectBoard } from '../../io/projectMode';
+import { drawingFirstEnabled } from '../../io/boardDrawingMode';
 import { useOpenBoards } from '../../io/useOpenBoards';
 import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
@@ -134,6 +136,13 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   useUiTextLanguage();
   const dispatch = useDispatch();
   const boards = useOpenBoards();
+  const [drawingFirst, setDrawingFirst] = useState(drawingFirstEnabled);
+  const [showBrowser, setShowBrowser] = useState(false);
+  useEffect(() => {
+    const reveal = () => setShowBrowser(true);
+    window.addEventListener(newProjectBoard, reveal);
+    return () => window.removeEventListener(newProjectBoard, reveal);
+  }, []);
   const store = useStore<docDrawing>();
   const { openOrActivate, get, remove, deactivate } = boards;
   const activeBoard = boards.tabs.find(({ id }) => id === boards.activeId);
@@ -328,7 +337,9 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
         </Suspense>
       )}
       <div className="mid-container">
-        {renderSidebar(projectSidebar)}
+        <div style={{ display: drawingFirst && activeBoard && !showBrowser && !splitBoard ? 'none' : 'contents' }}>
+          {renderSidebar(projectSidebar)}
+        </div>
         <div className="main-content-area">
           {tabs}
           {status}
@@ -378,6 +389,16 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
               onPointerDownCapture={splitBoard ? focusBoard : undefined}>
               <Suspense fallback={<div role="status">Loading PCB Design…</div>}>
                 <BoardWorkspace key={activeBoard.id + ':' + activeBoard.mount} {...activeBoard.document}
+                  drawingFirst={drawingFirst}
+                  onDrawingFirst={enabled => {
+                    const url = new URL(window.location.href);
+                    if (enabled) url.searchParams.set('pcb', 'drawing');
+                    else url.searchParams.delete('pcb');
+                    window.history.replaceState(window.history.state, '', url);
+                    setDrawingFirst(enabled);
+                  }}
+                  browserVisible={showBrowser}
+                  onBrowser={setShowBrowser}
                   rightPanelHost={pcbRightPanelHost}
                   footprintsHost={projectSidebar ? boardFootprintsRef : footprintsHost}
                   footprintsVisible={projectSidebar ? projectSidebar.visible && !!boardFootprintsRef : sidePanelVisible}

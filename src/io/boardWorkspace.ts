@@ -1,3 +1,4 @@
+import { drawingFirstEnabled } from './boardDrawingMode';
 import { BoardHistory, createBoard } from '../pcb/board';
 import type { BoardDocument, BoardOperation } from '../pcb/board';
 import type { ProjectBoardCircuit } from './projectBoardWorkspace';
@@ -228,11 +229,12 @@ export function editableBoardWorkspace(
 }
 
 export function newBoard() {
+  const [width, height] = drawingFirstEnabled() ? [40e6, 22e6] : [100e6, 80e6];
   return createBoard('Untitled PCB', 2, [
     { x: 0, y: 0 },
-    { x: 100_000_000, y: 0 },
-    { x: 100_000_000, y: 80_000_000 },
-    { x: 0, y: 80_000_000 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
   ]);
 }
 

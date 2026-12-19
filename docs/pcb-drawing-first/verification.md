@@ -41,3 +41,13 @@ New PCB and Open File work in fresh Chromium contexts at both sizes. The offline
 The workspace server test opens a direct file and creates boards in a temporary project. Naming a board activates it. The LED case opens a temporary directory via the Electron folder picker bridge, switches focus between panes and checks the title, Undo target and disk contents. Undo to the original edit clears the dirty flag while retaining a newer revision for invalidating stale work.
 
 Typecheck, 177 PCB tests and 25 project tests passed. Portable board tests passed in web and Electron renderer builds with the test bridge. Installed cloud accounts and a packaged Electron binary remain separate qualification tasks.
+
+## Milestone 2 · Drawing and placement
+
+Start a new file with `?workspace=pcb&pcb=drawing` or enable **Drawing-first preview** in the PCB overflow menu. The 40 × 22 mm starting outline applies only to new preview boards. Existing sizes and manufacturing geometry stay intact.
+
+[Blank board at 1440 × 900](images/implemented-blank.png) · [Flipped R1 and a drilled, resized board at 900 × 700](images/implemented-placed.png)
+
+Five focused Chromium cases passed. The [standalone tests](../../scripts/tests/layout-browser/pcb-drawing.spec.mjs) check Escape and right-click cancellation, reference reuse, a single embedded model, click and drag placement, arrows and Enter, rotation and flip, body dragging, holes, unsafe shrink rejection, resize and decoded file contents. The [project tests](../../scripts/tests/layout-browser/project-hierarchy.spec.mjs) pick J1 directly from the circuit strip, check V1 is absent and compare the board's screen bounds before and after Track. Neither case wrote to the original file. Type checking and all 177 PCB tests passed. The catalogue rebuild produced identical bytes on rerun. The two extra device mappings are checked against the classroom example including LED polarity.
+
+The standard editor remains available. Typed placement and independent locks use the existing Details controls. Slot and Text use Draw. These specialist controls still need the broader preview pass in milestone 5.

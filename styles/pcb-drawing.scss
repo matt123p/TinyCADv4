@@ -1,0 +1,85 @@
+.pcb-right-panel:empty { display: none; }
+.pcb-workspace[data-drawing-first] {
+  --pcb-accent: #08675c;
+  .bottom-panel-wrapper[hidden] { display: none; }
+  .pcb-toolbar > div { background: #fff; }
+  .pcb-toolbar [role=toolbar] > button {
+    font-size: 13px;
+    font-weight: 600;
+    padding-inline: 8px;
+    &:hover { background: #edf5f4; }
+    &[aria-pressed=true] { background: #d8efeb; color: var(--pcb-accent); }
+  }
+  .pcb-svg { background: #e9f1f3; }
+  .pcb-svg [data-drawing-grid] { opacity: .6; }
+  @media (max-width: 1000px) {
+    .pcb-toolbar [role=toolbar] > button { padding-inline: 5px; min-width: 28px; }
+    .pcb-toolbar [role=separator] { margin-inline: 2px; }
+  }
+  .pcb-drawing-layout[data-routing] { padding-block-start: 0; }
+  .pcb-shelf, .pcb-track-shelf {
+    display: flex;
+    border-top: 1px solid #c2d0d5;
+    box-sizing: border-box;
+    background: #fff;
+    flex: 0 0 136px;
+    min-height: 0;
+    overflow: auto;
+  }
+  .pcb-shelf[data-collapsed=true] { flex-basis: 38px; }
+  .pcb-track-shelf .pcb-route-controls { position: static; max-height: none; width: 100%; }
+  .pcb-shelf-heading {
+    display: flex; flex-direction: column;
+    width: clamp(148px, 20%, 225px);
+    justify-content: center;
+    gap: 12px;
+    flex: none;
+    padding-inline: 18px;
+    box-sizing: border-box;
+    button { font-size: 16px; justify-content: flex-start; }
+    input { min-width: 0; }
+  }
+  .pcb-part-cards {
+    display: flex; flex: 1; gap: 10px;
+    padding: 10px 14px 10px 2px;
+    align-items: center;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    > button {
+      cursor: grab;
+      flex: 0 0 clamp(147px, 30%, 212px);
+      height: 96px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-radius: 7px;
+      border: 1px solid #b4cacf;
+      background: white;
+      color: #183242;
+      scroll-snap-align: start;
+      min-width: 0;
+      gap: 4px;
+      font: inherit;
+      box-shadow: 0 2px 3px #11383d0d;
+      &:hover, &:focus-visible { background: #f1fcfa; border-color: var(--pcb-accent); }
+      &:disabled { opacity: .55; cursor: default; }
+      small, strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      svg { width: 80%; height: 38px; pointer-events: none; }
+      small { color: #4f6370; }
+    }
+  }
+  .pcb-action-line {
+    display: flex; align-items: center; gap: 12px;
+    background: white; color: #2d4955;
+    border-bottom: 1px solid #ccdadf;
+    flex: 0 0 38px;
+    padding-inline: 14px;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow-x: auto;
+    > :nth-child(2) { flex: 1; }
+    [role=alert] { color: #a42222; }
+    button { flex: none; }
+  }
+}

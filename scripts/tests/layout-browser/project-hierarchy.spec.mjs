@@ -4973,7 +4973,7 @@ test('keeps independent schematic tabs and saves a dirty inactive drawing', asyn
   }
 });
 
-async function openLedProject(page, info) {
+async function openLedProject(page, info, drawing = false) {
   const folder = info.outputPath('LED');
   await cp('examples/pcb/led-classroom/Exercise', folder, { recursive: true });
   const file = path.join(folder, 'LED.dpn');
@@ -4984,7 +4984,7 @@ async function openLedProject(page, info) {
   }, () => undefined, {
     showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }),
   });
-  await page.goto(app.baseURL);
+  await page.goto(app.baseURL + (drawing ? '?pcb=drawing' : ''));
   page.setDefaultTimeout(8000);
   await page.waitForFunction(() => !!window.hierarchyTestMenu);
   await page.evaluate(() => window.hierarchyTestMenu('file-open-project-folder'));
@@ -5051,3 +5051,28 @@ test('drawing-first focus keeps the two LED documents independent', async ({ pag
   await expect(page).toHaveTitle(/LED\.dpn$/);
   expect(await readFile(file)).toEqual(original);
 });
+
+for (const width of [1440, 900]) {
+  test('PCB preview places J1 in one click and keeps the camera at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
+    const { file, original, writes } = await openLedProject(page, info, true);
+    await page.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
+    const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
+    const shelf = page.getByRole('region', { name: 'Circuit', exact: true });
+    const profile = canvas.locator('[data-board-profile]').first();
+    await expect(shelf.getByRole('button', { name: /^Place / })).toHaveCount(3);
+    await expect(shelf).not.toContainText('V1');
+    const bounds = await profile.boundingBox();
+    await shelf.getByRole('button', { name: 'Place J1' }).click();
+    await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+    await clickPcbPoint(canvas, 7, 9);
+    await expect(shelf.getByRole('button', { name: 'Locate J1' })).toBeVisible();
+    await expect(canvas.locator('[data-component]')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Track', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cancel track', exact: true })).toBeVisible();
+    expect(await profile.boundingBox()).toEqual(bounds);
+    await page.keyboard.press('Escape');
+    expect(writes).toEqual([]);
+    expect(await readFile(file)).toEqual(original);
+  });
+}

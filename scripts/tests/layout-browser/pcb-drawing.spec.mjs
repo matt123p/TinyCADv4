@@ -1,0 +1,132 @@
+import { expect, test } from '@playwright/test';
+import { serveLayoutApp } from './serve-app.mjs';
+import { clickPcbPoint } from './pcb-controls.mjs';
+import { layoutRuntime } from '../../lib/layout-runtime.mjs';
+
+let app;
+test.beforeAll(async () => {
+  test.setTimeout(120000);
+  app = await serveLayoutApp();
+});
+test.afterAll(() => app?.close());
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+async function screen(canvas, x, y) {
+  return canvas.evaluate((svg, [x, y]) => {
+    const p = new DOMPoint(x * 1e6, -y * 1e6).matrixTransform(svg.querySelector('[data-svg-drawing]').getScreenCTM());
+    return [p.x, p.y];
+  }, [x, y]);
+}
+
+async function draft(page) {
+  let file;
+  await page.exposeFunction('writeDrawingBoard', data => { file = Uint8Array.from(data); });
+  await page.exposeFunction('readDrawingBoard', () => [...file]);
+  await page.addInitScript(() => {
+    const handle = {
+      name: 'Test.dpn',
+      getFile: async () => new File([Uint8Array.from(await window.readDrawingBoard())], 'Test.dpn'),
+      createWritable: async () => ({
+        write: bytes => window.writeDrawingBoard([...bytes]), close: async () => {}, abort: async () => {},
+      }),
+    };
+    window.showSaveFilePicker = async () => handle;
+    window.showOpenFilePicker = async () => [handle];
+  });
+  await page.route('**/*', route => route.request().url().startsWith(app.baseURL) ? route.continue() : route.abort());
+  await page.goto(app.baseURL + '?workspace=pcb&pcb=drawing');
+  const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
+  await expect(canvas).toBeVisible();
+  await expect(button(page, 'Place Resistor')).toBeVisible();
+  return { canvas, file: () => file };
+}
+
+for (const width of [1440, 900]) {
+  test('place, drag, rotate, flip, resize and drill at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
+    const { canvas, file } = await draft(page);
+    const profile = canvas.locator('[data-board-profile]');
+    await page.screenshot({ path: info.outputPath('blank.png') });
+    const bounds = await profile.boundingBox();
+    expect(bounds.width).toBeGreaterThan(width * 0.55);
+    await expect(page.getByRole('region', { name: 'Board properties' })).toBeHidden();
+    await button(page, 'Place Resistor').click();
+    const preview = canvas.locator('[data-placement-preview]');
+    await expect(preview).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(preview).toHaveCount(0);
+    await expect(button(page, 'Undo')).toBeDisabled();
+    await button(page, 'Place LED').click();
+    await expect(preview).toBeVisible();
+    await canvas.click({ button: 'right' });
+    await expect(preview).toHaveCount(0);
+    await button(page, 'Place Resistor').click();
+    await expect(preview).toBeVisible();
+    await page.keyboard.press('r');
+    await page.keyboard.press('f');
+    await clickPcbPoint(canvas, 12, 10);
+    const component = canvas.locator('[data-component]');
+    await expect(component).toHaveCount(1);
+    await expect(preview).toHaveCount(0);
+    expect(await profile.boundingBox()).toEqual(bounds);
+    const pad = component.locator('[data-board-pad]').first();
+    const box = await component.locator('[data-part-body]').boundingBox();
+    const firstPad = await pad.boundingBox();
+    const scale = bounds.width / 40;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + scale * 2, box.y + box.height / 2, { steps: 6 });
+    await expect(canvas.locator('[data-footprint-move-preview]')).toHaveCount(1);
+    await page.mouse.up();
+    await expect.poll(async () => Math.round(((await pad.boundingBox()).x - firstPad.x) / scale)).toBe(2);
+    await button(page, 'Hole').click();
+    await clickPcbPoint(canvas, 4, 5);
+    await expect(canvas.locator('[data-board-opening]').first()).toBeVisible();
+    const resize = async (x, y) => {
+      const handle = await canvas.locator('[data-resize-board]').boundingBox();
+      await page.mouse.move(handle.x + 8, handle.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(...await screen(canvas, x, y), { steps: 5 });
+      await page.mouse.up();
+    };
+    await resize(8, 0);
+    await expect(page.getByRole('alert')).toContainText('Move');
+    await resize(36, 1);
+    await expect(page.getByText('36 × 21 mm')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('placed.png') });
+    expect(file()).toBeUndefined();
+    await button(page, 'Save').click();
+    await expect(page).toHaveTitle('TinyCAD - Test.dpn');
+    const api = await layoutRuntime();
+    const board = await api.decodeBoard(file());
+    expect(board.components.map(c => c.reference)).toEqual(['R1']);
+    expect(board.footprints).toMatchObject([{ side: 'bottom', rotationMicrodegree: 90e6, positionNm: { x: 14e6, y: 10e6 } }]);
+    expect(board.mechanicalHoles[0].widthNm).toBe(3e6);
+    expect(board.modelAssets).toHaveLength(1);
+  });
+}
+
+test('shelf drag and keyboard placement each create exactly one part', async ({ page }) => {
+  const { canvas, file } = await draft(page);
+  const [x, y] = await screen(canvas, 7, 9);
+  const rect = await canvas.boundingBox();
+  await button(page, 'Place Connector').dragTo(canvas, { targetPosition: { x: x - rect.x, y: y - rect.y } });
+  const parts = canvas.locator('[data-component]');
+  await expect(parts).toHaveCount(1);
+  await button(page, 'Place LED').click();
+  await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(parts).toHaveCount(2);
+  await button(page, 'Undo').click();
+  await expect(parts).toHaveCount(1);
+  await button(page, 'Redo').click();
+  await expect(parts).toHaveCount(2);
+  await button(page, 'Save').click();
+  await expect(page).toHaveTitle('TinyCAD - Test.dpn');
+  const api = await layoutRuntime();
+  const board = await api.decodeBoard(file());
+  expect(board.components.map(c => c.reference)).toEqual(['J1', 'D1']);
+  expect(board.footprints[0].positionNm).toEqual({ x: 7e6, y: 9e6 });
+  expect(board.footprints[1].positionNm.x).toBeGreaterThan(20e6);
+});

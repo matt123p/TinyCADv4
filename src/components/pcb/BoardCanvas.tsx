@@ -13,7 +13,7 @@ import type {
 } from '../../pcb/boardPlacement';
 import { placeFootprintPoint } from '../../pcb/footprint';
 import type { FootprintPlacement } from '../../pcb/footprint';
-import { isBoardPoint, samePoint } from '../../pcb/geometry';
+import { isBoardPoint, pointInPolygon, samePoint } from '../../pcb/geometry';
 import BoardPlacementPreview from './BoardPlacementPreview';
 import type { BoardPoint } from '../../pcb/geometry';
 import type { ManualRoute } from '../../pcb/manualBoardRouting';
@@ -75,6 +75,7 @@ export interface PlacementPreview {
 export interface BoardCanvasHandle {
   zoom: SvgViewportHandle['zoom'];
   focus(): void;
+  clearPointer(): void;
   fit(points?: readonly BoardPoint[]): void;
 }
 
@@ -291,9 +292,10 @@ const ZoneCopper = React.memo(function ZoneCopper({
 });
 
 const PlacedFootprint = React.memo(function PlacedFootprint({
-  feature, margin, selected, inGroup, selectedPad, selectedNet, visibleCopper, picking, pickableLayers, hovered, hoveredPad, hoveredPadLayer,
+  feature, definition, margin, selected, inGroup, selectedPad, selectedNet, visibleCopper, picking, pickableLayers, hovered, hoveredPad, hoveredPadLayer,
 }: {
   feature: ReturnType<typeof boardPlacementView>['features'][number];
+  definition?: EmbeddedFootprint;
   margin: number;
   selected: boolean;
   inGroup: boolean;
@@ -317,8 +319,10 @@ const PlacedFootprint = React.memo(function PlacedFootprint({
         locked: placement.locked || placement.positionLocked || placement.rotationLocked,
       } satisfies BoardPickTarget) : undefined,
     });
+  const body = definition?.graphics?.find(item => item.layer === 'F.Fab' && item.kind === 'rect');
+  const transform = placementTransform(placement.positionNm, placement.rotationMicrodegree, placement.side);
   const padFill = (padId: string, highlighted: boolean, layer: CopperLayer['id']) => highlighted
-    ? netHighlight : selected && padId === selectedPad ? '#af242e' : copperColor(layer);
+    ? netHighlight : selected && padId === selectedPad ? '#af242e' : definition ? '#ffc36f' : copperColor(layer);
 
   return (
     <g data-component={id} data-component-selected={selected || undefined}
@@ -328,6 +332,14 @@ const PlacedFootprint = React.memo(function PlacedFootprint({
       } satisfies BoardPickTarget) : undefined}
       data-selection-outline={hovered ? 'hover' : undefined}
       data-placement-group={inGroup || undefined}>
+      {body?.kind === 'rect' && visible(placement.side) &&
+        <g transform={transform} pointerEvents={pickableLayers.has(copperBoardLayer(placement.side)) ? 'all' : 'none'}>
+          <rect data-part-body="" transform={svgLengthTransform} fill="#073931" fillOpacity={0.6}
+            stroke={selected || hovered ? '#f9eb75' : '#76b2a3'} strokeWidth={1.5} vectorEffect="non-scaling-stroke"
+            strokeDasharray={placement.side === 'bottom' ? '4 3' : undefined}
+            x={svgLength(Math.min(body.start.x, body.end.x))} y={svgLength(-Math.max(body.start.y, body.end.y))}
+            width={svgLength(Math.abs(body.end.x - body.start.x))} height={svgLength(Math.abs(body.end.y - body.start.y))} />
+        </g>}
       {copper.filter(({ layerId }) => visible(layerId)).map(({ layerId, netId, padId, label, shape }) => {
         const highlighted = !!netId && netId === selectedNet;
         return (
@@ -344,6 +356,13 @@ const PlacedFootprint = React.memo(function PlacedFootprint({
           />
         );
       })}
+      {definition && <g transform={transform} pointerEvents="none">
+        {definition.pads.map(({ id, positionNm, stack }) => stack?.drill &&
+          copper.some(land => land.padId === id && visible(land.layerId)) &&
+          <g transform={svgTranslation(positionNm.x, -positionNm.y)} key={id}>
+            <PadShapeDrawing shape={{ ...stack.drill, kind: 'capsule' }} colour="#10382f"/>
+          </g>)}
+      </g>}
       {!copper.length && visible(placement.side) && pads.map(({ id: padId, position, netId, label }) => {
         const highlighted = !!netId && netId === selectedNet;
         return (
@@ -366,6 +385,7 @@ export default function BoardCanvas({
   selectedCopper,
   onSelectCopper,
   onSelectArtwork,
+  drawingFirst, onResizeBoard,
   onMoveGraphic,
   copperDrawing,
   textDrawing,
@@ -414,6 +434,8 @@ export default function BoardCanvas({
   selectedCopper?: CopperObject;
   onSelectCopper(target: CopperObject): void;
   onSelectArtwork(target: BoardPickTarget): void;
+  drawingFirst?: boolean;
+  onResizeBoard?(corner: BoardPoint): void;
   onMoveGraphic(target: CopperObject | BoardPickTarget, offset: BoardPoint): void;
   copperDrawing?: {
     points: readonly BoardPoint[];
@@ -500,6 +522,8 @@ export default function BoardCanvas({
     setCanvasCopperHover(undefined);
     setCanvasArtworkHover(undefined);
   }, [pickableLayers]);
+  const resizePointer = useRef<number>();
+  const [corner, setCorner] = useState<BoardPoint>();
   const profileBounds = boundsOf(geometry.profile.outer);
   const margin = Math.max(profileBounds.right - profileBounds.left, profileBounds.bottom - profileBounds.top) * 0.06;
   const datum = board.annotations?.datum;
@@ -522,6 +546,7 @@ export default function BoardCanvas({
       const padding = Math.max(extent * 0.12, margin * 0.75, 1_000_000);
       viewport.current?.fit([left - padding, top - padding, right - left + 2 * padding, bottom - top + 2 * padding]);
     },
+    clearPointer() { viewport.current?.clearPointer(); },
     focus() {
       drawing.current?.focus({ preventScroll: true });
     },
@@ -626,6 +651,11 @@ export default function BoardCanvas({
     .some((layer) => !hiddenLayers.has(layer));
   const apertures = useMemo(() => showApertures ? boardCopperGeometry(board).apertures : [],
     [board, showApertures]);
+  const partDefinitions = useMemo(() => {
+    const definitions = new Map(board.footprintDefinitions?.map(f => [f.id, f]));
+    return new Map(board.deviceDefinitions?.map(d => [d.id, definitions.get(d.footprintId)]));
+  }, [board.footprintDefinitions, board.deviceDefinitions]);
+
   const artwork = useMemo(() => {
     const devices = new Map(board.deviceDefinitions?.map((device) => [device.id, device]));
     const definitions = new Map(board.footprintDefinitions?.map((definition) => [definition.id, definition]));
@@ -745,6 +775,8 @@ export default function BoardCanvas({
       ? placement.positionNm
       : undefined;
     if (!isBoardPoint(origin)) return;
+    const invalid = drawingFirst && (pointInPolygon(origin, geometry.profile.outer) !== 'inside' ||
+      geometry.profile.holes.some(hole => pointInPolygon(origin, hole) !== 'outside'));
     if (
       original &&
       original.side === placement.side &&
@@ -760,7 +792,10 @@ export default function BoardCanvas({
         estimates={estimates}
         scale={margin}
       >
-        <g opacity={0.65} transform={placementTransform(origin, placement.rotationMicrodegree, placement.side)}>
+        {invalid && <path data-invalid-placement="" transform={svgTranslation(origin.x, -origin.y)}
+          d={`M${-margin} ${-margin}L${margin} ${margin} M${-margin} ${margin}L${margin} ${-margin}`}
+          stroke="#e25034" strokeWidth={3} vectorEffect="non-scaling-stroke" />}
+        <g opacity={invalid ? 0.3 : drawingFirst ? 0.95 : 0.65} transform={placementTransform(origin, placement.rotationMicrodegree, placement.side)}>
           <FootprintPreviewDrawing footprint={footprint} padScale={margin / 4} />
         </g>
       </BoardPlacementPreview>
@@ -775,6 +810,8 @@ export default function BoardCanvas({
   }
 
   function cancelGesture() {
+    resizePointer.current = undefined;
+    setCorner(undefined);
     const current = shapeDrag.current ?? gesture.current;
     shapeDrag.current = undefined;
     setGraphicDrag(undefined);
@@ -831,6 +868,14 @@ export default function BoardCanvas({
         if (event.button !== 0) return;
         suppressClick.current = false;
         const target = event.target as Element;
+        if (onResizeBoard && target.closest('[data-resize-board]')) {
+          event.preventDefault();
+          resizePointer.current = event.pointerId;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.currentTarget.focus();
+          suppressClick.current = true;
+          return;
+        }
         const referenceId = target.closest('[data-footprint-reference-handle]')?.getAttribute('data-footprint-reference-handle');
         const reference = referenceId && referenceHandles.find(({ target }) => target.id === referenceId);
         if (selectionEnabled && reference) {
@@ -880,6 +925,11 @@ export default function BoardCanvas({
         };
       }}
       onPointerMove={(event) => {
+        if (resizePointer.current === event.pointerId) {
+          const point = pointerOnCanvas(event, true);
+          if (point) setCorner(snapShape(point.x, point.y));
+          return;
+        }
         const shape = shapeDrag.current;
         if (shape?.pointer === event.pointerId) {
           if (!(event.buttons & 1)) {
@@ -937,6 +987,15 @@ export default function BoardCanvas({
           previous?.padId === next?.padId && previous?.padLayer === next?.padLayer && previous?.routeId === next?.routeId ? previous : next);
       }}
       onPointerUp={(event) => {
+        if (resizePointer.current === event.pointerId) {
+          const point = pointerOnCanvas(event, true);
+          cancelGesture();
+          if (point && corner) {
+            viewport.current?.hold();
+            onResizeBoard?.(snapShape(point.x, point.y));
+          }
+          return;
+        }
         const shape = shapeDrag.current;
         if (shape?.pointer === event.pointerId && event.button === 0) {
           const location = suppressClick.current && pointerOnCanvas(event, true);
@@ -998,7 +1057,10 @@ export default function BoardCanvas({
           const location = pointerOnCanvas(event);
           if (!location) return;
           event.stopPropagation();
-          if (copperDrawing.shape !== 'rectangle' && copperDrawing.shape !== 'ellipse' && copperDrawing.shape !== 'round-hole') {
+          if (drawingFirst && copperDrawing.shape === 'round-hole') {
+            const p = copperDrawing.snap(location.x, location.y);
+            copperDrawing.finish([p, { x: p.x + 1500000, y: p.y }]);
+          } else if (copperDrawing.shape !== 'rectangle' && copperDrawing.shape !== 'ellipse' && copperDrawing.shape !== 'round-hole') {
             copperDrawing.add(copperDrawing.snap(location.x, location.y), event.detail > 1);
           }
           return;
@@ -1021,7 +1083,7 @@ export default function BoardCanvas({
       tabIndex={0}
       aria-label="Board drawing"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && (gesture.current || shapeDrag.current)) {
+        if (event.key === 'Escape' && (gesture.current || shapeDrag.current || resizePointer.current !== undefined)) {
           cancelGesture();
           event.preventDefault();
           return;
@@ -1099,6 +1161,7 @@ export default function BoardCanvas({
         editorWheel
         scrollbars
         gridSpacing={gridSpacing}
+        gridOverBoard={drawingFirst}
         rulerUnits={showRulers ? { unitsPerMillimeter: 1_000_000, yUp: true } : undefined}
         viewportRef={viewport}
         fit={[
@@ -1136,20 +1199,43 @@ export default function BoardCanvas({
           }
           onLocation(x, y);
         }}
-        renderUnderlay={(project, scale) => (
-          // Rasterize the outline in display pixels so large board coordinates cannot clip its edges.
+        renderUnderlay={(project, scale) => {
+          const [left, top] = project(profileBounds.left, profileBounds.top);
+          const [right, bottom] = project(corner?.x ?? profileBounds.right, corner ? -corner.y : profileBounds.bottom);
+          return <>
+          {/* Rasterize the outline in display pixels so large board coordinates cannot clip its edges. */}
           <path data-board-profile=""
             d={[geometry.profile.outer, ...geometry.profile.holes].map((contour) =>
               'M' + contour.map(({ x, y }) => project(x, -y).join(',')).join(' L') + ' Z',
             ).join(' ')}
-            fill="#e9edf0"
-            fillOpacity={gridSpacing ? 0.48 : undefined}
+            fill={drawingFirst ? '#104f48' : '#e9edf0'}
+            fillOpacity={drawingFirst ? 0.96 : gridSpacing ? 0.48 : undefined}
             fillRule="evenodd"
             stroke={hiddenLayers.has('Edge.Cuts') ? 'none' : '#445464'}
             strokeWidth={Math.max(1, margin * 0.065 * scale)}
             pointerEvents="none"
           />
-        )}
+          {drawingFirst && !board.footprints?.length && !board.mechanicalHoles?.length && !placementActive &&
+            !copperDrawing && !textDrawing && !routingSnap && !board.tracks?.length && !board.annotations?.graphics?.length &&
+            onResizeBoard && !corner && <g pointerEvents="none" textAnchor="middle" fill="white">
+              <text x={(left + right) / 2} y={(top + bottom) / 2} fontWeight="600" fontSize="18">
+                {board.components?.length ? 'Pick a circuit part below' : 'Pick a part or draw a hole'}
+              </text>
+              <text x={(left + right) / 2} y={(top + bottom) / 2 + 24} fontSize="13">Drag the lower right corner to resize</text>
+            </g>}
+          {onResizeBoard && <>
+            {corner && <g pointerEvents="none">
+              <path d={'M' + left + ' ' + top + 'H' + right + 'V' + bottom + 'H' + left + 'Z'}
+                fill="none" stroke="#f6ac42" strokeDasharray="6 4" strokeWidth={2} />
+              <text x={right - 12} y={bottom - 12} textAnchor="end" fill="#112d37" stroke="white" strokeWidth={3} paintOrder="stroke">
+                {(corner.x - profileBounds.left) / 1e6} × {(-corner.y - profileBounds.top) / 1e6} mm
+              </text>
+            </g>}
+            <rect data-resize-board="" x={right - 8} y={bottom - 8} width={16} height={16} rx={3}
+              pointerEvents="all" cursor="nwse-resize" stroke="#09554e" strokeWidth={2} fill="white" />
+          </>}
+          </>;
+        }}
         renderDrawingOverlay={textEditor || copperDrawing || selectionEnabled && (areaEditing || holeEditing || referenceHandles.length) ? (units, visible) => {
           if (textEditor) return <BoardInlineTextEditor {...textEditor} units={units} visible={visible} />;
           if (copperDrawing) return drawPoint && shapeDrag.current && drawingPreview(shapeDrag.current.start, drawPoint);
@@ -1356,7 +1442,7 @@ export default function BoardCanvas({
           <path
             key={netId + ':' + index}
             transform={svgLengthTransform} d={'M' + point(start) + ' L' + point(end)}
-            stroke={netId === selectedNet ? netHighlight : '#64768a'}
+            stroke={netId === selectedNet ? netHighlight : drawingFirst ? '#daffef' : '#64768a'}
             fill="none"
             strokeWidth={1.25}
             strokeDasharray="4 4"
@@ -1370,6 +1456,7 @@ export default function BoardCanvas({
             const highlightedNet = selectedNet && lands.some(({ netId }) => netId === selectedNet)
               ? selectedNet : '';
             const footprint = <PlacedFootprint key={feature.id} feature={feature} margin={margin}
+              definition={drawingFirst ? partDefinitions.get(feature.placement.deviceId) : undefined}
               selected={feature.id === selected} inGroup={group.has(feature.id)}
               selectedPad={feature.id === selected ? selectedPad : undefined}
               selectedNet={highlightedNet} visibleCopper={visibleCopper} picking={picking} pickableLayers={pickableLayers}
@@ -1397,7 +1484,7 @@ export default function BoardCanvas({
             } : placement.positionNm, placement.rotationMicrodegree, placement.side)}
             pointerEvents={canPickOnLayers(pickableLayers, target) && (picking || selectionEnabled) ? 'visiblePainted' : 'none'}>
             <FootprintArtwork item={graphic} highlighted={selectedSilk === target.id}
-              layerColor={boardLayerById.get(artworkLayer).color} />
+              layerColor={drawingFirst && artworkLayer.endsWith('SilkS') ? '#f0fff5' : boardLayerById.get(artworkLayer).color} />
             {(hoveredObject?.id === target.id || canvasArtworkHover === target.id) && <FootprintArtwork item={graphic} hoverOutline />}
           </g>
         ))}

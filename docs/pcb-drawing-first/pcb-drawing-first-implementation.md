@@ -14,7 +14,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 
 - [x] **0** · Reproduced the blocked New and Open, the lost J1 click and the camera movement at both viewport sizes. [Command inventory and test evidence](verification.md)
 - [x] **1** · Standalone and project entry. [Save, conflict and focus checks](verification.md#milestone-1--file-entry-and-history)
-- [ ] **2** · Drawing and placement
+- [x] **2** · Drawing and placement. [Screenshots and five interaction checks](verification.md#milestone-2--drawing-and-placement)
 - [ ] **3** · Checked manual routing
 - [ ] **4** · Circuit integration
 - [ ] **A** · Local routing engine
@@ -57,10 +57,10 @@ Each row is a reviewable increment. Land tests with the change. Use one developm
 
 ### 2 · Make every visible part placeable
 
-- [ ] Build the [proposed drawing surface](images/concept-blank.png) around a stable camera, labelled tools, an editable outline and a collapsible parts strip. Keep status and tool changes from resizing or refitting the drawing. Use the existing board coordinates, transforms and snapping. Trial the example's 40 × 22 mm rectangle on new files only.
-- [ ] Replace separate selection and placement flags with one active interaction. Picking a part immediately shows its footprint. Click to place or drag and release. Include rotation, flip, typed positions, arrow keys, body dragging, locks, invalid previews, Esc and right-click. Preserve grab offset and commit exactly once. Add direct outline resizing, holes, slots and text.
-- [ ] Populate search and quick picks from the [starter catalogue](../../src/pcb/starterCatalogue.ts). The current bundle has 115 shapes and 21 device records. Add reviewed electrical mappings for `axial-762` and `led-radial-5` alongside the existing `jst-xh-2-vertical`. Check pin 1, polarity, drill, pitch, licence and provenance in the [catalogue generator](../../scripts/pcb/build-starter-library.mjs) and [tests](../../scripts/tests/pcb-starter-footprints.test.mjs).
-- [ ] For standalone placement, combine device embedding, reference allocation and [validated placement](../../src/pcb/boardPlacement.ts) into one candidate. Cancelling leaves no component, orphan asset or consumed reference. For a linked part, resolve its existing identity instead of allocating a duplicate.
+- [x] Build the [proposed drawing surface](images/concept-blank.png) around a stable camera, labelled tools, an editable outline and a collapsible parts strip. Keep status and tool changes from resizing or refitting the drawing. Use the existing board coordinates, transforms and snapping. Trial the example's 40 × 22 mm rectangle on new files only.
+- [x] Replace separate selection and placement flags with one active interaction. Picking a part immediately shows its footprint. Click to place or drag and release. Include rotation, flip, typed positions, arrow keys, body dragging, locks, invalid previews, Esc and right-click. Preserve grab offset and commit exactly once. Add direct outline resizing, holes, slots and text.
+- [x] Populate search and quick picks from the [starter catalogue](../../src/pcb/starterCatalogue.ts). The bundle now has 115 shapes and 23 device records. Add reviewed electrical mappings for `axial-762` and `led-radial-5` alongside the existing `jst-xh-2-vertical`. Check pin 1, polarity, drill, pitch, licence and provenance in the [catalogue generator](../../scripts/pcb/build-starter-library.mjs) and [tests](../../scripts/tests/pcb-starter-footprints.test.mjs).
+- [x] For standalone placement, combine device embedding, reference allocation and [validated placement](../../src/pcb/boardPlacement.ts) into one candidate. Cancelling leaves no component, orphan asset or consumed reference. For a linked part, resolve its existing identity instead of allocating a duplicate.
 
 ### 3 · Make manual routing the foundation
 

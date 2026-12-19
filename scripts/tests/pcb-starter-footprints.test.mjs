@@ -78,7 +78,26 @@ test('the starter generator reproduces native footprints with embedded STEP byte
   );
   assert.equal(stored.size, entries.variants.length);
   const suppliedDevices = await api.readStarterDevices(db);
-  assert.equal(suppliedDevices.length, 21);
+  assert.equal(suppliedDevices.length, 23);
+  for (const [id, pinNames, pitch, drill] of [
+    ['led-radial-5', ['Cathode', 'Anode'], 2540000, 900000],
+    ['axial-762', ['1', '2'], 7620000, 800000],
+    ['jst-xh-2-vertical', ['Pin 1', 'Pin 2'], 2500000, 1000000],
+  ]) {
+    const footprint = stored.get(id).footprint.definition;
+    const { definition } = suppliedDevices.find(({ definition }) =>
+      definition.footprint.definitionDigest === footprint.definitionDigest);
+    const [first, second] = footprint.pads;
+    assert.equal(second.positionNm.x - first.positionNm.x, pitch);
+    assert.equal(definition.license, 'CC0-1.0');
+    for (const [index, pad] of footprint.pads.entries()) {
+      assert.equal(pad.label, String(index + 1));
+      assert.equal(pad.stack.drill.widthNm, drill);
+      assert.equal(pad.stack.drill.plated, true);
+      const assignment = definition.assignments.find(a => a.padId === pad.id);
+      assert.equal(definition.terminals.find(t => t.id === assignment.signalId)?.name, pinNames[index]);
+    }
+  }
   assert.deepEqual(
     entries.variants.map(({ id }) => id),
     index.variants.map(({ id }) => id),

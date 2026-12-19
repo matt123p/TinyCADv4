@@ -28,7 +28,7 @@ if (records.size !== variants.length || records.size !== footprints.length)
 
 const devices = [];
 for (const entry of variants) {
-  const { id, footprint, documentation, bodyNm } = entry;
+  const { id, footprint, bodyNm } = entry;
   const record = records.get(id);
   if (
     record?.digest !== footprint.definition.definitionDigest ||
@@ -38,7 +38,34 @@ for (const entry of variants) {
       `Review evidence does not match the current ${id} footprint.`,
     );
   if (!record.device) continue;
-  const { partNumber, pinout, mechanicalPads = [] } = record.device;
+  const { partNumber, pinout, mechanicalPads = [], referenceBoard } = record.device;
+  // Generic classroom parts use the same pads as the existing example, without
+  // inventing a manufacturer's part number or modifying its embedded footprint.
+  let documentation = entry.documentation;
+  if (referenceBoard) {
+    const [first, second] = footprint.definition.pads;
+    if (footprint.definition.pads.length !== 2 || first.label !== '1' || second.label !== '2' ||
+        second.positionNm.x - first.positionNm.x !== record.device.pitchNm ||
+        first.positionNm.y !== second.positionNm.y ||
+        !footprint.definition.pads.every(pad => pad.stack.drill?.plated &&
+          pad.stack.drill.widthNm === record.device.drillNm) ||
+        footprint.assets[0].license !== 'CC0-1.0')
+      throw new Error('Classroom device geometry or licence changed for ' + id);
+    const sample = await api.decodeBoard(await readFile(defaultFile('../../' + referenceBoard)));
+    const match = sample.footprintDefinitions.find(item =>
+      isDeepStrictEqual(item.pads, footprint.definition.pads));
+    if (!match) throw new Error('Missing matching reference footprint for ' + id);
+    const device = sample.deviceDefinitions.find(item => item.footprintId === match.id);
+    const component = sample.components.find(item => item.deviceId === device.id);
+    const signals = match.pads.map(pad => {
+      const binding = device.assignments.find(a => a.padId === pad.id);
+      const signal = component.signals.find(s => s.signalId === binding.signalId);
+      return sample.nets.find(net => net.id === signal.netId).name;
+    });
+    if (!isDeepStrictEqual(signals, id === 'led-radial-5' ? ['0', 'LED_A'] : ['5V', 'LED_A']))
+      throw new Error('Check classroom polarity and signal order for ' + id);
+    documentation = { partNumber, pinoutByPad: pinout, pinout: referenceBoard, package: record.sources.kicad };
+  }
   if (
     partNumber !== documentation?.partNumber ||
     !isDeepStrictEqual(pinout, documentation.pinoutByPad) ||

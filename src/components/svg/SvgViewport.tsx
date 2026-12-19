@@ -6,6 +6,8 @@ import { DrawingViewportFrame } from './DrawingViewportFrame';
 export type SvgViewBox = readonly [number, number, number, number];
 export interface SvgViewportHandle {
   fit(view?: SvgViewBox): void;
+  hold(): void;
+  clearPointer(): void;
   zoom(direction: 'in' | 'out', point?: { x: number; y: number }): void;
 }
 
@@ -27,6 +29,7 @@ export function SvgViewport({
   editorWheel = false,
   scrollbars = false,
   gridSpacing,
+  gridOverBoard,
   viewportRef,
   children,
   onLocation,
@@ -40,6 +43,7 @@ export function SvgViewport({
   editorWheel?: boolean;
   scrollbars?: boolean;
   gridSpacing?: number;
+  gridOverBoard?: boolean;
   rulerUnits?: { unitsPerMillimeter: number; yUp: boolean };
   viewportRef?: React.Ref<SvgViewportHandle>;
   children: React.ReactNode;
@@ -127,6 +131,8 @@ export function SvgViewport({
   }
 
   useImperativeHandle(viewportRef, () => ({
+    hold() { setView(last => last ?? current); },
+    clearPointer() { setPointer(undefined); },
     fit(next) {
       setPointer(undefined);
       setView(next);
@@ -238,15 +244,15 @@ export function SvgViewport({
         onLocation(p.x, p.y, matrix ? 1 / Math.hypot(matrix.a, matrix.b) : 0);
       }}
     >
-      {gridGap > 0 && <>
+      {gridGap > 0 && (
         <defs><pattern id={gridId} x={zeroX % gridGap - 1} y={zeroY % gridGap - 1}
           width={gridGap} height={gridGap} patternUnits="userSpaceOnUse">
-          <circle cx={1} cy={1} r={0.75} fill="#617183" />
+          <circle cx={1} cy={1} r={0.75} fill={gridOverBoard ? "#82a5a4" : "#617183"} />
         </pattern></defs>
-        <rect data-drawing-grid="" width="100%" height="100%" fill={`url(#${gridId})`}
-          pointerEvents="none" />
-      </>}
+      )}
+      {!gridOverBoard && gridGap > 0 && <rect data-drawing-grid="" width="100%" height="100%" fill={`url(#${gridId})`} pointerEvents="none" />}
       {scale > 0 && renderUnderlay?.((x, y) => [x * scale + zeroX, y * scale + zeroY], scale)}
+      {gridOverBoard && gridGap > 0 && <rect data-drawing-grid="" width="100%" height="100%" fill={`url(#${gridId})`} pointerEvents="none" />}
       {/* The root maps display pixels. The drawing group owns the camera transform. */}
       <g ref={scene} data-svg-drawing="" visibility={scale > 0 ? undefined : 'hidden'}
         transform={`matrix(${scale} 0 0 ${scale} ${zeroX} ${zeroY})`}>
