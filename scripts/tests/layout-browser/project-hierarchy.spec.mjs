@@ -5332,3 +5332,95 @@ test('PCB layout recovery keeps the project circuit and board unchanged for one 
   expect(await readFile(source)).toEqual(Buffer.from(changed));
   expect(writes).toEqual([]);
 });
+
+test('PCB circuit updates the linked copy when two open boards share the original document IDs', async ({ page }, info) => {
+  const folder = info.outputPath('copies');
+  await mkdir(folder, { recursive: true });
+  const api = await layoutRuntime();
+  const example = 'examples/pcb/led-classroom/Reference/LED';
+  const board = await api.decodeBoard(await readFile(example + '.dpn'));
+  const drawing = await api.decodeDrawing(await readFile(example + '.dzn'));
+  // Copies keep the same IDs, including their instance IDs. Only the links distinguish them.
+  const originals = new Map();
+  for (const name of ['Main', 'Daughter']) {
+    const schematic = name + '.dzn';
+    if (name === 'Daughter') {
+      const resistor = drawing.sheets[0].items.find(i => i.unitId && i.text[0].value === 'R1');
+      resistor.text.find(t => t.description === 'Value').value = '680';
+    }
+    originals.set(schematic, Buffer.from(await api.encodeDrawing(drawing, 'zip-v1')));
+    originals.set(name + '.dpn', Buffer.from(await api.encodeBoard({ ...board, circuitLink: schematic })));
+  }
+  for (const [name, data] of originals) await writeFile(path.join(folder, name), data);
+  const writes = [];
+  await installProjectBridge(page, folder, request => {
+    if (request.operation === 'write') writes.push(request.name);
+  });
+  await page.goto(app.baseURL + '?pcb=drawing');
+  page.setDefaultTimeout(8000);
+  const action = name => page.getByRole('button', { name, exact: true });
+  const tree = page.getByRole('region', { name: 'Project Files', exact: true });
+  const entry = name => tree.getByRole('button', { name, exact: true });
+  const active = name => page.getByRole('button', { name, exact: true, pressed: true });
+  const tab = name => page.locator('.project-file-tabs').getByRole('button', { name, exact: true });
+  await entry('Daughter.dzn').dblclick();
+  await expect(active('Daughter.dzn')).toBeVisible();
+  await entry('Main.dpn').dblclick();
+  await expect(active('Main.dpn')).toBeVisible();
+  await tab('Daughter.dzn').click();
+  await action('PCB').click();
+  await expect(active('Daughter.dpn')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Choose PCB or instance' })).toHaveCount(0);
+  await action('Review circuit').click();
+  const dialog = page.getByRole('dialog', { name: 'Link PCB to project circuit' });
+  await expect(dialog.getByLabel('Project circuit source')).toHaveValue('Daughter.dzn');
+  await dialog.getByRole('button', { name: 'Review circuit' }).click();
+  await dialog.getByRole('button', { name: 'Apply to PCB' }).click();
+  await expect(page.getByRole('region', { name: 'Circuit', exact: true })).toContainText('680');
+  expect(writes).toEqual([]);
+  await action('Save').click();
+  const readDaughter = async () => api.decodeBoard(await readFile(path.join(folder, 'Daughter.dpn')));
+  await expect.poll(async () => (await readDaughter()).components.find(c => c.reference === 'R1').value).toBe('680');
+  const updated = await readDaughter();
+  expect(updated.tracks).toEqual(board.tracks);
+  expect(updated.footprints).toEqual(board.footprints);
+  await tab('Main.dpn').click();
+  await expect(active('Main.dpn')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Circuit', exact: true })).toContainText('330');
+  expect(writes).toEqual(['Daughter.dpn']);
+  for (const [name, data] of originals) {
+    if (name !== 'Daughter.dpn') expect(await readFile(path.join(folder, name))).toEqual(data);
+  }
+});
+
+test('PCB circuit distinguishes matching board names by folder and cancels without opening', async ({ page }, info) => {
+  const folder = info.outputPath('variants');
+  await mkdir(folder, { recursive: true });
+  const api = await layoutRuntime();
+  const example = 'examples/pcb/led-classroom/Reference/LED';
+  await cp(example + '.dzn', path.join(folder, 'LED.dzn'));
+  for (const variant of ['Main', 'Sensor']) {
+    const board = await api.decodeBoard(await readFile(example + '.dpn'));
+    await mkdir(path.join(folder, variant));
+    await writeFile(path.join(folder, variant, 'Board.dpn'), await api.encodeBoard({
+      ...board, circuitLink: 'LED.dzn', tracks: variant === 'Sensor' ? [] : board.tracks,
+    }));
+  }
+  const writes = [];
+  await installProjectBridge(page, folder, request => { if (request.data) writes.push(request.operation); });
+  await page.goto(app.baseURL + '?pcb=drawing');
+  await page.getByRole('region', { name: 'Project Files', exact: true })
+    .getByRole('button', { name: 'LED.dzn', exact: true }).dblclick();
+  const pcb = page.getByRole('button', { name: 'PCB', exact: true });
+  const choices = page.getByRole('group', { name: 'Choose PCB or instance' });
+  await pcb.click();
+  await expect(choices.getByRole('button', { name: 'Main/Board.dpn' })).toBeVisible();
+  await choices.getByRole('button', { name: 'Cancel' }).click();
+  await expect(choices).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'PCB layout' })).toHaveCount(0);
+  await pcb.click();
+  await choices.getByRole('button', { name: 'Sensor/Board.dpn' }).click();
+  await expect(page.locator('[data-airwire]')).toHaveCount(3);
+  await expect(choices).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

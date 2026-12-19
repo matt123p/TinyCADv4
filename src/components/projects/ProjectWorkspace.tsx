@@ -202,6 +202,7 @@ export default function ProjectWorkspace({
   const activeKey = activeSchematicTabKey(state);
   const activeFile = state.altStore.file;
   const [targets, setTargets] = useState<{ name: string; choose(): void }[]>([]);
+  useEffect(() => { setTargets(current => current.length ? [] : current); }, [activeKey]);
   const selectedUnit = useSelector((current: docDrawing) => {
     const { drawing, view } = current.docStore.present;
     if (view._selected_array?.length !== 1) return;
@@ -518,7 +519,9 @@ export default function ProjectWorkspace({
     const state = store.getState();
     const source = state.altStore.file.id;
     if (!project || typeof source !== 'string' || !isInside(project.id, source)) return;
-    const relative = source.slice(project.id.length + 1).split(pathSeparator(project.id)).join('/');
+    const prefix = project.id.replace(/[\/]$/, '') + pathSeparator(project.id);
+    const relativePath = (id: string) => id.slice(prefix.length).split(pathSeparator(project.id)).join('/');
+    const relative = relativePath(source);
     const { scanProjectBoardLinks, projectTreeLinks } = await import('../../io/projectBoardLinks');
     const index = await scanProjectBoardLinks(project.id);
     if (projectRoot.current !== project || store.getState().altStore.file.id !== source) return;
@@ -549,23 +552,27 @@ export default function ProjectWorkspace({
       if (matches.length > 1) setTargets(matches.map(c => ({ name: c.reference, choose: () => select(c.id) })));
       else select(matches[0]?.id);
     }
+    const documentId = state.docStore.present.drawing.documentId;
     for (const tab of openDocs) {
       const { session } = tab.document;
       const applied = session.board.appliedCircuit;
-      if (session.projectCircuit?.source(session.board) === relative ||
-          applied?.documentId === state.docStore.present.drawing.documentId ||
-          Object.values(applied?.sources ?? {}).some(s => s.documentPath === relative && s.documentId === state.docStore.present.drawing.documentId))
-        choices.push({ name: session.path, choose: () => aim(tab.id) });
+      // Copies retain their IDs. A known root link must win over an old
+      // snapshot, while a child sheet still identifies its own instances.
+      const root = session.projectCircuit?.source(session.board);
+      const rootMatches = root ? root === relative : documentId && applied?.documentId === documentId;
+      const childMatches = Object.values(applied?.sources ?? {}).some(s =>
+        s.instancePath.length > 0 && s.documentPath === relative && s.documentId === documentId);
+      if (rootMatches || childMatches) choices.push({ name: session.path, choose: () => aim(tab.id) });
     }
     const matches = new Map(links.children.get(source)?.map(({ entry }) => [entry.item.id, entry]));
     for (const [id, saved] of index.boards) {
-      if (!saved.source && saved.documentId && saved.documentId === state.docStore.present.drawing.documentId &&
+      if (!links.nested.has(id) && !saved.source && saved.documentId && saved.documentId === documentId &&
           (!saved.sourcePath || saved.sourcePath === relative)) matches.set(id, index.entries.get(id));
     }
     for (const entry of matches.values()) {
       const item = entry.item;
       if (openDocs.some(t => t.document.fileId === item.id)) continue;
-      choices.push({ name: item.name, choose: () => {
+      choices.push({ name: relativePath(item.id), choose: () => {
         void open({ id: item.id, name: item.name, folder: entry.parent, ancestors: entry.ancestors }, 'keep').then(() => {
           const tab = boards.get().tabs.find(t => t.document.fileId === item.id);
           if (tab) aim(tab.id);

@@ -50,7 +50,7 @@ Start a new file with `?workspace=pcb&pcb=drawing` or enable **Drawing-first pre
 
 Five focused Chromium cases passed. The [standalone tests](../../scripts/tests/layout-browser/pcb-drawing.spec.mjs) check Escape and right-click cancellation, reference reuse, a single embedded model, click and drag placement, arrows and Enter, rotation and flip, body dragging, holes, unsafe shrink rejection, resize and decoded file contents. The [project tests](../../scripts/tests/layout-browser/project-hierarchy.spec.mjs) pick J1 directly from the circuit strip, check V1 is absent and compare the board's screen bounds before and after Track. Neither case wrote to the original file. Type checking and all 177 PCB tests passed. The catalogue rebuild produced identical bytes on rerun. The two extra device mappings are checked against the classroom example including LED polarity.
 
-The standard editor remains available. Typed placement and independent locks use the existing Details controls. Slot and Text use Draw. These specialist controls still need the broader preview pass in milestone 5.
+The standard editor remains available. Typed placement and independent locks use the existing Details controls. Slot and Text use Draw. See the [later editing and camera checks](#specialist-tools-and-sensor-verification).
 
 ## Milestone A · Local path search
 
@@ -78,7 +78,7 @@ Eleven focused browser cases passed. With the preview enabled in a project, PCB 
 
 The strip returns to a source symbol, carries that selection into placement, searches signals, restores the camera on Exit focus and starts manual and automatic routes. A renamed but unsaved sheet was read without saving. An external R1 change from 330 to 470 triggered review. Changing it again to 680 invalidated the pending review. Explicit Apply changed the board in memory and Undo restored 330 with zero writes. Type checking and 25 project tests passed.
 
-The previous editor keeps its existing project synchronization during qualification. In the drawing preview, background refresh only reports changes. Repeated-instance selection, manual package matching and full comparison on larger projects need further interaction coverage.
+The previous editor keeps its existing project synchronization during qualification. In the drawing preview, background refresh only reports changes. The [standalone import check](#specialist-tools-and-sensor-verification) covers manual package matching. Repeated-instance selection and full comparison on larger projects need further interaction coverage.
 
 ## Milestone C · Selected and remaining connections
 
@@ -164,14 +164,26 @@ The [routing CAM test](../../scripts/pcb/check-routing-cam.mjs) removed only SDA
 
 **File access at 900 × 700.** The production filesystem workspace was missing **File → Open**. Closing its separate picker could also leave the editor hidden from assistive technology. The picker now returns focus before the editor can replace the document. With external requests blocked, a fresh workspace accepted a resistor and Undo. Opening the sidebar revealed files and libraries without a guide. Opening a temporary LED board exposed three connections. After drawing one, accepting two and undoing once, the hand-drawn track remained. The [regression test](../../scripts/tests/layout-browser/project-pcb-sync.spec.mjs) also checks Cancel, keyboard focus and unchanged file bytes.
 
-**Regression run.** All 82 selected Chromium cases passed. These covered the entire PCB workspace, drawing and auto-routing suites, the web portable board, workspace synchronization and 18 project cases. After adding the picker regression, five focused cases passed, including that new case. Type checking, the workspace and Electron production builds and the offline Electron test passed again. The selection below includes the new case on subsequent runs.
+## Browser regression run
+
+The production Electron and filesystem workspace builds passed the mixed routing and Undo exercise after the multiple-board fix. Type checking passed. Independent test commands passed for PCB (189), projects (25), file handling (18), cloud integration with simulated services (27) and translation resources (1).
+
+All 85 selected Chromium cases passed in 3.8 minutes. This includes all 44 PCB workspace cases, six drawing cases, 12 auto-routing cases, 20 project cases, two filesystem workspace cases and the portable web case. Run this selection with the following command.
 
 ```sh
 npm run test:layout:browser -- pcb-workspace.spec.mjs pcb-drawing.spec.mjs pcb-autoroute.spec.mjs portable-pcb.spec.mjs project-pcb-sync.spec.mjs project-hierarchy.spec.mjs -g "pcb-workspace|pcb-drawing|pcb-autoroute|portable PCB offline in web|project-pcb-sync|drawing-first|PCB preview|PCB circuit|PCB layout recovery|restores project tabs|adversarial geometry reference|regulator packages|copied MCU|reopens the saved linked|rebuilds zone copper" --workers=3 --fully-parallel
 ```
 
+## Multiple boards in one project
+
+The [project tests](../../scripts/tests/layout-browser/project-hierarchy.spec.mjs) use two copies of the LED circuit and board. The copies have identical internal IDs. With Main open, choosing **PCB** on Daughter used to offer both boards. The link now identifies Daughter directly. A child sheet still matches through its instance path and document ID.
+
+The test changed R1 to 680 in the Daughter schematic before opening the project. Review and Apply made no writes. Save wrote only Daughter.dpn. Its tracks and footprints survived and Main still showed 330. Both schematic files and Main.dpn matched the input bytes.
+
+In a second folder, one circuit genuinely had two layouts. The chooser distinguished Main/Board.dpn from Sensor/Board.dpn. Cancel left the schematic active. Choosing Sensor opened the unrouted version with three missing connections. Neither action wrote a file. All 14 focused project cases passed together.
+
 ## Outstanding checks
 
 The wider run included 25 other project tests that failed and have yet to pass again. They include older navigation and tab controls, repeated sheets, opening legacy project files, library import, LED guide and release workflows, simulation and DNP checks, saved outputs, Git and multi-board work. Some stopped at removed controls or an invalid project filename before reaching the PCB. Their results do not establish whether every underlying operation still works.
 
-The installed applications and a physical trackpad still need hands-on checks. The [five-person trial](acceptance.md) has no results yet. Keep the preview opt-in and the existing layout available.
+The installed applications, live cloud storage accounts and a physical trackpad still need hands-on checks. The [five-person trial](acceptance.md) has no results yet. Keep the preview opt-in and the existing layout available.

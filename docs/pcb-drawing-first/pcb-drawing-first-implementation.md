@@ -1,6 +1,6 @@
 # TinyCAD PCB implementation plan
 
-**Implementation in progress · 19 December 2026 · baseline `pcb` at `bb2e776`**
+**Opt-in preview implemented · Release checks open · 19 December 2026 · baseline `pcb` at `bb2e776`**
 
 [Design proposal](pcb-drawing-first.md) · [Interactive study](prototype.html) · [Auto-routing](#auto-routing) · [Acceptance tests](#acceptance-tests)
 
@@ -160,10 +160,11 @@ The initial implementation runs locally with no external executable. Later adapt
 - [x] Verify clearance feedback, jumper connectivity, track and corner edits, locked routes, zone refill, check-panel keyboard navigation, dimensions and a linked board after renderer failure.
 - [x] Independently read back the [Sensor diagnostic CAM](verification.md#specialist-tools-and-sensor-verification) after routing SDA on a corrected temporary copy. Confirm unrelated copper and the antenna restriction are unchanged.
 - [x] Open a loose board in the production filesystem workspace. Check picker focus on Cancel, mixed routing, Undo and unchanged files. Keep the guide out of the expanded preview sidebar.
+- [x] Test [copied circuits and multiple boards](verification.md#multiple-boards-in-one-project). Respect an explicit link when IDs repeat. Show folder paths for genuine alternatives and preserve unrelated files on Save.
 - [ ] Resolve the remaining project-hierarchy cases from the wider layout run. See [outstanding checks](verification.md#outstanding-checks).
 
 - [x] **Tools and precision.** Provide width, routing side and active action near the drawing. Offer exact position, locks and properties on selection. Make layers, objects, project files and libraries available on demand and pinnable. Retain overlap picking, cutouts, zones, keepouts, jumpers, measurements, rule editing, footprint editing and standalone import.
-- [ ] Verify the rest of the specialist command inventory in project workflows, including library imports and multi-board updates.
+- [ ] Verify the rest of the specialist command inventory in project workflows, including library imports and saved output recipes for multiple boards.
 - [x] **Check and Make.** Group [findings](../../src/pcb/boardFindings.ts) by fixable object. Select a finding to locate the geometry, show measured and required values, act and recheck. Retain unknown, limited, waived and stale states. Keep diagnostic export separate. Confirm that unaccepted copper cannot reach files, reports, CAM, history or the schematic.
 - [ ] **Platform quality.** Exercise keyboard-only workflows, pointer and trackpad, translated labels, focus restoration, undo shortcuts in fields, native menus and active-pane command routing. Make preview, accepted, blocked and open states distinguishable without colour. Keep tool controls reachable at 900 × 700.
 - [ ] **Cutover.** Compare old and new command coverage and board round trips. Enable the new editor for internal projects first. During qualification, allow the next launch to use the previous renderer for project files. Keep direct-file recovery available for loose boards even during rollback. After acceptance, remove obsolete UI paths, update the example instructions, reconcile the written editor contract and record verified results in the [project checklist](../TODO.md#editor-interface-redesign). Keep pending tests open.
@@ -186,15 +187,18 @@ Use temporary copies of the examples and fresh user profiles. Add a headless pla
 
 **Usability targets.** Repeat the [unassisted drawing tasks](pcb-drawing-first.md#decide-by-watching-people-draw) before switching defaults. Add “Keep the power track I drew, connect everything else, then undo just the automatic work.” At least four of five new users should complete it without coaching. Ask what has been saved and what remains unchecked. Any confusion between a suggestion and committed copper needs a design correction and retest.
 
-**Verification commands.** Run these as the changes land. Extend the [portable board cases](../../scripts/tests/layout-browser/portable-pcb.spec.mjs) and add `pcb-autoroute.spec.mjs` alongside them. Run a production Electron pass with `TINYCAD_TEST_ELECTRON` pointing to the built executable as well as the browser tests.
+**Verification commands.** Use the [selected browser checks](verification.md#browser-regression-run) for a preview build. The full project run below remains a release gate. For the production desktop pass, set `TINYCAD_TEST_ELECTRON` to the local Electron executable. The [timing and CAM commands](verification.md#measurements-on-the-development-machine) include the macOS example.
 
 ```sh
 npm run typecheck
 npm run test:pcb
 npm run test:project
-npm run test:layout:browser -- pcb-workspace.spec.mjs portable-pcb.spec.mjs project-hierarchy.spec.mjs project-pcb-sync.spec.mjs
-# Once the new cases exist
-npm run test:layout:browser -- pcb-autoroute.spec.mjs
+npm run test:project-files
+npm run test:cloud
+npm run test:i18n
+npm run build:workspace
+npm run build:electron
+npm run test:layout:browser -- pcb-workspace.spec.mjs pcb-drawing.spec.mjs pcb-autoroute.spec.mjs portable-pcb.spec.mjs project-hierarchy.spec.mjs project-pcb-sync.spec.mjs
 ```
 
-During planning, eight focused [geometry tests](../../scripts/tests/pcb-geometry.test.mjs) passed, covering obstacle search, preview, manual routing, via reuse, shared rules, regional clearances, fabrication limits and connected edits. The full commands above are implementation gates. The first changes to land are the baseline tests and the off-grid routing cases, followed by the entry path and the one-connection worker.
+Keep the [unresolved checks](verification.md#outstanding-checks) and the [trial record](acceptance.md) open until there is direct evidence for each result.

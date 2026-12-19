@@ -8,6 +8,7 @@ The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md), [p
 
 - [x] [Compare command availability and overlap picking, verify startup opt-in and one-launch recovery for both file types and reopen mixed routing offline in Electron.](pcb-drawing-first/verification.md#milestone-6--opt-in-and-recovery)
 - [x] Verify standalone import, pin matching, right-panel keyboard cancellation, zone and track edits, and [independent Sensor CAM readback](pcb-drawing-first/verification.md#specialist-tools-and-sensor-verification).
+- [x] [Keep copied circuits separate](pcb-drawing-first/verification.md#multiple-boards-in-one-project) and distinguish identically named boards by folder when they share a source.
 - [ ] Complete the [acceptance record](pcb-drawing-first/acceptance.md) before considering a default switch.
 
 - [x] Check the drawing preview at both sizes, one-click J1 placement, stable camera on Track, removable placement previews, body dragging, drilling and outline resize. [Test evidence](pcb-drawing-first/verification.md#milestone-2--drawing-and-placement)
