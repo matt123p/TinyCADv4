@@ -12,6 +12,7 @@ export default defineConfig({
   outputDir: fileURLToPath(new URL('../../../.tmp/layout-browser-results', import.meta.url)),
   use: {
     browserName: 'chromium',
+    launchOptions: { executablePath: process.env.TINYCAD_TEST_CHROMIUM },
     headless: true,
     viewport: { width: 1500, height: 1000 },
     trace: 'retain-on-failure',

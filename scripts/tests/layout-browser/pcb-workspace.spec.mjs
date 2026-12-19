@@ -10,7 +10,7 @@ import { zoneConnectionFixture } from '../pcb-zone-connection-fixture.mjs';
 import { classroomBoard } from '../../pcb/classroom-fixture.mjs';
 
 let app;
-test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+test.use({ launchOptions: { executablePath: process.env.TINYCAD_TEST_CHROMIUM, ignoreDefaultArgs: ['--hide-scrollbars'] } });
 test.beforeAll(async () => {
   test.setTimeout(120000);
   app = await serveLayoutApp();
@@ -3858,3 +3858,30 @@ test('previews route cleanup and saves locked copper through an undoable cleanup
   expect(saved.modelAssets).toEqual(modelAssets);
   expect(saved.footprintDefinitions).toEqual(footprintDefinitions);
 });
+
+for (const width of [1440, 900]) {
+  test('drawing-first entry at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
+    const bytes = [...await readFile('examples/pcb/led-classroom/Exercise/LED.dpn')];
+    await page.addInitScript(bytes => {
+      window.fileCalls = [];
+      window.showOpenFilePicker = async () => {
+        window.fileCalls.push('open');
+        return [{ name: 'LED.dpn', getFile: async () => new File([Uint8Array.from(bytes)], 'LED.dpn') }];
+      };
+      window.showSaveFilePicker = async () => {
+        window.fileCalls.push('save');
+        throw new DOMException('Cancelled', 'AbortError');
+      };
+    }, bytes);
+    for (const command of ['New PCB', 'Open File']) {
+      await page.goto(app.baseURL);
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      if (command === 'New PCB') await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+      await page.getByRole('menuitem', { name: command, exact: true }).click();
+      await expect(page.getByText(/Open a project first to create or edit a PCB/)).toBeVisible();
+      await expect(page.getByRole('region', { name: 'PCB layout' })).toHaveCount(0);
+      expect(await page.evaluate(() => window.fileCalls)).toEqual(command === 'New PCB' ? [] : ['open']);
+    }
+  });
+}

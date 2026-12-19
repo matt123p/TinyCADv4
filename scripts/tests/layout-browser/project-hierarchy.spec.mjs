@@ -1,4 +1,5 @@
-import { pcbMoreCommand, clickPcbCommand, drawPcbOutline, pcbNetRow, selectCopperRow, selectPcbNet } from './pcb-controls.mjs';
+import { EventEmitter } from 'node:events';
+import { clickPcbPoint, pcbMoreCommand, clickPcbCommand, drawPcbOutline, pcbNetRow, selectCopperRow, selectPcbNet } from './pcb-controls.mjs';
 import { test, expect } from '@playwright/test';
 import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { createHash } from 'node:crypto';
@@ -211,7 +212,15 @@ test('opens project files into tabs and hosts PCB tools in the shared sidebar', 
 
 async function installProjectBridge(page, documents, beforeRequest, takeProjectOpen, dialog, shell) {
   const senderFrame = {};
-  const sender = { mainFrame: senderFrame };
+  const sender = Object.assign(new EventEmitter(), {
+    mainFrame: senderFrame,
+    isDestroyed: () => page.isClosed(),
+    send(channel) {
+      if (channel === 'project-folders-changed')
+        void page.evaluate(() => window.notifyProjectFoldersChanged()).catch(() => {});
+    },
+  });
+  page.once('close', () => sender.emit('destroyed'));
   let handler;
   const preferences = new Map();
   registerProjectFiles({
@@ -4963,3 +4972,52 @@ test('keeps independent schematic tabs and saves a dirty inactive drawing', asyn
     await rm(root, { recursive: true, force: true });
   }
 });
+
+for (const width of [1440, 900]) {
+  test('drawing-first LED placement and camera at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
+    const folder = info.outputPath('LED');
+    await cp('examples/pcb/led-classroom/Exercise', folder, { recursive: true });
+    const file = path.join(folder, 'LED.dpn');
+    const original = await readFile(file);
+    const writes = [];
+    let launch = path.join(folder, '.tcproject');
+    await rename(path.join(folder, 'LED.tcproject'), launch);
+    await installProjectBridge(page, folder, request => {
+      if (request.data) writes.push(request.operation);
+    }, () => {
+      const marker = launch;
+      launch = undefined;
+      return marker;
+    });
+    await page.goto(app.baseURL + '?project=1');
+    page.setDefaultTimeout(6000);
+    await page.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
+    const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
+    await expect(canvas).toBeVisible();
+    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    const parts = page.getByRole('list', { name: 'Unplaced components' });
+    const pick = () => parts.getByRole('button', { name: /^J1/ }).click();
+    await pick();
+    await clickPcbPoint(canvas, 8, 11);
+    await expect(parts.getByRole('listitem')).toHaveCount(3);
+    const arm = async () => {
+      await pick();
+      await page.getByRole('button', { name: 'Place on board', exact: true }).click();
+    };
+    await arm();
+    await canvas.press('Escape');
+    await expect(page.getByRole('button', { name: 'LED.dpn', exact: true, pressed: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    await arm();
+    await clickPcbPoint(canvas, 8, 11);
+    await expect(parts.getByRole('listitem')).toHaveCount(2);
+    const profile = canvas.locator('[data-board-profile]').first();
+    const before = await profile.boundingBox();
+    await page.getByRole('button', { name: 'Route track', exact: true }).click();
+    await expect.poll(async () => (await profile.boundingBox()).y).not.toBe(before.y);
+    await page.keyboard.press('Escape');
+    expect(writes).toEqual([]);
+    expect(await readFile(file)).toEqual(original);
+  });
+}

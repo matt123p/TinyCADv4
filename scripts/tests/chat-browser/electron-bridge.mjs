@@ -3,6 +3,8 @@
 export async function installElectronBridge(page) {
   await page.addInitScript(() => {
     const listeners = new Set();
+    const folders = new Set();
+    window.notifyProjectFoldersChanged = () => folders.forEach(listener => listener());
     let csrf = '';
     window.electronAPI = {
       ...Object.fromEntries([
@@ -10,6 +12,10 @@ export async function installElectronBridge(page) {
         'libraries', 'onMenuCommand', 'onMenuCommandWithData', 'onAppClosing',
         'onSimulation',
       ].map(name => [name, () => () => {}])),
+      onProjectFoldersChanged(listener) {
+        folders.add(listener);
+        return () => folders.delete(listener);
+      },
       setTitle() {},
       async onlineLibraryRequest(resource) {
         const response = await fetch('https://www.tinycad.net' + resource);

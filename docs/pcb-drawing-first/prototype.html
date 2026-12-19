@@ -1,0 +1,1472 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TinyCAD · PCB drawing study</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #192c39;
+        --muted: #566a75;
+        --light: #d4dfe2;
+        --bg: #edf2f4;
+        --green: #006f61;
+        --blue: #155fc0;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          15px/1.35 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Arial,
+          sans-serif;
+        display: grid;
+        grid-template-rows: 64px 1fr auto 36px;
+        height: 100dvh;
+        min-height: 580px;
+        min-width: 680px;
+        user-select: none;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 550;
+        background: transparent;
+        border: 0;
+        border-radius: 7px;
+        padding: 9px 12px;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        touch-action: none;
+      }
+      button svg {
+        width: 20px;
+        height: 20px;
+      }
+      button:hover {
+        background: #edf3f4;
+      }
+      button:focus-visible,
+      [tabindex]:focus-visible {
+        outline: 3px solid #4794f3;
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.36;
+        cursor: default;
+      }
+      button[aria-pressed='true'] {
+        background: #d8efe9;
+        color: #005a4e;
+      }
+      header,
+      footer,
+      .flex,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        z-index: 2;
+        justify-content: space-between;
+        padding: 0 22px;
+        border-bottom: 1px solid var(--light);
+      }
+      #mark {
+        height: 32px;
+        width: 32px;
+      }
+      #doc {
+        min-width: 100px;
+      }
+      .brand {
+        font-size: 19px;
+        letter-spacing: -0.7px;
+      }
+      .sep {
+        width: 1px;
+        height: 22px;
+        background: var(--light);
+      }
+      nav {
+        gap: 3px;
+      }
+      #undo,
+      #redo {
+        padding-inline: 6px;
+      }
+      #review {
+        border: 1px solid #b2c4c8;
+      }
+      #review span {
+        background: #e6edf1;
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-size: 13px;
+      }
+      main {
+        position: relative;
+        overflow: hidden;
+        min-height: 0;
+        background:
+          radial-gradient(#c7d3d8 0.8px, transparent 1px) center/16px 16px,
+          var(--bg);
+        display: flex;
+        flex-direction: column;
+      }
+      .info {
+        height: 43px;
+        padding: 0 24px;
+        justify-content: space-between;
+        font-size: 13px;
+        color: #405966;
+      }
+      .info i {
+        height: 11px;
+        width: 11px;
+        background: #d78336;
+        border: 1px solid #97561c;
+        border-radius: 50%;
+      }
+      #scale {
+        flex: 1;
+        position: relative;
+        min-height: 0;
+        margin: 10px 68px 8px;
+        display: grid;
+        place-items: center;
+      }
+      #board {
+        position: absolute;
+        touch-action: none;
+        border-radius: 3px;
+        box-shadow:
+          0 2px 3px #15344450,
+          0 12px 22px #122f441c;
+        overflow: visible;
+      }
+      #board text {
+        font-family: inherit;
+        font-weight: 550;
+        text-anchor: middle;
+        pointer-events: none;
+      }
+      [data-ref],
+      [data-pad],
+      [data-net] {
+        cursor: pointer;
+      }
+      [data-ref]:hover .body,
+      [data-ref].selected .body {
+        stroke: #79fff6;
+        stroke-width: 4;
+      }
+      [data-pad]:hover .ring {
+        stroke: white;
+        stroke-width: 5;
+      }
+      #board .padnum {
+        font-size: 16px;
+        fill: #fbfffd;
+      }
+      #board .edge {
+        cursor: nwse-resize;
+        fill: white;
+        stroke: #336b76;
+        stroke-width: 2;
+      }
+      #board .edge:hover {
+        fill: #98e9e0;
+      }
+      #caption {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 59px;
+        margin: 3px 14px 5px;
+        line-height: 1.4;
+      }
+      #caption span {
+        color: #455c69;
+      }
+      #caption .error {
+        color: #aa2717;
+      }
+      #caption button {
+        border: 1px solid #c0cdd0;
+        background: white;
+        padding: 6px 10px;
+        font-size: 14px;
+      }
+      #caption button:hover {
+        color: var(--blue);
+      }
+      #caption input {
+        width: 78px;
+        padding: 5px;
+        border: 1px solid #9eacb5;
+        border-radius: 4px;
+      }
+      #shelf {
+        border-top: 1px solid #cbd8dc;
+        background: white;
+        display: grid;
+        grid-template-columns: minmax(188px, 1fr) minmax(460px, 900px);
+        padding: 10px max(4%, calc((100% - 1190px) / 2));
+        gap: 3%;
+        align-items: center;
+        height: 178px;
+      }
+      #shelf h2 {
+        font-size: 18px;
+        margin: 0 0 6px;
+        letter-spacing: -0.4px;
+      }
+      small {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      #shelf p {
+        font-size: 14px;
+        margin: 7px 0 0;
+      }
+      #circuit {
+        position: relative;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        height: 100%;
+        isolation: isolate;
+      }
+      #circuit .wiring {
+        position: absolute;
+        inset: 0;
+        height: 100%;
+        width: 100%;
+        z-index: -1;
+      }
+      .part {
+        width: 23%;
+        height: 76%;
+        background: white;
+        border: 1px solid #9db5c2;
+        box-shadow: 0 2px 3px #18394b12;
+        flex-direction: column;
+        gap: 5px;
+        cursor: grab;
+        position: relative;
+      }
+      .part svg {
+        height: 34px;
+        width: 76px;
+      }
+      .part small {
+        font-weight: 400;
+      }
+      .part.done {
+        background: #f3faf7;
+        border-color: #afd3c7;
+      }
+      .part.done:after {
+        content: '✓';
+        position: absolute;
+        top: 7px;
+        right: 9px;
+        color: var(--green);
+      }
+      .part:hover,
+      .part.active {
+        background: #ebf4ff;
+        border-color: #1971cf;
+        box-shadow: 0 0 0 2px #2174d4;
+        color: #1056a6;
+      }
+      .wire {
+        position: absolute;
+        top: calc(50% - 14px);
+        transform: translateX(-50%);
+        font:
+          600 13px/1.3 ui-monospace,
+          monospace;
+        padding: 5px;
+        color: #185ca3;
+        background: white;
+      }
+      .wire:last-child {
+        top: auto;
+        bottom: -4px;
+      }
+      .wire.done {
+        color: var(--green);
+      }
+      .wire:hover,
+      .wire.active {
+        background: #dcefff;
+      }
+      #shelf.blank #circuit {
+        gap: 12px;
+      }
+      #shelf.blank .part {
+        width: 32%;
+      }
+      #shelf input {
+        width: 100%;
+        max-width: 260px;
+        margin-top: 10px;
+        padding: 7px 10px;
+        border: 1px solid #9fb3bc;
+        border-radius: 6px;
+      }
+      footer {
+        background: #1b3241;
+        color: #c8d5dd;
+        justify-content: space-between;
+        padding: 0 20px;
+        font-size: 12px;
+        gap: 6px;
+      }
+      footer button {
+        color: white;
+        font-size: 12px;
+        padding: 4px 9px;
+      }
+      footer button:hover,
+      footer button[aria-pressed='true'] {
+        background: #415d70;
+        color: white;
+      }
+      footer nav {
+        gap: 5px;
+      }
+      aside {
+        position: absolute;
+        z-index: 3;
+        right: 18px;
+        top: 8px;
+        width: 310px;
+        padding: 16px;
+        background: white;
+        border-radius: 12px;
+        border: 1px solid #becfd4;
+        box-shadow: 0 8px 36px #17344321;
+        max-height: 95%;
+        overflow: auto;
+      }
+      aside button {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        white-space: normal;
+        text-align: left;
+        font-size: 14px;
+        padding-inline: 6px;
+      }
+      aside h3 {
+        margin: 0 0 8px;
+      }
+      aside small {
+        margin: 10px 4px;
+      }
+      @media (max-width: 1100px) {
+        header {
+          padding: 0 12px;
+          gap: 3px;
+        }
+        nav button {
+          padding-inline: 8px;
+        }
+        .brand,
+        .brand + .sep {
+          display: none;
+        }
+        .flex {
+          gap: 8px;
+        }
+        #shelf {
+          padding: 6px 3%;
+        }
+        #scale {
+          margin-inline: 50px;
+        }
+      }
+      @media (max-width: 940px), (max-height: 760px) {
+        body {
+          grid-template-rows: 53px 1fr auto 34px;
+          font-size: 14px;
+        }
+        #shelf {
+          height: 142px;
+          gap: 2%;
+        }
+        #shelf h2 {
+          font-size: 16px;
+        }
+        #caption {
+          min-height: 47px;
+          font-size: 13px;
+          gap: 7px;
+        }
+        .part {
+          gap: 2px;
+          padding: 6px;
+        }
+        .part svg {
+          height: 30px;
+        }
+        .info {
+          height: 34px;
+          padding-inline: 15px;
+        }
+        .wire {
+          font-size: 11px;
+          padding: 3px;
+          top: calc(50% - 10px);
+        }
+        .wire:last-child {
+          bottom: -2px;
+        }
+        #scale {
+          margin-block: 4px;
+        }
+      }
+      @media (max-width: 820px) {
+        #mark,
+        footer .extra,
+        header nav button svg {
+          display: none;
+        }
+        #shelf {
+          grid-template-columns: 148px 1fr;
+          padding-inline: 12px;
+        }
+        #shelf small {
+          font-size: 12px;
+        }
+        .part.done:after {
+          top: 1px;
+          right: 3px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="flex">
+        <svg id="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" fill="#006f61" rx="8" />
+          <g fill="none" stroke="white" stroke-width="2">
+            <path d="M6 9H26M16 9V21M9 22V16H5M23 10V18H27" />
+            <circle cx="16" cy="23" r="2.5" />
+          </g>
+        </svg>
+        <b class="brand">TinyCAD</b><i class="sep"></i><strong id="doc"></strong>
+      </div>
+      <nav id="tools" aria-label="Drawing tools"></nav>
+      <div class="flex">
+        <button id="undo" title="Undo" aria-label="Undo"></button
+        ><button id="redo" title="Redo" aria-label="Redo"></button>
+        <button id="review" aria-expanded="false">Connections <span></span></button>
+      </div>
+    </header>
+    <main>
+      <div class="info flex">
+        <div class="flex"><i></i> Top copper <b>·</b> 0.5 mm track</div>
+        <div id="size"></div>
+      </div>
+      <div id="scale">
+        <svg id="board" tabindex="0" role="group" aria-label="Board drawing"></svg>
+        <div id="outline" hidden></div>
+      </div>
+      <div id="caption" role="status"></div>
+      <aside id="panel" hidden></aside>
+    </main>
+    <section id="shelf" aria-label="Parts"></section>
+    <footer>
+      <span
+        ><b>INTERACTION STUDY</b
+        ><span class="extra"> &nbsp; / &nbsp; Illustrative geometry only</span></span
+      >
+      <nav aria-label="Example scenes">
+        <button data-scene="led">LED exercise</button>
+        <button data-scene="ready">Try routing</button>
+        <button data-scene="blank">Blank board</button>
+        <button id="reset">Reset</button>
+      </nav>
+      <span>No files saved</span>
+    </footer>
+    <script type="module">
+      'use strict';
+      // A small design study. No file access, netlist compiler, rule engine or export.
+      const $ = (id) => document.getElementById(id);
+      const board = $('board'),
+        shelf = $('shelf'),
+        panel = $('panel');
+      const paths = {
+        Select: 'M5 3L20 13L13 14L10 21Z',
+        Part: 'M6 12H18M12 6V18M3 3H21V21H3Z',
+        Track: 'M2 15L5 12H10L16 6H21M2 13V17M21 4V8',
+        Hole: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+        Size: 'M3 9V21H21V9ZM3 2V6M21 2V6M3 4H21',
+        undo: 'M4 9H15A5 5 0 0 1 15 19H10M9 4L4 9L9 14',
+        redo: 'M20 9H9A5 5 0 0 0 9 19H14M15 4L20 9L15 14',
+      };
+      function icon(name) {
+        return (
+          '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="' +
+          paths[name] +
+          '"/></svg>'
+        );
+      }
+      $('tools').innerHTML = ['Select', 'Part', 'Track', 'Hole', 'Size']
+        .map((name) => '<button data-tool="' + name + '">' + icon(name) + name + '</button>')
+        .join('');
+      for (const key of ['undo', 'redo']) $(key).innerHTML = icon(key);
+      const parts = {
+        J: ['5 V input', '2 pins · 2.5 mm', 'M18 4H50V32H18ZM50 12H72M50 24H72M28 12H36M32 8V16M28 24H36'],
+        R: ['330 Ω', 'Axial · 7.62 mm', 'M2 18H16L20 9L28 27L36 9L44 27L52 9L57 18H74'],
+        D: [
+          'Red LED',
+          '5 mm · 2.54 mm',
+          'M3 18H28L46 18H73M28 6V30L46 18ZM47 6V30M51 9L59 1M55 1H59V5M56 15L64 7M60 7H64V11',
+        ],
+      };
+      const nets = [
+        ['5V', 'J1.1', 'R1.1'],
+        ['LED_A', 'R1.2', 'D1.2'],
+        ['GND', 'J1.2', 'D1.1'],
+      ];
+      const refs = ['J1', 'R1', 'D1'];
+      const offset = { J: [0, -31.25], R: [-95.25, 0], D: [31.75, 0] };
+      const radius = { J: [81, 98], R: [124, 43], D: [72, 72], H: [42, 42] };
+      let scene,
+        linked,
+        state,
+        mode,
+        carry,
+        selected,
+        route,
+        points,
+        hover,
+        tip,
+        drag,
+        historyBack,
+        historyNext,
+        pos;
+      const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const round = (n) => Math.round(n / 6.25) * 6.25;
+      const mm = (n) => Number((n / 25).toFixed(2));
+      const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
+      const activeParts = () => Object.keys(state.placed).filter((r) => r[0] !== 'H');
+      function initial(which) {
+        scene = which;
+        linked = which !== 'blank';
+        state = {
+          w: 1000,
+          h: 550,
+          placed:
+            which === 'ready' ? { J1: [173, 294, 0], R1: [485, 262.75, 0], D1: [807, 262.75, 0] } : {},
+          tracks: [],
+        };
+        historyBack = [];
+        historyNext = [];
+        pos = [500, 275];
+        clearTool();
+        render();
+      }
+      function clearTool(message = '') {
+        mode = 'Select';
+        carry = route = hover = selected = drag = null;
+        points = [];
+        tip = message;
+        panel.hidden = true;
+        $('outline').hidden = true;
+      }
+      function change(edit, message) {
+        historyBack.push(structuredClone(state));
+        historyNext = [];
+        edit();
+        clearTool(message);
+        render();
+      }
+      function undo(back = true) {
+        const from = back ? historyBack : historyNext,
+          to = back ? historyNext : historyBack;
+        if (from.length) {
+          to.push(state);
+          state = from.pop();
+        }
+        clearTool();
+        render();
+      }
+      function pad(id, preview = false) {
+        const [r, p] = id.split('.'),
+          loc = preview && carry?.r === r && pos ? [...pos, carry.angle] : state.placed[r];
+        if (!loc) return;
+        const [x, y, angle] = loc,
+          [dx, dy] = offset[r[0]],
+          sign = p === '1' ? 1 : -1;
+        return [
+          x + sign * (dx * Math.cos(angle) - dy * Math.sin(angle)),
+          y + sign * (dy * Math.cos(angle) + dx * Math.sin(angle)),
+        ];
+      }
+      function netFor(id) {
+        return nets.find((n) => n.slice(1).includes(id));
+      }
+      function closed(n) {
+        return state.tracks.some((t) => t.name === n[0]);
+      }
+      function used(r) {
+        return state.tracks.some((t) => [t.a, t.b].some((id) => id.startsWith(r + '.')));
+      }
+      function fresh(letter) {
+        let i = 1;
+        while (state.placed[letter + i]) i++;
+        return letter + i;
+      }
+      function pick(r) {
+        clearTool();
+        if (state.placed[r]) selected = r;
+        else {
+          mode = r[0] === 'H' ? 'Hole' : 'Part';
+          carry = { r, angle: 0 };
+          pos = null;
+        }
+        render();
+      }
+      function limits(r, angle) {
+        const [w, h] = radius[r[0]];
+        return Math.abs(Math.sin(angle)) > 0.5 ? [h, w] : [w, h];
+      }
+      function inside(r, [x, y, a], w = state.w, h = state.h) {
+        const [dx, dy] = limits(r, a);
+        return x >= dx && x <= w - dx && y >= dy && y <= h - dy;
+      }
+      function collision(r, [x, y, a]) {
+        const [w, h] = limits(r, a);
+        return Object.entries(state.placed).some(([id, [cx, cy, angle]]) => {
+          if (r === id) return false;
+          const [dx, dy] = limits(id, angle);
+          return Math.abs(x - cx) < w + dx && Math.abs(y - cy) < h + dy;
+        });
+      }
+      function place() {
+        if (!pos) return;
+        const { r, angle } = carry,
+          v = [...pos, angle];
+        if (!inside(r, v)) {
+          tip = 'Move the whole part inside the board.';
+          paint();
+          return;
+        }
+        if (collision(r, v)) {
+          tip = 'Parts overlap. Move to a clear spot.';
+          paint();
+          return;
+        }
+        change(() => (state.placed[r] = v), r + ' placed');
+      }
+      function rotate() {
+        if (carry) {
+          carry.angle += Math.PI / 2;
+          paint();
+          return;
+        }
+        if (!selected || used(selected)) return;
+        const v = [...state.placed[selected]];
+        v[2] += Math.PI / 2;
+        if (!inside(selected, v) || collision(selected, v)) {
+          tip = 'Move it to a clear spot first.';
+          paint();
+          return;
+        }
+        change(() => (state.placed[selected] = v), selected + ' rotated');
+      }
+      function aim(n) {
+        clearTool();
+        if (closed(n)) {
+          tip = n[0] + ' already has a track.';
+          paint();
+          return;
+        }
+        const missing = n.slice(1).find((id) => !pad(id));
+        if (missing) {
+          pick(missing.split('.')[0]);
+          return;
+        }
+        start(n[1]);
+      }
+      function start(id) {
+        const n = netFor(id);
+        if (linked && closed(n)) {
+          tip = n[0] + ' already has a track.';
+          paint();
+          return;
+        }
+        if (linked && !pad(n[1] === id ? n[2] : n[1])) {
+          aim(n);
+          return;
+        }
+        if (!linked && usedPad(id)) {
+          tip = 'This study supports one track per pad. Choose a free pad.';
+          paint();
+          return;
+        }
+        clearTool();
+        mode = 'Track';
+        route = id;
+        pos = pad(id);
+        render();
+      }
+      function usedPad(id) {
+        return state.tracks.some((t) => t.a === id || t.b === id);
+      }
+      function target() {
+        return linked && route
+          ? netFor(route)
+              .slice(1)
+              .find((id) => id !== route)
+          : null;
+      }
+      function wrong() {
+        return hover && route && hover !== route && (linked ? hover !== target() : usedPad(hover));
+      }
+      function finish(id) {
+        if (!route) {
+          start(id);
+          return;
+        }
+        if (id === route) return;
+        hover = id;
+        if (wrong()) {
+          paint();
+          return;
+        }
+        const name = linked ? netFor(route)[0] : 'N' + (state.tracks.length + 1);
+        change(() => state.tracks.push({ name, a: route, b: id, points }), name + ' connected');
+      }
+      function resize(w, h) {
+        if (!Number.isFinite(w + h) || w < 500 || h < 300 || w > 1600 || h > 1000) {
+          tip = 'Study range is 20–64 × 12–40 mm.';
+          return false;
+        }
+        if (
+          Object.entries(state.placed).some(([r, v]) => !inside(r, v, w, h)) ||
+          state.tracks.some((t) => t.points.some(([x, y]) => x > w || y > h))
+        ) {
+          tip = 'Move the affected objects inside first.';
+          return false;
+        }
+        change(() => Object.assign(state, { w, h }), 'Board resized');
+        return true;
+      }
+
+      // Drawing units in this illustration are 25 per mm. Text and handles stay legible at board fit.
+      function diagram() {
+        const placed = activeParts().length;
+        $('doc').textContent = (linked ? 'LED.dpn' : 'Untitled PCB') + (historyBack.length ? ' •' : '');
+        shelf.className = linked ? '' : 'blank';
+        function thumbnail(k) {
+          const body = {
+            J: '<rect x="20" y="2" width="36" height="32" rx="2"/>',
+            R: '<path d="M12 18H23V10H53V26H23V18M53 18H65"/>',
+            D: '<path d="M48 5A16 16 0 1 0 48 31Z"/>',
+          };
+          const gap = { J: 8, R: 27, D: 7 }[k];
+          return (
+            '<svg viewBox="0 0 76 36" stroke="#22554f" fill="none" stroke-width="2">' +
+            body[k] +
+            [-1, 1]
+              .map(
+                (i) =>
+                  '<g transform="translate(' +
+                  (38 + i * gap) +
+                  ' 18)"><rect x="-4.5" y="-4.5" width="9" height="9" rx="' +
+                  ((k === 'J' && i < 0) || (k === 'D' && i > 0) ? 1 : 5) +
+                  '" stroke="#9d5c11" fill="#ffcb78" stroke-width="1.5"/><circle r="1.5" fill="#344f58" stroke="none"/></g>',
+              )
+              .join('') +
+            '</svg>'
+          );
+        }
+        const card = (r) => {
+          const [name, description, shape] = parts[r[0]],
+            placed = !!state.placed[r];
+          return (
+            '<button class="part ' +
+            (placed ? 'done ' : '') +
+            '" data-part="' +
+            r +
+            '" title="' +
+            description +
+            '">' +
+            '<b>' +
+            (linked ? r : { J: 'Connector', D: 'LED', R: 'Resistor' }[r[0]]) +
+            '</b>' +
+            (linked
+              ? '<svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="' +
+                shape +
+                '"/></svg>'
+              : thumbnail(r[0])) +
+            '<small>' +
+            (linked ? name : description) +
+            '</small></button>'
+          );
+        };
+        const wires =
+          '<svg class="wiring" viewBox="0 0 1000 100" preserveAspectRatio="none" fill="none" stroke="#3869aa" stroke-width="2"><path vector-effect="non-scaling-stroke" d="M115 50H885M115 60V94H885V60"/></svg>';
+        const wireButtons = nets
+          .map(
+            (n, i) =>
+              '<button data-link="' +
+              i +
+              '" class="wire ' +
+              (closed(n) ? 'done' : '') +
+              '" style="left:' +
+              [30.75, 69.25, 50][i] +
+              '%" title="' +
+              n[1] +
+              ' to ' +
+              n[2] +
+              '">' +
+              n[0] +
+              (closed(n) ? ' ✓' : '') +
+              '</button>',
+          )
+          .join('');
+        shelf.innerHTML =
+          '<div>' +
+          (linked
+            ? '<h2>From LED.dzn</h2><small>' +
+              placed +
+              ' of 3 parts placed</small><p>' +
+              (nets.every(closed)
+                ? 'Select a part to locate it.'
+                : placed === 3
+                  ? 'Click a wire to route it.'
+                  : 'Click or drag a part onto the board.') +
+              '</p>'
+            : '<h2>Add a part</h2><small>Starter parts</small><input type="search" id="filter" placeholder="Find a part…" aria-label="Find a part">') +
+          '</div>' +
+          '<div id="circuit">' +
+          (linked ? wires : '') +
+          refs.map((r) => card(linked ? r : fresh(r[0]))).join('') +
+          (linked ? wireButtons : '') +
+          '</div>';
+        if (!linked)
+          $('filter').oninput = (e) => {
+            let count = 0;
+            for (const b of shelf.querySelectorAll('.part')) {
+              const match = b.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
+              b.style.display = match ? '' : 'none';
+              if (match) count++;
+            }
+            shelf.querySelector('small').textContent = count ? 'Starter parts' : 'No match in this study';
+          };
+      }
+      function partGraphic(r, [x, y, a], ghost = false) {
+        const kind = r[0],
+          letter = kind === 'J' ? '5 V input' : kind === 'D' ? 'Red LED' : kind === 'R' ? '330 Ω' : '';
+        const outlines = {
+          J: 'M-72 -90H72V90H-72V62H-60V-62H-72Z M-72 -62V-90 M-72 62V90 M-49 -80H59V80H-49Z',
+          R: 'M-64 -29H64V29H-64ZM-73 0H-64M64 0H73',
+          D: 'M42 -49A65 65 0 1 0 42 49H49V-49Z M-42 -30H-22M-32 -40V-20M23 -30H40',
+          H: 'M-38 0A38 38 0 1 0 38 0A38 38 0 1 0 -38 0',
+        };
+        const angle = (a * 180) / Math.PI;
+        const [w, h] = limits(r, a);
+        const mark = selected === r || ghost || r === hover;
+        const color = ghost && (!inside(r, [x, y, a]) || collision(r, [x, y, a])) ? '#ff9884' : '#65f5dc';
+        let html =
+          '<g transform="translate(' +
+          x +
+          ' ' +
+          y +
+          ')" ' +
+          (ghost ? 'opacity=".86" pointer-events="none"' : 'data-ref="' + r + '"') +
+          ' class="' +
+          (mark ? 'selected' : '') +
+          '">';
+        if (mark)
+          html +=
+            '<rect x="' +
+            (-w - 6) +
+            '" y="' +
+            (-h - 6) +
+            '" width="' +
+            (2 * w + 12) +
+            '" height="' +
+            (2 * h + 12) +
+            '" rx="10" fill="#fff" fill-opacity=".07" stroke="' +
+            color +
+            '" stroke-width="2.5" stroke-dasharray="7 5"/>';
+        html +=
+          '<rect x="' +
+          -w +
+          '" y="' +
+          -h +
+          '" width="' +
+          w * 2 +
+          '" height="' +
+          h * 2 +
+          '" fill="transparent"/>';
+        html +=
+          '<g transform="rotate(' +
+          angle +
+          ')"><path class="body" d="' +
+          outlines[kind] +
+          '" fill="' +
+          (kind === 'H' ? '#edf2f4' : '#ffffff0b') +
+          '" stroke="#deeee1" stroke-width="3" stroke-linejoin="round"/>';
+        if (kind !== 'H')
+          for (const p of [1, 2]) {
+            const id = r + '.' + p,
+              [dx, dy] = offset[kind],
+              sign = p === 1 ? 1 : -1;
+            const good = route === id || target() === id,
+              bad = wrong() && id === hover;
+            const square = p === 1 && kind !== 'R';
+            html +=
+              '<g transform="translate(' +
+              dx * sign +
+              ' ' +
+              dy * sign +
+              ')" data-pad="' +
+              id +
+              '"><title>' +
+              id +
+              (linked ? ' · ' + netFor(id)[0] : '') +
+              '</title>' +
+              (good || bad
+                ? '<circle r="27" fill="none" stroke="' +
+                  (bad ? '#ff9f94' : '#76fff1') +
+                  '" stroke-width="4" stroke-dasharray="' +
+                  (id === route ? 'none' : '6 3') +
+                  '"/>'
+                : '') +
+              '<rect class="ring" x="-20" y="-20" width="40" height="40" rx="' +
+              (square ? 3 : 20) +
+              '" fill="#f8bb63" stroke="#ffda91" stroke-width="2"/><circle r="9" fill="#102c32"/>' +
+              '<text class="padnum" transform="rotate(' +
+              -angle +
+              ')" x="0" y="' +
+              (kind === 'J' ? 6 : 40) +
+              '" dx="' +
+              (kind === 'J' ? -35 : 0) +
+              '">' +
+              p +
+              '</text></g>';
+          }
+        html += '</g>';
+        if (kind !== 'H') {
+          const above = y > h + 42;
+          html +=
+            '<text y="' + (above ? -h - 16 : h + 34) + '" fill="#fff" font-size="25">' + r + '</text>';
+          if (above && state.h - y > h + 44)
+            html += '<text y="' + (h + 35) + '" fill="#c5ddd6" font-size="18">' + letter + '</text>';
+        }
+        return html + '</g>';
+      }
+      function line(arr, stroke, width, dash = '') {
+        return (
+          '<polyline points="' +
+          arr.join(' ') +
+          '" fill="none" stroke="' +
+          stroke +
+          '" stroke-width="' +
+          width +
+          '" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="' +
+          (dash || 'none') +
+          '" pointer-events="none"/>'
+        );
+      }
+      // Illustrate a 45° bend. There is deliberately no clearance solver in this study.
+      function bends(arr) {
+        const out = [arr[0]];
+        for (const [x, y] of arr.slice(1)) {
+          const [px, py] = out.at(-1),
+            dx = x - px,
+            dy = y - py,
+            step = Math.min(Math.abs(dx), Math.abs(dy));
+          out.push([px + Math.sign(dx) * step, py + Math.sign(dy) * step], [x, y]);
+        }
+        return out;
+      }
+      function fit() {
+        const box = $('scale').getBoundingClientRect();
+        const s = Math.min(box.width / state.w, box.height / state.h);
+        board.style.width = state.w * s + 'px';
+        board.style.height = state.h * s + 'px';
+      }
+      function paint() {
+        $('review').setAttribute('aria-expanded', !panel.hidden);
+        const { w, h, placed, tracks } = state;
+        board.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+        board.style.cursor = carry || mode === 'Track' ? 'crosshair' : 'default';
+        $('size').textContent = mm(w) + ' × ' + mm(h) + ' mm   ·   0.25 mm grid';
+        let svg =
+          '<defs><pattern id="dots" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="12.5" cy="12.5" r="1.35" fill="#a5d8ca" opacity=".35"/></pattern></defs>' +
+          '<rect width="100%" height="100%" fill="#104e49" stroke="#093c38" stroke-width="3" rx="3"/><rect width="100%" height="100%" fill="url(#dots)"/>';
+        if (!Object.keys(placed).length && !carry && mode === 'Select') {
+          svg +=
+            '<text x="50%" y="48%" fill="#f0fff9" font-size="30">' +
+            (linked ? 'Place a part from your circuit' : 'Pick a part or draw a hole') +
+            '</text><text x="50%" y="55%" fill="#bcdbd6" font-size="20">Drag the lower right corner to resize</text>';
+        }
+        for (const t of tracks) svg += line(bends([pad(t.a), ...t.points, pad(t.b)]), '#f4ae59', 12.5);
+        if (linked)
+          nets.forEach(([name, a, b], i) => {
+            const start = pad(a, true),
+              end = pad(b, true);
+            if (!start || !end || closed(nets[i])) return;
+            const hot =
+              hover === name ||
+              route === a ||
+              route === b ||
+              [a, b].some((id) => id.startsWith(carry?.r + '.'));
+            if (route && hot) return;
+            if (distance(start, end) < 96) {
+              svg += line([start, end], '#b0d7d5', 2, '8 8');
+              return;
+            }
+            const mid = [
+              (start[0] + end[0]) / 2,
+              i === 2 ? Math.min(h - 30, Math.max(start[1], end[1]) + 130) : (start[1] + end[1]) / 2,
+            ];
+            svg +=
+              '<g opacity="' +
+              (route && !hot ? '.38' : '1') +
+              '" data-net="' +
+              i +
+              '">' +
+              line([start, mid, end], hot ? '#83fff2' : '#b0d7d5', hot ? 4 : 2.5, '8 8') +
+              '<rect x="' +
+              (mid[0] - 38) +
+              '" y="' +
+              (mid[1] - 15) +
+              '" width="76" height="30" rx="15" fill="' +
+              (hot ? '#8ff8e0' : '#16443f') +
+              '" stroke="#92c4ba" stroke-width="1.4"/>' +
+              '<text font-size="17" x="' +
+              mid[0] +
+              '" y="' +
+              (mid[1] + 6) +
+              '" fill="' +
+              (hot ? '#093c38' : '#ecfffa') +
+              '">' +
+              name +
+              '</text></g>';
+          });
+        if (route && pos)
+          svg += line(
+            bends([pad(route), ...points, hover && hover.includes('.') ? pad(hover) : pos]),
+            wrong() ? '#ff9186' : '#71f6e0',
+            9,
+            '12 8',
+          );
+        for (const [r, v] of Object.entries(placed)) svg += partGraphic(r, v);
+        if (wrong()) {
+          const [x, y] = pad(hover);
+          svg +=
+            '<g pointer-events="none" transform="translate(' +
+            x +
+            ' ' +
+            y +
+            ')"><circle r="16" fill="#a93020" stroke="#fff" stroke-width="2"/><path d="M-6 -6L6 6M-6 6L6 -6" stroke="white" stroke-width="4"/></g>';
+        }
+        if (carry && pos) svg += partGraphic(carry.r, [...pos, carry.angle], true);
+        if (mode === 'Size' || (mode === 'Select' && !selected)) {
+          svg +=
+            '<rect class="edge" data-resize="1" x="' +
+            (w - 10) +
+            '" y="' +
+            (h - 10) +
+            '" width="20" height="20" rx="3"/>';
+        }
+        board.innerHTML = svg;
+        shelf
+          .querySelectorAll('[data-part]')
+          .forEach((el) =>
+            el.classList.toggle('active', [carry?.r, selected, hover].includes(el.dataset.part)),
+          );
+        shelf
+          .querySelectorAll('[data-link]')
+          .forEach((el) => el.classList.toggle('active', nets[el.dataset.link].slice(1).includes(route)));
+        document
+          .querySelectorAll('[data-tool]')
+          .forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === mode));
+        caption();
+      }
+      function caption() {
+        const cancel = '<button data-action="cancel">Cancel</button>',
+          rot = '<button data-action="rotate">Rotate &nbsp; R</button>';
+        let message = tip ? '<b>' + tip + '</b>' : '';
+        if (mode === 'Size') {
+          if ($('width') && !drag) return;
+          message =
+            '<label>Width <input id="width" type="number" value="' +
+            mm(state.w) +
+            '"></label><label>Height <input id="height" type="number" value="' +
+            mm(state.h) +
+            '"> mm</label><button data-action="resize">Resize</button>' +
+            cancel +
+            '<span id="problem"></span>';
+        } else if (route) {
+          const goal = target();
+          message =
+            '<b>' +
+            (linked ? netFor(route)[0] + ' &nbsp; · &nbsp; ' : '') +
+            route +
+            ' → ' +
+            (goal || 'free pad') +
+            '</b><span>Click to bend or land on a pad.</span>' +
+            cancel;
+          if (wrong())
+            message =
+              '<b class="error">' +
+              (goal
+                ? hover + ' is ' + netFor(hover)[0] + '. Use ' + goal + ' for ' + netFor(route)[0] + '.'
+                : 'Choose a free pad.') +
+              '</b><span>Track still active.</span>' +
+              cancel;
+        } else if (carry) {
+          message =
+            '<b>Place ' +
+            carry.r +
+            '</b><span>' +
+            (tip || 'Click or release on the board.') +
+            '</span>' +
+            (mode === 'Hole' ? '' : rot) +
+            cancel;
+        } else if (selected) {
+          message =
+            '<b>' +
+            selected +
+            '</b><span>' +
+            (tip ||
+              (used(selected) ? 'Undo its track to move it in this study.' : 'Drag the body to move.')) +
+            '</span>' +
+            (!used(selected) && selected[0] !== 'H' ? rot : '') +
+            (!used(selected) ? '<button data-action="remove">Remove</button>' : '') +
+            cancel;
+        } else if (mode === 'Track' || mode === 'Part') {
+          message =
+            '<b>' +
+            (mode === 'Track' ? tip || 'Click a pad to start a track.' : 'Choose a part below.') +
+            '</b>' +
+            cancel;
+        } else {
+          message +=
+            '<span>' +
+            (activeParts().length >= 2
+              ? linked && nets.every(closed)
+                ? 'All three connections drawn. Board checks still required.'
+                : 'Click a pad to start a track.'
+              : activeParts().length
+                ? 'Add another part to draw a track.'
+                : linked
+                  ? 'J1, R1 and D1 are ready to place.'
+                  : 'Two layers · No schematic linked') +
+            '</span>';
+        }
+        if ($('caption').innerHTML !== message) $('caption').innerHTML = message;
+      }
+      function render() {
+        $('outline').hidden = true;
+        diagram();
+        fit();
+        paint();
+        $('undo').disabled = !historyBack.length;
+        $('redo').disabled = !historyNext.length;
+        $('review').querySelector('span').textContent = linked
+          ? nets.filter((n) => !closed(n)).length + ' open'
+          : state.tracks.length + ' drawn';
+        $('review').setAttribute('aria-expanded', !panel.hidden);
+        document
+          .querySelectorAll('[data-scene]')
+          .forEach((b) => b.setAttribute('aria-pressed', b.dataset.scene === scene));
+      }
+
+      function position(e) {
+        const rect = board.getBoundingClientRect();
+        return [
+          round(((e.clientX - rect.x) * state.w) / rect.width),
+          round(((e.clientY - rect.y) * state.h) / rect.height),
+        ];
+      }
+      function onBoard([x, y]) {
+        return x >= 0 && x <= state.w && y >= 0 && y <= state.h;
+      }
+      function hit(e, key) {
+        return e.target.closest('[data-' + key + ']')?.dataset[key];
+      }
+      function tool(name) {
+        clearTool();
+        mode = name;
+        if (name === 'Track' && activeParts().length < 2) clearTool('Place two parts to start a track.');
+        if (name === 'Hole') carry = { r: fresh('H'), angle: 0 };
+        if (name === 'Part' && linked && activeParts().length === 3) {
+          clearTool('All parts placed. Select a symbol to locate it.');
+        }
+        pos = null;
+        render();
+        if (name === 'Part' && !linked) $('filter').focus();
+      }
+      function selectPad(id) {
+        if (!route && mode === 'Track' && !id) {
+          tip = 'Start on a gold pad.';
+          paint();
+          return;
+        }
+        if (id) finish(id);
+        else if (route) {
+          points.push(pos);
+          paint();
+        } else {
+          clearTool();
+          render();
+        }
+      }
+      function showConnections() {
+        panel.hidden = !panel.hidden;
+        $('review').setAttribute('aria-expanded', !panel.hidden);
+        if (panel.hidden) return;
+        panel.innerHTML =
+          '<h3>Connections</h3>' +
+          (linked
+            ? nets
+                .map(
+                  ([name, a, b], i) =>
+                    '<button data-link="' +
+                    i +
+                    '">' +
+                    name +
+                    ' · ' +
+                    a +
+                    ' to ' +
+                    b +
+                    ' <span>' +
+                    (closed(nets[i]) ? '✓' : '→') +
+                    '</span></button>',
+                )
+                .join('')
+            : state.tracks.map((t) => '<p>' + t.name + ' · ' + t.a + ' to ' + t.b + '</p>').join('') ||
+              '<p>Click two pads to draw a connection.</p>') +
+          '<small>Illustration only. No board checks have run.</small><button data-action="close">Close</button>';
+      }
+      function action(a) {
+        if (a === 'cancel') {
+          clearTool();
+          render();
+        }
+        if (a === 'close') {
+          panel.hidden = true;
+          $('review').setAttribute('aria-expanded', 'false');
+        }
+        if (a === 'rotate') rotate();
+        if (a === 'remove' && selected && !used(selected))
+          change(() => delete state.placed[selected], 'Removed ' + selected);
+        if (a === 'resize' && !resize(Number($('width').value) * 25, Number($('height').value) * 25))
+          $('problem').textContent = tip;
+      }
+      $('review').onclick = showConnections;
+      $('reset').onclick = () => initial(scene);
+      $('undo').onclick = () => undo();
+      $('redo').onclick = () => undo(false);
+      document.addEventListener('click', (e) => {
+        if (hit(e, 'scene')) initial(hit(e, 'scene'));
+        else if (hit(e, 'tool')) tool(hit(e, 'tool'));
+        else if (hit(e, 'action')) action(hit(e, 'action'));
+        else if (hit(e, 'link') != null) aim(nets[hit(e, 'link')]);
+        else if (e.detail === 0 && hit(e, 'part')) {
+          pick(hit(e, 'part'));
+          board.focus();
+        }
+      });
+      shelf.addEventListener('pointerover', (e) => {
+        if (drag || route || carry) return;
+        const i = hit(e, 'link');
+        hover = hit(e, 'part') || (i != null ? nets[i][0] : null);
+        paint();
+      });
+      shelf.addEventListener('pointerleave', () => {
+        if (!route && !carry) {
+          hover = null;
+          paint();
+        }
+      });
+      shelf.addEventListener('pointerdown', (e) => {
+        const r = hit(e, 'part');
+        if (!r || e.button !== 0) return;
+        e.preventDefault();
+        pick(r);
+        if (carry) drag = { type: 'new', origin: [e.clientX, e.clientY] };
+      });
+      board.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        pos = position(e);
+        if (hit(e, 'resize')) {
+          drag = {
+            type: 'size',
+            x: e.clientX,
+            y: e.clientY,
+            scale: state.w / board.clientWidth,
+            old: [state.w, state.h],
+          };
+          return;
+        }
+        if (carry) {
+          place();
+          return;
+        }
+        const id = hit(e, 'pad'),
+          r = hit(e, 'ref'),
+          i = hit(e, 'net');
+        if (i != null && !route) {
+          aim(nets[i]);
+          return;
+        }
+        if (id || mode === 'Track') {
+          selectPad(id);
+          return;
+        }
+        clearTool();
+        selected = r;
+        if (r && !used(r)) drag = { type: 'move', r, origin: pos, initial: state.placed[r] };
+        render();
+      });
+      document.addEventListener('pointermove', (e) => {
+        if (drag?.type === 'size') {
+          const w = clamp(round(drag.old[0] + (e.clientX - drag.x) * drag.scale), 500, 1600);
+          const h = clamp(round(drag.old[1] + (e.clientY - drag.y) * drag.scale), 300, 1000);
+          drag.draft = [w, h];
+          $('size').textContent = mm(w) + ' × ' + mm(h) + ' mm';
+          const scale = drag.scale;
+          const ghost = $('outline');
+          ghost.hidden = false;
+          ghost.style.cssText =
+            'position:absolute;border:2px dashed #109f91;pointer-events:none;left:' +
+            board.offsetLeft +
+            'px;top:' +
+            board.offsetTop +
+            'px;width:' +
+            w / scale +
+            'px;height:' +
+            h / scale +
+            'px;';
+          return;
+        }
+        if (!drag && !board.contains(e.target)) return;
+        const xy = position(e);
+        if (drag?.type === 'move' && (carry || distance(xy, drag.origin) > 6)) {
+          carry = { r: drag.r, angle: drag.initial[2] };
+          pos = [0, 1].map((i) => drag.initial[i] + xy[i] - drag.origin[i]);
+          paint();
+          return;
+        }
+        if (!carry && !route) return;
+        pos = xy;
+        hover = hit(e, 'pad');
+        tip = '';
+        paint();
+      });
+      document.addEventListener('pointerup', (e) => {
+        if (!drag) return;
+        const d = drag;
+        drag = null;
+        if (d.type === 'size') {
+          if (!d.draft || !resize(...d.draft)) {
+            const note = tip;
+            clearTool(note);
+            render();
+          }
+        } else if (d.type === 'new') {
+          if (onBoard(position(e))) {
+            pos = position(e);
+            place();
+          } else if (distance(d.origin, [e.clientX, e.clientY]) > 8) cancel();
+          else {
+            pos = null;
+            paint();
+          }
+        } else if (d.type === 'move' && carry) {
+          if (onBoard(position(e))) place();
+          else {
+            clearTool();
+            render();
+          }
+        }
+      });
+      function cancel() {
+        if (!panel.hidden) {
+          action('close');
+          return;
+        }
+        clearTool();
+        render();
+      }
+      board.addEventListener('pointerleave', () => {
+        if (drag || (!route && !carry)) return;
+        hover = null;
+        pos = null;
+        paint();
+      });
+      document.addEventListener('pointercancel', cancel);
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        cancel();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          cancel();
+          return;
+        }
+        if (e.target.tagName === 'INPUT') {
+          if (e.key === 'Enter' && mode === 'Size') action('resize');
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          undo(!e.shiftKey);
+          return;
+        }
+        if (e.key === 'r' || e.key === 'R') rotate();
+        if (e.key === 'Backspace' && route) {
+          e.preventDefault();
+          points.pop();
+          paint();
+        }
+        if (carry && e.key.startsWith('Arrow')) {
+          e.preventDefault();
+          pos ??= [state.w / 2, state.h / 2];
+          const v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+          pos = pos.map((n, i) => n + v[i] * (e.shiftKey ? 25 : 6.25));
+          board.focus();
+          paint();
+        }
+        if (carry && e.key === 'Enter' && (e.target === board || e.target === document.body)) {
+          pos ??= [state.w / 2, state.h / 2];
+          place();
+        }
+      });
+      window.addEventListener('resize', fit);
+      initial('led');
+    </script>
+  </body>
+</html>

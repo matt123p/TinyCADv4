@@ -1,0 +1,35 @@
+# Drawing-first verification log
+
+## Milestone 0 · Baseline
+
+The baseline is `bb2e776`. The tests named `drawing-first` in the milestone 0 commit assert the old behaviour. Run them there with `npm run test:layout:browser -- -g drawing-first`. Later commits change those expectations to assert the fix. Playwright uses fresh contexts, a disposable LED project opened by its marker, and file handles backed by test data. Set `TINYCAD_TEST_CHROMIUM` to an installed headless Chromium executable if the Playwright browser is unavailable.
+
+The board session owns the document, revision, history and write adapter. Only a committed edit or undo/redo can change the document. The viewport owns the transform, layer visibility, focus and selection. Drawing tools own temporary positions, paths and review candidates. Discarding a preview releases that state. Tests check title, persisted bytes, undo availability, picker calls and writes separately.
+
+## Command coverage
+
+The last column gives a Playwright title fragment for `npm run test:layout:browser -- -g '…'`. These are regression targets. A row here does not certify a pass.
+
+| Current actions | Drawing-first destination | Test filter |
+| --- | --- | --- |
+| New, Open, recent file, drop, Save, Save As, close, Ctrl/Cmd+S and Shift+S | File menu, platform commands and shared toolbar. Local handle, download, Electron path, workspace and connected storage adapters | drawing-first entry\|portable PCB\|persists standalone PCB |
+| New in folder, project tabs, Save All, split focus | Files, active tab and shared commands | project files into tabs\|classroom LED\|synchronizes its linked |
+| Undo, Redo, Ctrl/Cmd+Z, Shift+Z and Y | Active editor history | portable PCB\|standalone PCB |
+| Fit, selection fit, wheel pan and zoom, +/−, rulers, grid, layers, visibility, locks | Drawing toolbar, View and Layers | standalone PCB\|visible unlocked layers |
+| Select, Shift group, marquee, overlapping objects, context menu and Shift+F10 | Canvas, More and Objects | overlap picker\|PCB scrollbars\|moves selected footprints |
+| Search, footprint library, queue, place, drag, move group, rotate, flip, lock, numeric edits and cancel | Part, circuit strip and selection details | drawing-first LED\|queued footprints\|independent placement locks\|asymmetric connector |
+| Outline, cutouts, holes, slots, native shapes, polygon point and curve editing, labels and silk | Size, Hole and More | area shapes\|polygon context menu\|moves footprint references\|arc profiles |
+| Dimension, datum, measure, settings, placements and constraints | More, Board and selection details | snaps measurements\|placement areas\|routing region |
+| Board connections, pin assignment, circuit link, refresh, references and cross-probe | Circuit strip, Connections and Board | manually connected\|synchronizes its linked\|classroom LED |
+| Route, layer, width, via, End, Escape, right click, branch, lock, reroute, clean up, Delete | Track, Copper and selection | finishes a route\|route cleanup\|connected copper run\|routes a branch |
+| Rule editing and inspection, zones, routing regions and jumpers | Copper and More | net class\|zone fills\|routing region\|wire jumper |
+| Checks, locate, waivers, export report | Check | design check findings\|routed cutout |
+| Fabrication settings, previews, 3D, revisions, KiCad review and export | Make and Fabrication | portable PCB\|embedded models\|KiCad via spans\|manufacturing review |
+
+Run the same file operations against each supported provider before release. Cloud accounts, native menus and physical input devices require separate evidence.
+
+### Recorded results
+
+Chromium headless shell 1234, fresh contexts at 1440 × 900 and 900 × 700. Both entry cases reproduced the rejection on New and Open, with zero pickers on New and one on Open. Both project cases reproduced the ignored placement click and movement of the board profile when starting Track. Cancel left Undo disabled and the LED file clean. The subsequent placement required the extra action and left the bytes unchanged on disk.
+
+Baseline typecheck passed. The project tests passed 25/25 with a resolved temporary directory. With the default macOS temporary directory, the PCB suite passed 170/177. The seven Git tests compared paths under /var and /private/var. Use a canonical TMPDIR for the suite.
