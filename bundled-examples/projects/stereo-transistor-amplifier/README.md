@@ -1,6 +1,6 @@
 # Stereo transistor headphone amplifier
 
-Choose **Open project** and select a parent folder. TinyCAD creates an **Amplifier Example** folder and opens **Stereo amplifier.dsn** in Project mode. To reopen the project later, open **Stereo transistor amplifier.tcproject** in TinyCAD.
+Choose **Open project** and select a parent folder. TinyCAD creates an **Amplifier Example** folder and opens **Stereo amplifier.dsn** in Project mode. To reopen the project later, open **.tcproject** in TinyCAD.
 
 This example drives a small stereo headphone load and models an external, regulated 12 V DC supply.
 

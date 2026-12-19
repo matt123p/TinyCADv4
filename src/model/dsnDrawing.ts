@@ -2,6 +2,7 @@ import type { SchematicInstanceReference } from './schematicReferences';
 import { DocItem, Coordinate, dsnPin, SymbolPropertyFontDefault } from './dsnItem';
 import { Snap } from '../manipulators/snap';
 import type { SimulationSetup } from '../simulation/contracts';
+import { resultScope } from '../simulation/resultStore';
 
 export interface SheetDetails {
   author: string;
@@ -213,10 +214,14 @@ export interface NetlistTypes {
 
 export interface DsnSettings {
   showRulers: boolean;
+  simulationPanelVisible?: boolean;
+  bomColumns?: import('./dsnBomEntry').BomColumn[];
+  bomColumnWidths?: import('./dsnBomEntry').BomColumnWidths;
   symbolPropertyFonts?: SymbolPropertyFontDefault[];
 }
 
 export interface dsnDrawing {
+  [resultScope]: object;
   spiceModelPacks?: import('../simulation/catalogBindings').SpiceModelPack[];
   documentId?: string;
   instanceReferences?: readonly SchematicInstanceReference[];

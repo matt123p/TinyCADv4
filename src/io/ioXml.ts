@@ -3,7 +3,9 @@ import { createSimulationSheet, validateSetup } from '../simulation/document';
 import { mergeDrawingModelPacks, parseSpiceModelPacks, referencedSpiceModelPacks } from '../simulation/catalogBindings';
 import { newIdentity } from '../simulation/contracts';
 import { readSchematicEntityId } from '../model/schematicIdentity';
+import { resultScope } from '../simulation/resultStore';
 import { XMLBuilder } from '../util/xmlbuilder';
+import { bomColumnLabels, BomColumn, normalizeBomColumns, validBomColumnWidth } from '../model/dsnBomEntry';
 import {
   DocItemTypes,
   DocItem,
@@ -55,7 +57,7 @@ import md5 from 'md5';
 import { updateFactory } from '../manipulators/updateFactory';
 import { measureText, getStyledFont } from '../util/measureText';
 import { uudecode } from './uudecode';
-import { updateView } from '../manipulators/updateView';
+import { rebuildHatches } from '../manipulators/sheetGeometry';
 
 interface XMLStyle {
   STYLE: number;
@@ -159,6 +161,7 @@ export class ioXML {
   // Read in a TinyCAD document (or sheets)
   public from_dsn(xmlBuilder: XMLBuilder) {
     let r: dsnDrawing = {
+      [resultScope]: {},
       sheets: [],
       documentId: this.readOptions.fallbackDocumentId ?? newIdentity(),
       settings: {
@@ -254,6 +257,7 @@ export class ioXML {
       }
     }
 
+    if (!r.sheets.some(sheet => sheet.kind !== 'simulation')) throw new Error('A drawing must contain a schematic sheet.');
     const sheetIds = r.sheets.map(sheet => sheet.id);
     if (new Set(sheetIds).size !== sheetIds.length) throw new Error('Duplicate sheet identity.');
     r.netlistTypes = ensureNetlistTypes(r.netlistTypes);
@@ -318,6 +322,14 @@ export class ioXML {
     }
     const settings = dsn.appendChild('DSNSETTINGS');
     settings.appendChild('SHOW_RULERS', drawing.settings?.showRulers === false ? '0' : '1');
+    if (drawing.settings?.simulationPanelVisible !== undefined)
+      settings.appendChild('SHOW_SIMULATION_PANEL', drawing.settings.simulationPanelVisible ? '1' : '0');
+    if (drawing.settings?.bomColumns?.length)
+      settings.appendChild('BOM_COLUMNS', drawing.settings.bomColumns.join(','));
+    for (const [column, width] of Object.entries(drawing.settings?.bomColumnWidths ?? {})) {
+      if (validBomColumnWidth(width))
+        settings.appendChild('BOM_COLUMN_WIDTH', null, { column, width });
+    }
     for (const attributes of propertyDefaults) {
       settings.appendChild('SYMBOL_PROPERTY_FONT', null, attributes);
     }
@@ -1580,8 +1592,7 @@ export class ioXML {
       }
     }
 
-    const update_view = new updateView();
-    return update_view.rebuildHatches(newSheet);
+    return rebuildHatches(newSheet);
   }
 
   private rotation(s: string) {
@@ -1670,6 +1681,15 @@ export class ioXML {
       const child = childNodes[i];
       if (child.nodeName === 'SHOW_RULERS') {
         settings.showRulers = this.nodeText(child) !== '0';
+      } else if (child.nodeName === 'SHOW_SIMULATION_PANEL') {
+        settings.simulationPanelVisible = this.nodeText(child) === '1';
+      } else if (child.nodeName === 'BOM_COLUMNS') {
+        settings.bomColumns = normalizeBomColumns(this.nodeText(child).split(','));
+      } else if (child.nodeName === 'BOM_COLUMN_WIDTH') {
+        const column = child.getAttribute('column') as BomColumn;
+        const width = Number(child.getAttribute('width'));
+        if (Object.hasOwn(bomColumnLabels, column) && validBomColumnWidth(width))
+          (settings.bomColumnWidths ??= {})[column] = width;
       } else if (child.nodeName === 'SYMBOL_PROPERTY_FONT') {
         const description = child.getAttribute('description');
         const { font } = this.readPropertyFont(root, child);

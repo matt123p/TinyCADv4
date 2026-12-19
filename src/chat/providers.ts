@@ -1,4 +1,7 @@
-import { ModelOutputLimitError, isModelOutputLimit } from './errors';
+import { ModelContextLimitError, ModelOutputLimitError, isContextLimit, isModelOutputLimit } from './errors';
+import { chatGPTRequest, readChatGPTResponse } from './chatgpt';
+import { contextSize } from './compaction';
+import { tokenUsage } from './usage';
 import { readProviderStream } from './stream';
 import { isChatGptModel, modelOutputTokens } from './models';
 import { thinkingParameters } from './thinking';
@@ -41,6 +44,19 @@ function claudeFile(f: Attachment) {
     source: { type: 'base64', media_type: f.mime, data: f.data },
   };
 }
+export function* withToolAttachments(messages: ChatMessage[]) {
+  let attachments: Attachment[] = [];
+  for (const [index, message] of messages.entries()) {
+    yield message;
+    if (message.role !== 'tool') continue;
+    attachments.push(...(message.result.attachments ?? []));
+    if (attachments.length && messages[index + 1]?.role !== 'tool') {
+      // Use the same input format as uploaded files after all tool replies.
+      yield { role: 'user', text: 'Project files returned by the preceding tool calls.', attachments } satisfies ChatMessage;
+      attachments = [];
+    }
+  }
+}
 export function providerRequest(
   settings: ProviderSettings,
   messages: ChatMessage[],
@@ -51,7 +67,7 @@ export function providerRequest(
   const thinking = thinkingParameters(settings);
   if (provider === 'anthropic') {
     const native: any[] = [];
-    for (const m of messages) {
+    for (const m of withToolAttachments(messages)) {
       const content =
         m.role === 'assistant'
           ? m.native ?? [
@@ -89,17 +105,17 @@ export function providerRequest(
         ...thinking,
         system,
         messages: native,
-        tools: tools.map((t) => ({
+        ...(tools.length ? { tools: tools.map((t) => ({
           name: t.name,
           description: t.description,
           input_schema: t.parameters,
-        })),
+        })) } : {}),
       },
     };
   }
   if (provider === 'gemini') {
     const contents: any[] = [];
-    for (const m of messages) {
+    for (const m of withToolAttachments(messages)) {
       const parts =
         m.role === 'assistant'
           ? m.native ?? [
@@ -145,7 +161,7 @@ export function providerRequest(
         systemInstruction: { parts: [{ text: system }] },
         contents,
         generationConfig: { maxOutputTokens: maxTokens, ...thinking },
-        tools: [
+        ...(tools.length ? { tools: [
           {
             functionDeclarations: tools.map((t) => ({
               name: t.name,
@@ -153,7 +169,7 @@ export function providerRequest(
               parametersJsonSchema: t.parameters,
             })),
           },
-        ],
+        ] } : {}),
       },
     };
   }
@@ -171,7 +187,7 @@ export function providerRequest(
       });
     images = [];
   };
-  for (const m of messages) {
+  for (const m of withToolAttachments(messages)) {
     if (m.role !== 'tool') flushImages();
     if (m.role === 'tool') {
       native.push({
@@ -212,8 +228,7 @@ export function providerRequest(
       ...(provider === 'openai'
         ? { max_completion_tokens: maxTokens }
         : { max_tokens: maxTokens }),
-      tools: tools.map((t) => ({ type: 'function', function: t })),
-      tool_choice: 'auto',
+      ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: t })), tool_choice: 'auto' } : {}),
     },
   };
 }
@@ -228,6 +243,7 @@ export function parseProviderResponse(
       throw new Error('Provider returned no message.');
     return {
       role: 'assistant',
+      usage: tokenUsage(body.usage),
       native: body.content,
       reasoning: body.content
         .filter(
@@ -259,6 +275,7 @@ export function parseProviderResponse(
       );
     return {
       role: 'assistant',
+      usage: tokenUsage(body.usageMetadata),
       native: parts,
       reasoning: parts
         .filter((p: any) => p.thought && typeof p.text === 'string')
@@ -283,6 +300,7 @@ export function parseProviderResponse(
   if (!message) throw new Error('Provider returned no assistant message.');
   return {
     role: 'assistant',
+    usage: tokenUsage(body.usage),
     native: message,
     reasoning:
       typeof message.reasoning_content === 'string'
@@ -355,10 +373,25 @@ export function createTransport(
     modelOutputTokens(settings.provider, settings.model),
   );
   return {
+    contextBudget: settings.provider === 'ollama' ? 12_000 :
+      settings.provider === 'compatible' ? 32_000 : undefined,
     async complete(messages, system, tools, signal, progress) {
+      const supportsResponses = settings.provider === 'openai' &&
+        base.origin === 'https://api.openai.com';
+      let responses = supportsResponses && tools.length > 0 &&
+        (messages.some((message) => (message.native as { responses?: unknown[] })?.responses) ||
+          contextSize(messages) > 96_000);
+      let compact = true;
       for (let attempt = 0; attempt < 3; attempt++) {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
-        const request = providerRequest(
+        const request = responses ? {
+          path: '/responses',
+          body: {
+            ...chatGPTRequest(settings, messages, system, tools, false),
+            max_output_tokens: outputBudget,
+            ...(compact ? {} : { context_management: undefined }),
+          },
+        } : providerRequest(
           { ...settings, maxTokens: outputBudget },
           messages,
           system,
@@ -376,6 +409,8 @@ export function createTransport(
             ':streamGenerateContent?alt=sse',
           );
         else (request.body as any).stream = true;
+        if (settings.provider === 'openai' && !responses && supportsResponses)
+          (request.body as any).stream_options = { include_usage: true };
         const headers = await auth.headers(signal);
         if (settings.provider === 'anthropic') {
           headers['anthropic-version'] = '2023-06-01';
@@ -403,6 +438,18 @@ export function createTransport(
           );
         }
         if (!response.ok) {
+          const error = await response.json().then((value) => value?.error, (): undefined => undefined);
+          if (responses && compact && error?.param?.startsWith?.('context_management')) {
+            compact = false;
+            continue;
+          }
+          if (isContextLimit(error)) {
+            if (supportsResponses && tools.length && !responses) {
+              responses = true;
+              continue;
+            }
+            throw new ModelContextLimitError();
+          }
           if (settings.provider === 'gemini' && headers.Authorization)
             throw googleOAuthFailure(response.status);
           // Do not echo arbitrary provider bodies: they may contain keys or documents.
@@ -414,6 +461,7 @@ export function createTransport(
           );
         }
         try {
+          if (responses) return await readChatGPTResponse(response, signal, progress);
           progress?.({
             kind: 'response',
             text: `${settings.model} is responding`,
@@ -428,8 +476,13 @@ export function createTransport(
                 progress,
               )
             : await response.json();
+          if (isContextLimit(body.error)) throw new ModelContextLimitError();
           return parseProviderResponse(settings.provider, body);
         } catch (error) {
+          if (isContextLimit(error) && supportsResponses && tools.length && !responses) {
+            responses = true;
+            continue;
+          }
           if (!isModelOutputLimit(error)) throw error;
           if (attempt >= 2 || outputBudget >= outputLimit)
             throw new ModelOutputLimitError(

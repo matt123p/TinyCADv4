@@ -16,6 +16,11 @@ permissions:
   id-token: write
 
 jobs:
+  regression:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/regression.yml
   engines:
     uses: ./.github/workflows/ngspice.yml
     with:
@@ -41,6 +46,7 @@ jobs:
         with:
           name: ngspice-wasm
           path: public/engines/ngspice
+      - run: npm run build:workspace
       - run: npm run build:web
         env:
           GOOGLE_ANALYTICS_ID: ${{ secrets.GOOGLE_ANALYTICS_ID }}
@@ -59,7 +65,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/production'
-    needs: build
+    needs: [build, regression]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -1,6 +1,7 @@
 import { newSchematicEntityId } from '../model/schematicIdentity';
 import { clampSchematicZoom, schematicZoomLimits, zoomStepFactor } from '../util/editorZoom';
 import type { HierarchicalLink } from '../model/dsnItem';
+import { rebuildHatches, tidyWires } from './sheetGeometry';
 import { dsnView, FindResult, WireMode } from '../model/dsnView';
 import { referencedSpiceModelPacks, mergeDrawingModelPacks, type SpiceModelPack } from '../simulation/catalogBindings';
 import {
@@ -65,15 +66,16 @@ import { PointToPointWireRouter } from './pointToPointWireRouter';
 import { ioXML } from '../io/ioXml';
 import { dragObject } from './dragObject';
 import { updateSymbol } from './updateSymbol';
+import { paintReference } from './referencePainter';
 import { updatePower } from './updatePower';
 import { updatePin } from './updatePin';
 import { updateLabel } from './updateLabel';
 import { updateBusLabel } from './updateBusLabel';
-import { dsnBomEntry } from '../model/dsnBomEntry';
+import { BomAttributeName } from '../model/dsnBomEntry';
 import { tclibLibraryEntry, TextDisplayMethod } from '../model/tclib';
 import { ReplaceSymbolScope } from '../state/actions/symbolActions';
 import md5 from 'md5';
-import { store } from '../startup';
+import { dispatchAfterEditorUpdate } from '../state/editorEffects';
 import { imageClip, imageClipFields, imagePixelSize, setImageProperties } from '../model/imageProperties';
 import {
   actionMenuSetContextMenu,
@@ -136,6 +138,10 @@ export interface viewResult {
   sheet: dsnSheet;
   spiceModelPacks?: SpiceModelPack[];
 }
+
+export const MIN_ZOOM = schematicZoomLimits.min;
+export const MAX_ZOOM = schematicZoomLimits.max;
+export const ZOOM_STEP = zoomStepFactor('in');
 
 export class updateView {
   constructor() {}
@@ -287,62 +293,26 @@ export class updateView {
 
   // Get the selected symbol
   getSelectedSymbol(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && a.NodeName === DocItemTypes.Symbol) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item?.NodeName === DocItemTypes.Symbol ? item : null;
   }
 
   // Get the selected pin
   getSelectedPin(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && a.NodeName === DocItemTypes.Pin) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item?.NodeName === DocItemTypes.Pin ? item : null;
   }
 
   // Get the selected text handler
   getSelectedText(view: dsnView, sheet: dsnSheet): DocItem {
-    // Get a union of all of the styles of the selected objects
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      if (a && isText(a)) {
-        return a;
-      }
-    }
-
-    return null;
+    const item = this.getSelected(view, sheet);
+    return item && isText(item) ? item : null;
   }
 
   // The selected item
   getSelected(view: dsnView, sheet: dsnSheet): DocItem {
-    // Get a union of all of the styles of the selected objects
-    if (view._selected_array.length === 1) {
-      let id = view._selected_array[0];
-      let a = sheet.items.find((e) => {
-        return e._id === id;
-      });
-      return a;
-    }
-
-    return null;
+    if (!sheet || view._selected_array.length !== 1) return null;
+    return sheet.items.find((item) => item._id === view._selected_array[0]);
   }
 
   // Zoom
@@ -367,29 +337,14 @@ export class updateView {
   }
 
   can_rotate(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length > 1) {
-      return true;
-    } else if (view._selected_array.length === 1) {
-      let a = sheet.items.find((e) => {
-        return e._id === view._selected_array[0];
-      });
-
-      const updater_a = updateFactory(a);
-      return a && updater_a.can_rotate();
-    }
-
-    return false;
+    if (!sheet) return false;
+    if (view._selected_array.length > 1) return true;
+    const item = this.getSelected(view, sheet);
+    return !!item && updateFactory(item).can_rotate();
   }
 
   can_flip(view: dsnView, sheet: dsnSheet) {
-    if (view._selected_array.length === 1) {
-      let a = sheet.items.find((e) => {
-        return e._id === view._selected_array[0];
-      });
-      return a && a.NodeName === DocItemTypes.Symbol;
-    }
-
-    return false;
+    return !!this.getSelectedSymbol(view, sheet);
   }
 
   // The user is adding an item to the document
@@ -442,26 +397,7 @@ export class updateView {
   }
 
   public rebuildHatches(sheet: dsnSheet): dsnSheet {
-    let hatches = sheet.items
-      .map((i) => (isFilled(i) ? i : null))
-      .filter((i) => i?.hatch >= 0)
-      .map((filled) => ({
-        // ID for this hatch
-        id: `hatch${filled.hatch}${filled.fill_colour}`,
-        index: filled.hatch,
-        color: filled.fill_colour,
-      }));
-
-    // Remove duplicates
-    hatches = hatches.filter(
-      (hatch, index) => index === hatches.findIndex((t) => t.id === hatch.id),
-    );
-
-    return update(sheet, {
-      hatches: {
-        $set: hatches,
-      },
-    });
+    return rebuildHatches(sheet);
   }
 
   ////////////////// ADD ITEM HANDLER //////////////////
@@ -535,6 +471,7 @@ export class updateView {
           magnetic.point,
           canReuseWorkspace ? preview.route : null,
         );
+        if (d_points.length < 2) d_points = [startPoint.slice(0)];
         view.tracker.pointToPointPreview = {
           start: startPoint.slice(0),
           end: magnetic.point.slice(0),
@@ -747,8 +684,7 @@ export class updateView {
   }
 
   click_add(view: dsnView, sheet: dsnSheet, p: Coordinate): viewResult {
-    if (((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol)
-      || (view.menu_command === 'add_spice_ground' && view.add?.NodeName === DocItemTypes.Power)) {
+    if ((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol) {
       const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
       const magnetic = snap.snap_magnetic(p, false, sheet.items);
       if (magnetic?.wire) {
@@ -853,8 +789,7 @@ export class updateView {
     }
     if (view.menu_command === 'add_spice_ground' && view.add?.NodeName === DocItemTypes.Power) {
       const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
-      const point = snap.snap_magnetic(p, false, sheet.items)?.point ?? snap.snap(p);
-      const add = new updatePower({ ...view.add, point, _no_show: false, _magnetic: null }).post_construction();
+      const { item: add } = new updatePower(view.add).mousemove_add(p, snap, view.tracker, sheet.items, true);
       return { sheet, view: { ...view, add, display_add: true, cursor: 'copy' } };
     }
     if ((view.menu_command === 'add_spice_control' || view.menu_command === 'add_library_symbol') && view.add?.NodeName === DocItemTypes.Symbol) {
@@ -943,6 +878,19 @@ export class updateView {
   ): viewResult {
     const snap = new Snap(sheet.details.grid, sheet.details.grid_snap);
 
+    if (view.menu_command === 'reference_painter') {
+      const item = is_inside?.item;
+      const symbol = item?.NodeName === DocItemTypes.Symbol ? item : null;
+      if (symbol && (event_name === 'lbuttondown' || event_name === 'rbuttonup')) {
+        const painted = paintReference(sheet.items, symbol, view.referencePainterStart, event_name === 'rbuttonup');
+        if (painted !== symbol) {
+          sheet = { ...sheet, items: sheet.items.map(i => i === symbol ? painted : i) };
+        }
+        return { sheet, view: { ...view, selectable: painted, hover_obj: painted } };
+      }
+      return { sheet, view: { ...view, selectable: symbol, hover_obj: symbol } };
+    }
+
     // Do we append?
     const append = key === 2;
 
@@ -962,6 +910,14 @@ export class updateView {
     });
 
     let hover_obj = is_inside.item;
+    if (
+      event_name === 'rbuttondown' &&
+      UtilityService.isSingleItemSelected(view._selected_array, hover_obj) &&
+      updateTextFactory(hover_obj)?.wantKeyPress(view._selected_handle)
+    ) {
+      return { view, sheet };
+    }
+
     if (
       event_name === 'lbuttondown' ||
       event_name === 'ldoubleclick' ||
@@ -1461,9 +1417,7 @@ export class updateView {
       items = updater_item.getContextMenu(items, p);
     }
 
-    setTimeout(() => {
-      store.dispatch(actionMenuSetContextMenu(target, items));
-    }, 0);
+    dispatchAfterEditorUpdate(actionMenuSetContextMenu(target, items));
 
     return update(view, {
       cursor: { $set: 'auto' },
@@ -1471,23 +1425,36 @@ export class updateView {
     });
   }
 
-  ////////////////// CLIPBOARD COMMAND HANDLERS FROM CHROME ASYNC CLIPBOARD API //////////////////
-
-  command_cut(view: dsnView, sheet: dsnSheet): viewResult {
-    return this.handleCopy(view, sheet, true);
-  }
-
-  command_copy(view: dsnView, sheet: dsnSheet): viewResult {
-    return this.handleCopy(view, sheet, false);
-  }
-
   ////////////////// MENU HANDLERS //////////////////
 
+  command_reference_painter(view: dsnView, sheet: dsnSheet, start = 0): viewResult {
+    const cleared = this.unselect(this.cancel_add(view, sheet).view, sheet).view;
+    return {
+      sheet,
+      view: {
+        ...cleared, menu_command: 'reference_painter', referencePainterStart: Math.max(1, start),
+        cursor: 'crosshair', selectable: null, hover_obj: null, drag: null, _in_select_rect: false,
+      },
+    };
+  }
+
   command_escape(view: dsnView, sheet: dsnSheet): viewResult {
+    if (view.menu_command === 'reference_painter') {
+      return { sheet, view: { ...view, menu_command: '', referencePainterStart: undefined,
+        cursor: 'auto', selectable: null, hover_obj: null } };
+    }
     if (view.add) {
       return this.cancel_add(view, sheet);
     }
     return this.unselect(view, sheet);
+  }
+
+  command_select_all(view: dsnView, sheet: dsnSheet): viewResult {
+    const selection = this._updateSelection(view, sheet, 0, sheet.items.map((item) => item._id));
+    return {
+      view: update(selection, { _selected_handle: { $set: 0 } }),
+      sheet,
+    };
   }
 
   command_hide_selected(view: dsnView, sheet: dsnSheet): viewResult {
@@ -1727,16 +1694,12 @@ export class updateView {
       item.text.find((field) => field.description === 'Name')?.value ||
       '';
 
-    setTimeout(() => {
-      store.dispatch(
-        actionSelectDialog('replace_symbol', {
-          sourceUid: item._symbol?.uid,
-          targetSymbolId: item._id,
-          targetSheetIndex: view.selected_sheet,
-          initialSearch: currentName,
-        }),
-      );
-    }, 0);
+    dispatchAfterEditorUpdate(actionSelectDialog('replace_symbol', {
+      sourceUid: item._symbol?.uid,
+      targetSymbolId: item._id,
+      targetSheetIndex: view.selected_sheet,
+      initialSearch: currentName,
+    }));
 
     return { view, sheet };
   }
@@ -2030,200 +1993,7 @@ export class updateView {
   // Any wire meeting horizontally or vertically where there is no
   // junction are joined in to a single wire
   tidy_wires(sheet: dsnSheet): dsnSheet {
-    let items = sheet.items.slice(0);
-    let changed = false;
-
-    // Search all wires and see if any other wires are near them
-    let in_use_junctions: { [key: number]: boolean } = {};
-    for (let i = 0; i < items.length; ++i) {
-      const item1 = items[i];
-      let splices = [];
-
-      switch (item1.NodeName) {
-        case DocItemTypes.Wire:
-          const update_item1_wire = new updateWire(item1);
-          if (update_item1_wire.is_zero_length()) {
-            // Discard this wire
-            splices.push(i);
-            changed = true;
-          } else {
-            // We can start searching from one above
-            // this item in the array
-            let count = [0, 0];
-            let connected_wire: dsnWire[] = [null, null];
-            let connected_j: number[] = [null, null];
-            let connected_point: { first: number; second: number }[] = [
-              null,
-              null,
-            ];
-            let junctions: number[][] = [[], []];
-            let o = item1;
-            let update_o_wire = new updateWire(o);
-            for (let j = 0; j < items.length; ++j) {
-              let item2 = items[j];
-              switch (item2.NodeName) {
-                case DocItemTypes.Wire:
-                  if (update_o_wire.is_contained(item2)) {
-                    // Remove this wire because it is completely contained in another wire
-                    splices.push(j);
-                  } else {
-                    let oz = item2;
-                    let done = true;
-                    let update_oz_wire = new updateWire(oz);
-                    do {
-                      done = true;
-                      let cp = update_o_wire.is_connected(oz);
-                      if (cp != null) {
-                        ++count[cp.first];
-                        connected_wire[cp.first] = oz;
-                        connected_j[cp.first] = j;
-                        connected_point[cp.first] = cp;
-                      } else {
-                        for (let k = 0; k < 2; ++k) {
-                          if (update_oz_wire.is_touching(o.d_points[k])) {
-                            // This wire is touching another wire but not at it's end, so we need to split the
-                            // wire here
-                            let sw = update_oz_wire.split_wire_simple(
-                              o.d_points[k],
-                              items,
-                            );
-                            oz = sw.obj;
-                            update_oz_wire = new updateWire(oz);
-                            items = sw.items;
-                            items[j] = oz;
-                            done = false;
-                            changed = true;
-                          }
-                        }
-                      }
-                    } while (!done);
-                  }
-                  break;
-                case DocItemTypes.Junction:
-                  // Is there a junction here?
-                  let junction = item2;
-                  if (
-                    junction.point[0] === o.d_points[0][0] &&
-                    junction.point[1] === o.d_points[0][1]
-                  ) {
-                    junctions[0].push(j);
-                    in_use_junctions[junction._id] = true;
-                  } else if (
-                    junction.point[0] === o.d_points[1][0] &&
-                    junction.point[1] === o.d_points[1][1]
-                  ) {
-                    junctions[1].push(j);
-                    in_use_junctions[junction._id] = true;
-                  }
-                  break;
-                case DocItemTypes.Power:
-                case DocItemTypes.Symbol:
-                  let o2 = item2;
-                  const update_o2_ap = updateAPFactory(o2);
-                  let aps = update_o2_ap.active_points();
-
-                  // Is any active point here?
-                  for (let k = 0; k < aps.length; ++k) {
-                    let p = aps[k];
-                    if (
-                      p[0] === o.d_points[0][0] &&
-                      p[1] === o.d_points[0][1]
-                    ) {
-                      ++count[0];
-                    } else if (
-                      p[0] === o.d_points[1][0] &&
-                      p[1] === o.d_points[1][1]
-                    ) {
-                      ++count[1];
-                    } else if (update_o_wire.is_touching(p)) {
-                      // split the wire here, because we have a touching point!
-                      ({ items: items, obj: o } =
-                        update_o_wire.split_wire_simple(p, items));
-                      update_o_wire = new updateWire(o);
-                      items[i] = o;
-                      ++count[0];
-                    }
-                  }
-                  break;
-              }
-            }
-
-            // Is there only 1 extra wire joined to this point?
-            for (let k = 0; k < 2; ++k) {
-              let update_connected_wire = new updateWire(connected_wire[k]);
-              if (
-                count[k] === 1 &&
-                connected_wire[k] &&
-                ((update_o_wire.is_horizontal() &&
-                  update_connected_wire.is_horizontal()) ||
-                  (update_o_wire.is_vertical() &&
-                    update_connected_wire.is_vertical()))
-              ) {
-                // Merge the two wires together
-                items[i] = update_o_wire.merge_wire(
-                  connected_point[k],
-                  connected_wire[k],
-                );
-
-                // .. and discard the second wire
-                splices.push(connected_j[k]);
-                changed = true;
-              }
-
-              // Auto-placement of junctions
-              if (count[k] <= 1 && junctions[k].length > 0) {
-                // Remove all junctions at this spot
-                for (let j = 0; j < junctions[k].length; ++j) {
-                  splices.push(junctions[k][j]);
-                }
-              } else if (count[k] > 1 && junctions[k].length === 0) {
-                // Add a junction at this spot
-                let new_junction: dsnJunction = {
-                  NodeName: DocItemTypes.Junction,
-                  _id: get_global_id(),
-                  point: o.d_points[k].slice(),
-                };
-                in_use_junctions[new_junction._id] = true;
-                items.push(new_junction);
-                changed = true;
-              }
-            }
-          }
-          break;
-      }
-
-      // Now action the splices (we sort the array so the largest index is deleted first)
-      splices.sort((a: number, b: number) => {
-        return b - a;
-      });
-      for (let j = 0; j < splices.length; ++j) {
-        items.splice(splices[j], 1);
-        changed = true;
-        if (splices[j] >= i) {
-          --i;
-        }
-      }
-    }
-
-    // Remove unused junctions
-    for (let i = 0; i < items.length; ++i) {
-      let o = items[i];
-      if (o.NodeName === DocItemTypes.Junction) {
-        if (!in_use_junctions[o._id]) {
-          items.splice(i, 1);
-          changed = true;
-          --i;
-        }
-      }
-    }
-
-    if (changed) {
-      return update(sheet, {
-        items: { $set: items },
-      });
-    } else {
-      return sheet;
-    }
+    return tidyWires(sheet);
   }
 
   ////////////////// VIEW HANDLERS //////////////////
@@ -3378,14 +3148,14 @@ export class updateView {
     return sheet;
   }
 
-  showAdd(view: dsnView, sheet: dsnSheet): dsnSheet {
+  showAdd(view: dsnView, sheet: dsnSheet, name?: BomAttributeName): dsnSheet {
     let _selectedSymbol = this.getSelectedSymbol(view, sheet);
     if (_selectedSymbol) {
       const update_selected = new updateSymbol(_selectedSymbol);
       return this.updateObject(
         sheet,
         _selectedSymbol,
-        update_selected.showAdd(),
+        update_selected.showAdd(name),
       );
     }
 
@@ -3793,45 +3563,5 @@ export class updateView {
       update_label.post_construction(),
       'add_bus_label',
     );
-  }
-
-  makeBomForSheet(sheet: dsnSheet, bom: dsnBomEntry[], prefix = ''): dsnBomEntry[] {
-    for (let i = 0; i < sheet.items.length; ++i) {
-      let ObjPtr = sheet.items[i];
-
-      switch (ObjPtr.NodeName) {
-        case DocItemTypes.Symbol:
-          {
-            if (ObjPtr.hierarchicalFile !== undefined) break;
-            const myRefDes = prefix + ObjPtr.text.find(
-              (a) => a.description === 'Ref',
-            ).value;
-            const myName = ObjPtr.text.find(
-              (a) => a.description === 'Name',
-            ).value;
-
-            let bomEntry = bom.find(
-              (be) => be.Name.toLowerCase() === myName.toLowerCase(),
-            );
-            if (bomEntry) {
-              bomEntry.References.push(myRefDes);
-              bomEntry.References.sort((a, b) => a.localeCompare(b));
-              ++bomEntry.Quantity;
-            } else {
-              bom = [
-                ...bom,
-                {
-                  Name: myName,
-                  References: [myRefDes],
-                  Quantity: 1,
-                },
-              ];
-            }
-          }
-          break;
-      }
-    }
-
-    return bom;
   }
 }

@@ -13,6 +13,7 @@ import { Button, Slider } from '@fluentui/react-components';
 import { ZoomInRegular, ZoomOutRegular } from '@fluentui/react-icons';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
+import vhdl from 'highlight.js/lib/languages/vhdl';
 import 'highlight.js/styles/github.css';
 import type { ProjectDocument } from '../../io/useProjectDocuments';
 import { SheetTabLabel, SheetTabStrip } from '../toolbar/sheetTabStrip';
@@ -24,7 +25,23 @@ import {
   useProjectTextHistory,
 } from './useProjectTextHistory';
 
+hljs.registerLanguage('vhdl', vhdl);
+
 const ProjectPdfViewer = React.lazy(() => import('./ProjectPdfViewer'));
+
+function NativeProjectPdf({ bytes, name }: { bytes: Uint8Array; name: string }) {
+  const [url, setUrl] = useState<string>();
+
+  useEffect(() => {
+    const target = URL.createObjectURL(
+      new Blob([new Uint8Array(bytes).buffer], { type: 'application/pdf' }),
+    );
+    setUrl(target);
+    return () => URL.revokeObjectURL(target);
+  }, [bytes]);
+
+  return url && <iframe className="project-native-pdf" src={url} title={name} />;
+}
 
 function ProjectImage({
   bytes,
@@ -198,16 +215,20 @@ function ProjectTextDocument({
   active,
   editorRef,
   onEdit,
+  columnWidths,
+  onColumnResize,
 }: {
   file: TextDocument;
   active: boolean;
   editorRef(editor: ProjectTextEditor | null): void;
   onEdit(value: string): void;
+  columnWidths?: readonly number[];
+  onColumnResize?(column: number, width: number): void;
 }) {
   useUiTextLanguage();
   const markdown = file.preview === 'markdown';
   const [view, setView] = useState<DocumentView>(
-    markdown ? 'preview' : 'source',
+    file.preview ? 'preview' : 'source',
   );
   const id = useId();
   const mirror = useRef<HTMLElement>(null);
@@ -409,6 +430,8 @@ function ProjectTextDocument({
               active={active && preview}
               text={file.value}
               name={file.name}
+              columnWidths={columnWidths}
+              onColumnResize={onColumnResize}
             />
           </div>
         )}
@@ -443,12 +466,16 @@ export default function ProjectDocumentEditor({
   editorRef,
   onEdit,
   onPdfPageChange,
+  columnWidths,
+  onColumnResize,
 }: {
   file: ProjectDocument;
   active: boolean;
   editorRef(editor: ProjectTextEditor | null): void;
   onEdit(value: string): void;
   onPdfPageChange?(page: number): void;
+  columnWidths?: readonly number[];
+  onColumnResize?(column: number, width: number): void;
 }) {
   useUiTextLanguage();
   return (
@@ -463,11 +490,15 @@ export default function ProjectDocumentEditor({
           active={active}
           editorRef={editorRef}
           onEdit={onEdit}
+          columnWidths={columnWidths}
+          onColumnResize={onColumnResize}
         />
       ) : file.kind === 'image' ? (
         <ProjectImage bytes={file.bytes} name={file.name} mime={file.mime} />
-      ) : (
-        active && (
+      ) : active && (
+        process.env.TARGET_SYSTEM === 'electron' ? (
+          <NativeProjectPdf bytes={file.bytes} name={file.name} />
+        ) : (
           <div className="project-asset-preview">
             <React.Suspense fallback={<p role="status">{"Opening PDF…"}</p>}>
               <ProjectPdfViewer bytes={file.bytes} name={file.name} onPageChange={onPdfPageChange} />

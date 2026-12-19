@@ -3,73 +3,34 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
 import {
-  isProjectFile,
+  encodeProjectSettings,
   MAX_PROJECT_SETTINGS_BYTES,
-  validProjectName,
+  parseProjectSettings,
+  PROJECT_FILE_NAME,
 } from '../shared/projectFiles.js';
 
-const blankSettings =
-  '<?xml version="1.0" encoding="UTF-8"?>\n<TinyCADProject/>\n';
-
-const sectionPattern = (section) =>
-  new RegExp(`<\\?tinycad-${section}\\s+([\\s\\S]*?)\\?>`);
-
-function readSection(text, section) {
-  const block = sectionPattern(section).exec(text);
-  return block ? JSON.parse(block[1]) : undefined;
-}
-
-function decodeSettings(bytes) {
-  const encoding =
-    bytes[0] === 0xff && bytes[1] === 0xfe
-      ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff
-      ? 'utf-16be'
-      : 'utf-8';
-  let text = new TextDecoder(encoding, {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
-  if (!text.trim())
-    text =
-      (text.startsWith('\uFEFF') ? '\uFEFF' : '') +
-      (encoding === 'utf-8'
-        ? blankSettings
-        : blankSettings.replace('UTF-8', 'UTF-16'));
-  return { text, encoding };
-}
+export const removeProjectSetting = Symbol('remove project setting');
 
 export function createProjectSettings({
   readFile,
   pendingWrites,
   linkNewFile,
 }) {
-  async function projectSettings(root, maxEntries = Infinity) {
+  async function projectSettings(root) {
     if ((await fs.realpath(root)) !== root)
       throw new Error('The project folder has moved.');
-    const markers = [];
-    let count = 0;
-    for await (const entry of await fs.opendir(root)) {
-      if (++count > maxEntries)
-        throw new Error('The project folder has too many entries.');
-      if (!entry.isDirectory() && isProjectFile(entry.name))
-        markers.push(entry);
-      if (markers.length > 1) break;
-    }
-    if (markers.length > 1 || (markers.length && !markers[0].isFile()))
-      throw new Error('Keep one root settings file in the project folder.');
-    const name = path.basename(root) + '.tcproject';
-    const target = path.join(
-      root,
-      markers[0]?.name ?? (validProjectName(name) ? name : 'Project.tcproject'),
-    );
-    const bytes = markers.length
-      ? await readFile(target, MAX_PROJECT_SETTINGS_BYTES)
-      : null;
+    const target = path.join(root, PROJECT_FILE_NAME);
+    const entry = await fs.lstat(target).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (entry && !entry.isFile())
+      throw new Error('The project settings file must be a regular .tcproject file.');
+    const bytes = entry ? await readFile(target, MAX_PROJECT_SETTINGS_BYTES) : null;
     return {
       target,
       bytes,
-      ...decodeSettings(bytes ?? Buffer.from(blankSettings)),
+      settings: bytes ? parseProjectSettings(bytes) : {},
     };
   }
 
@@ -100,30 +61,22 @@ export function createProjectSettings({
     }
   }
 
-  async function updateProjectSettings(root, section, update, maxEntries) {
+  async function updateProjectSettings(root, section, update, create = false) {
     const release = await lockfile.lock(root, {
       lockfilePath: path.join(root, '.tinycad-e070ca7e.tmp'),
       retries: { retries: 5, minTimeout: 30, maxTimeout: 250 },
     });
     try {
-      const { target, bytes, text, encoding } = await projectSettings(
-        root,
-        maxEntries,
-      );
-      const settingsBlock = sectionPattern(section);
-      const settings = await update(readSection(text, section));
-      if (settings === undefined) return;
-      const block =
-        '<?tinycad-' +
-        section +
-        '\n' +
-        JSON.stringify(settings, null, 2).replaceAll('?', '\\u003f') +
-        '\n?>';
-      const next = settingsBlock.test(text)
-        ? text.replace(settingsBlock, () => block)
-        : text + (text.endsWith('\n') ? '' : '\n') + block + '\n';
-      const data = Buffer.from(next, encoding === 'utf-8' ? 'utf8' : 'utf16le');
-      if (encoding === 'utf-16be') data.swap16();
+      const { target, bytes, settings } = await projectSettings(root);
+      const next = await update(settings[section]);
+      if (next === undefined) {
+        if (!create || bytes) return;
+      } else if (next === removeProjectSetting) {
+        delete settings[section];
+      } else {
+        settings[section] = next;
+      }
+      const data = encodeProjectSettings(settings);
       if (data.length > MAX_PROJECT_SETTINGS_BYTES)
         throw new Error('The project settings file is too large.');
       await writeAtomic(target, data, async () => {
@@ -139,9 +92,11 @@ export function createProjectSettings({
     }
   }
 
-  async function readProjectSettings(root, section, maxEntries) {
-    return readSection((await projectSettings(root, maxEntries)).text, section);
+  async function readProjectSettings(root, section) {
+    return (await projectSettings(root)).settings[section];
   }
 
-  return { readProjectSettings, updateProjectSettings, writeAtomic };
+  const ensureProjectSettings = (root) =>
+    updateProjectSettings(root, undefined, () => undefined, true);
+  return { readProjectSettings, updateProjectSettings, ensureProjectSettings, projectSettings, writeAtomic };
 }

@@ -129,10 +129,9 @@ test('dynamic registration uses TinyCAD identity and PKCE, stores private creden
     await readFile(join(directory, 'accounts.json'), 'utf8'),
   );
   assert.equal(stored.profiles[0].clientId, 'oaiapp_tinycad');
-  assert.equal(
-    (await stat(join(directory, 'accounts.json'))).mode & 0o777,
-    0o600,
-  );
+  // Windows exposes the read-only attribute here, not the file's ACL.
+  if (process.platform !== 'win32')
+    assert.equal((await stat(join(directory, 'accounts.json'))).mode & 0o777, 0o600);
   const tokenBody = requests[0].init.body;
   assert.equal(tokenBody.get('client_id'), 'oaiapp_tinycad');
   assert.equal(
@@ -193,6 +192,7 @@ test('signed-in inference uses only public Responses API with permitted fields a
       model: 'gpt-6.1-sol',
       tools: [{ type: 'web_search' }],
       input: [{ role: 'user', content: 'Hello' }],
+      context_management: [{ type: 'compaction', compact_threshold: 24_000 }],
       store: true,
       stream: false,
       max_output_tokens: 5,
@@ -206,6 +206,7 @@ test('signed-in inference uses only public Responses API with permitted fields a
   const body = JSON.parse(request.init.body);
   assert.equal(body.store, false);
   assert.equal(body.stream, true);
+  assert.deepEqual(body.context_management, [{ type: 'compaction', compact_threshold: 24_000 }]);
   assert.deepEqual(body.tools, [{ type: 'web_search' }]);
   assert.ok(body.include.includes('web_search_call.action.sources'));
   for (const key of ['max_output_tokens', 'previous_response_id', 'background'])

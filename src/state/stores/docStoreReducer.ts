@@ -1,8 +1,10 @@
+import { applyLayoutChanges } from '../../layout/applyLayout';
 import { createSimulationSheet, withoutResults } from '../../simulation/document';
 import { createControl, updateControl, compactControl, resizeStudentInstruments } from '../../simulation/controlSymbols';
 import { updatePower } from '../../manipulators/updatePower';
 import { applyBindings } from '../../simulation/bindings';
 import { dsnSymbol, SymbolPropertyFont } from '../../model/dsnItem';
+import { normalizeBomColumns, validBomColumnWidth } from '../../model/dsnBomEntry';
 import { updateSymbol, applySymbolPropertyFontDefaults, syncSymbolPropertyFonts } from '../../manipulators/updateSymbol';
 import {
   actionSelectPanel,
@@ -31,15 +33,7 @@ import { tclib, tclibLibraryEntry } from '../../model/tclib';
 import { updateLibrary } from '../../manipulators/updateLibrary';
 import { DocItemTypes } from '../../model/dsnItem';
 import { AppUiActionTypes } from '../actions/appActions';
-
-// Lazy import to avoid circular dependency
-let storeModule: typeof import('../../startup') | null = null;
-const getStore = () => {
-  if (!storeModule) {
-    storeModule = require('../../startup');
-  }
-  return storeModule.store;
-};
+import { dispatchAfterEditorUpdate } from '../editorEffects';
 
 export interface docStore {
   hierarchyRevision?: number;
@@ -208,7 +202,12 @@ export function DocStoreReducer(
   state: docStore = intialState,
   action: AppActionTypes,
 ): docStore {
-  const next = reduceDocument(state, action);
+  let next = reduceDocument(state, action);
+  if (next.view.menu_command === 'reference_painter' &&
+      (next.view.selected_sheet !== state.view.selected_sheet || action.type === DocActionTypes.SetDocument ||
+       next.editLibrary || next.view.add)) {
+    next = { ...next, view: new updateView().command_escape(next.view, activeSheet(next)).view };
+  }
   const drawing = next.drawing === state.drawing
     ? next.drawing
     : syncSymbolPropertyFonts(next.drawing, state.drawing);
@@ -238,6 +237,33 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
     };
   }
   if (action.type === SymbolActionTypes.SetPropertyFonts) return setPropertyFonts(state, action);
+  if (action.type === DocActionTypes.SetBomColumns) {
+    const current = normalizeBomColumns(state.drawing.settings.bomColumns);
+    const bomColumns = normalizeBomColumns(action.columns);
+    if (current.length === bomColumns.length &&
+        current.every((column, index) => column === bomColumns[index])) return state;
+    const drawing = { ...state.drawing, settings: { ...state.drawing.settings, bomColumns } };
+    return {
+      ...state,
+      drawing,
+      bom: state.bom ? new updateDrawing().makeBomForDrawing(drawing) : state.bom,
+      drawingVersion: state.drawingVersion + 1,
+    };
+  }
+  if (action.type === DocActionTypes.SetBomColumnWidth) {
+    const { drawing } = state;
+    const { column, width } = action;
+    const current = drawing.settings.bomColumnWidths;
+    if (drawing.documentId !== action.drawingId || current?.[column] === width ||
+        !validBomColumnWidth(width)) return state;
+    return {
+      ...state,
+      drawing: { ...drawing, settings: {
+        ...drawing.settings, bomColumnWidths: { ...current, [column]: width },
+      } },
+      drawingVersion: state.drawingVersion + 1,
+    };
+  }
   if (action.type === 'simulation/catalog-model') {
     if (state.editSymbol || state.editLibrary || state.drawing !== action.source || action.source === action.drawing) return state;
     return { ...state, drawing: action.drawing, drawingVersion: state.drawingVersion + 1 };
@@ -357,27 +383,15 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
     }
 
     case DocActionTypes.ApplyAutoLayout: {
-      // A worker result belongs only to the sheet snapshot it was computed from.
-      if (!sheet || sheet !== action.source || state.editSymbol || state.editLibrary || !action.changes.length) {
+      if (!sheet || sheet !== action.source || state.editSymbol || state.editLibrary || !action.changes.length ||
+          (action.sourceDrawing && state.drawing !== action.sourceDrawing) ||
+          (action.sourceDrawing && state.hierarchyRevision !== action.hierarchyRevision)) {
         return state;
       }
-      const changes = new Map(action.changes.map((change) => [change.id, change]));
-      const existingIds = new Set(sheet.items.map((item) => item._id));
-      const usedIds = new Set(state.drawing.sheets.flatMap((s) => s.items.map((item) => item._id)));
-      const items = sheet.items.flatMap((item) => {
-        const change = changes.get(item._id);
-        return change ? (change.after ? [change.after] : []) : [item];
-      });
-      for (const change of action.changes) {
-        if (!existingIds.has(change.id) && change.after) {
-          // Layout IDs are local to a sheet. Allocate editor IDs for new segments/dots.
-          let id = get_global_id();
-          while (usedIds.has(id)) id = get_global_id();
-          usedIds.add(id);
-          items.push({ ...change.after, _id: id });
-        }
-      }
-      sheet = { ...sheet, items };
+      const applied = applyLayoutChanges(state.drawing, sheet, action.changes, action.symbols, get_global_id);
+      if (!applied) return state;
+      sheet = applied;
+      const { items } = sheet;
       view = {
         ...view,
         add: null,
@@ -465,7 +479,9 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
 
     case DocActionTypes.BomGenerate:
       if (state.drawing) {
-        const bom = update_drawing.makeBomForDrawing(action.drawing ?? state.drawing);
+        const bom = update_drawing.makeBomForDrawing(
+          action.drawing ?? state.drawing, normalizeBomColumns(state.drawing.settings.bomColumns),
+        );
         state = update(state, {
           bom: { $set: bom },
         });
@@ -579,6 +595,8 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
           }
           break;
         }
+        if (action.command === 'reference_painter' &&
+            (state.editLibrary || state.editSymbol || sheet?.hierarchicalSymbol)) break;
         if (action.command) {
           let fname = 'command_' + action.command;
           if (fname in update_view && sheet) {
@@ -1149,7 +1167,7 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
 
     case SymbolActionTypes.SymbolAdd:
       if (sheet) {
-        sheet = update_view.showAdd(view, sheet);
+        sheet = update_view.showAdd(view, sheet, action.name);
         update_hatches = true;
       }
       break;
@@ -1409,14 +1427,8 @@ function reduceDocument(state: docStore, action: AppActionTypes): docStore {
   if (view && sheet && prev_selected_array !== view._selected_array) {
     const symbol = update_view.getSelectedSymbol(view, sheet);
     if (symbol && action.type !== FindActionTypes.SetFindSelection) {
-      setTimeout(() => {
-        // Switch to the symbol panel - bottom panel for normal mode, side panel for edit symbol mode
-        if (state.editSymbol) {
-          getStore().dispatch(actionSelectPanel(Panels.SymbolPanel));
-        } else {
-          getStore().dispatch(actionSelectBottomPanel(BottomPanels.SymbolPanel));
-        }
-      });
+      dispatchAfterEditorUpdate(state.editSymbol ? actionSelectPanel(Panels.SymbolPanel)
+        : actionSelectBottomPanel(BottomPanels.SymbolPanel));
     }
   }
 

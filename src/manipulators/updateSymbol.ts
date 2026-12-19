@@ -1,3 +1,5 @@
+import { bomAttributeName, BomAttributeName } from '../model/dsnBomEntry';
+import { matchesSymbolInformation, SymbolInformation } from '../model/symbolInformation';
 import { updatePointBase } from './updatePointBase';
 import { dragObject } from './dragObject';
 import { UtilityService } from '../util/utilityService';
@@ -971,12 +973,48 @@ export class updateSymbol
     return new updateSymbol({ ...this.item, text, _active_points: null }).post_construction();
   }
 
-  showAdd() {
+  setComponentValue(value: string, name?: string) {
+    const text = this.item.text.map(field => {
+      const next = field.description === 'Value' ? value : field.description === 'Name' ? name : undefined;
+      return next === undefined || next === field.value ? field : { ...field, value: next };
+    });
+    if (!text.some(field => field.description === 'Value'))
+      text.push({ description: 'Value', value, position: [0, 0], show: false, display: TextDisplayMethod.ShowValueExtra });
+    if (name !== undefined && !text.some(field => field.description === 'Name'))
+      text.unshift({ description: 'Name', value: name, position: [0, -25], show: true, display: TextDisplayMethod.ShowValue });
+    return text.length === this.item.text.length && text.every((field, index) => field === this.item.text[index])
+      ? this.item : this.withText(text);
+  }
+
+  setInformation(information: readonly SymbolInformation[]) {
+    const text = [...this.item.text];
+    for (const { name, value } of information) {
+      const exact = text.findIndex((field) => field.description === name);
+      const index = exact >= 0 ? exact : text.findIndex((field) =>
+        matchesSymbolInformation(field.description, name),
+      );
+      if (index < 0) {
+        text.push({
+          description: name, value, position: [0, 0], show: false,
+          display: TextDisplayMethod.ShowValueExtra,
+        });
+      } else {
+        text[index] = { ...text[index], value };
+      }
+    }
+    return this.withText(text);
+  }
+
+  showAdd(name?: BomAttributeName) {
+    if (name && this.item.text.some((field) => bomAttributeName(field.description) === name)) {
+      return this.item;
+    }
+
     const field: SymbolTextItem = {
       position: [0, 0],
-      value: '..',
-      description: 'Other',
-      show: true,
+      value: name ? '' : '..',
+      description: name ?? 'Other',
+      show: !name,
       display: TextDisplayMethod.ShowValueExtra,
     };
 

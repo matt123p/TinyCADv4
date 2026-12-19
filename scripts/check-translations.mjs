@@ -103,9 +103,11 @@ function flattenKeys(node, prefix = '', output = []) {
 }
 
 function collectUsedTranslationKeys() {
+  // Minified functions in the generated chat bundle can look like translation calls.
+  const chatBundle = path.join(srcDir, 'chat', 'native.bundle.js');
   const sourceFiles = walkFiles(
     srcDir,
-    (filePath) => /\.(ts|tsx|js|jsx)$/.test(filePath),
+    (filePath) => filePath !== chatBundle && /\.(ts|tsx|js|jsx)$/.test(filePath),
   );
 
   const keySet = new Set();

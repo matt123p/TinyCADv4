@@ -34,12 +34,17 @@ import { Coordinate, DocItemTypes } from '../model/dsnItem';
 export function makeNetForSheet(
   sheet: dsnSheet,
   netlist_builder: NetlistGenerator,
+  mergeNamedNets = true,
   instancePorts = false,
 ) {
   if (sheet.hierarchicalSymbol) return;
+  // A layout check also needs the wire islands before aliases join them.
+  const add = (node: NetListNode) => netlist_builder.Add(
+    mergeNamedNets ? node : { ...node, label: undefined },
+  );
   // Here is some temporary data for this function
   let Powers: { [key: string]: any } = {};
-  let Connected: { [key: string]: any } = {};
+  const connectedPowerPins = new Set<string | number>();
 
   let netlist = null;
 
@@ -63,7 +68,7 @@ export function makeNetForSheet(
           }
           if (ObjPtr.hierarchicalFile !== undefined) {
             for (const [x, y, pin] of active_points) {
-              netlist_builder.Add({
+              add({
                 parent: pin,
                 a: [x, y],
                 eprop: null,
@@ -77,13 +82,13 @@ export function makeNetForSheet(
           }
           netlist_builder.addSymbol(ObjPtr);
 
-          let myRefDes = ObjPtr.text.find((a) => a.description === 'Ref').value;
+          let myRefDes = ObjPtr.text.find((a) => a.description === 'Ref')?.value ?? '';
           for (let j = 0; j < active_points.length; ++j) {
             let pointer = active_points[j];
             let pin = pointer[2];
 
             // Only process pins that are shown here.  Hidden (Power pins) are handled later.
-            netlist_builder.Add({
+            add({
               reference: myRefDes,
               parent: pointer[2],
               pin: pointer[2].number,
@@ -105,8 +110,10 @@ export function makeNetForSheet(
           }
 
           /// Has this symbol had it's power connected?
-          if (instancePorts || !(myRefDes in Connected)) {
-            Connected[myRefDes] = true;
+          // Unannotated placements do not identify a shared multi-unit package.
+          const packageKey = myRefDes && !myRefDes.includes('?') ? myRefDes : ObjPtr._id;
+          if (instancePorts || !connectedPowerPins.has(packageKey)) {
+            connectedPowerPins.add(packageKey);
 
             let power_pins = update_ap.power_pins(instancePorts);
             for (let k = 0; k < power_pins.length; ++k) {
@@ -119,10 +126,10 @@ export function makeNetForSheet(
 
               // Look up the netlist this power pin belongs to
               netlist = null;
-              if (!instancePorts && pointer[2].name in Powers) {
+              if (mergeNamedNets && !instancePorts && pointer[2].name in Powers) {
                 netlist = Powers[pointer[2].name];
               }
-              netlist = netlist_builder.Add({
+              netlist = add({
                 reference: myRefDes,
                 parent: pointer[2],
                 label: pin.name,
@@ -147,7 +154,7 @@ export function makeNetForSheet(
         }
         break;
       case DocItemTypes.NoConnect:
-        netlist_builder.Add({
+        add({
           parent: ObjPtr,
           a: ObjPtr.point,
           eprop: 6, // No-connect,
@@ -157,7 +164,7 @@ export function makeNetForSheet(
         });
         break;
       case DocItemTypes.Junction:
-        netlist_builder.Add({
+        add({
           parent: ObjPtr,
           a: ObjPtr.point,
           eprop: null,
@@ -177,11 +184,11 @@ export function makeNetForSheet(
           sheet: null,
           hints: ObjPtr.hints || [],
         };
-        if (!instancePorts && n.label in Powers) {
+        if (mergeNamedNets && !instancePorts && n.label in Powers) {
           n.netlist = Powers[n.label];
         }
-        netlist = netlist_builder.Add(n);
-        if (!instancePorts && !(n.label in Powers)) {
+        netlist = add(n);
+        if (mergeNamedNets && !instancePorts && !(n.label in Powers)) {
           Powers[n.label] = netlist;
         }
         break;
@@ -189,7 +196,7 @@ export function makeNetForSheet(
         netlist = null;
         for (let k = 0; k < ObjPtr.d_points.length; ++k) {
           let p = ObjPtr.d_points[k];
-          netlist = netlist_builder.Add({
+          netlist = add({
             parent: ObjPtr,
             a: p,
             netlist: netlist,
@@ -234,7 +241,7 @@ export function makeNetForSheet(
             const update_wire = new updateWire(search);
             const distance_along_a = update_wire.distanceFromPoint(a, a);
             if (distance_along_a.distance <= 1) {
-              netlist = netlist_builder.Add({
+              netlist = add({
                 parent: search,
                 a: search.d_points[0].slice(0),
                 netlist: netlist_builder.Find(a),
@@ -276,7 +283,7 @@ export function makeNetForSheet(
       }
 
       // Insert this label - let netlist_builder handle cross-sheet label linking
-      netlist_builder.Add({
+      add({
         parent: ObjPtr,
         label: ObjPtr.text,
         a: a,

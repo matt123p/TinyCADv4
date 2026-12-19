@@ -27,6 +27,8 @@ type EditorAction = AppActionTypes | SetMousePosition;
 
 type TabsAction =
   | { type: 'schematic-tabs/enable'; enabled: boolean; projectRoot?: string }
+  | { type: 'schematic-tabs/chat-open'; key: string; project: string; document: Extract<AppActionTypes, { type: DocActionTypes.SetDocument }> }
+  | { type: 'schematic-tabs/chat-edit'; key: string; project: string; documentId: string; action: EditorAction }
   | {
       type: 'schematic-tabs/activate';
       key: string;
@@ -62,7 +64,8 @@ export function activeSchematicTabKey(state?: docDrawing) {
 }
 
 export const schematicTabDirty = (tab: SchematicSnapshot) =>
-  tab.history.present.drawingVersion !== tab.savedVersion;
+  tab.history.present.drawingVersion !== tab.savedVersion ||
+  tab.simulationPanelVisible !== (tab.file.savedSimulationPanelVisible ?? false);
 
 export function activeSchematicSnapshot(state: docDrawing): SchematicSnapshot {
   const {
@@ -158,9 +161,46 @@ export function withSchematicTabs(
           : disabled,
       };
     if (!state) return reduce(state, raw as EditorAction);
+    if (raw.type === 'schematic-tabs/chat-open' || raw.type === 'schematic-tabs/chat-edit') {
+      if (!tabs.enabled || tabs.projectRoot !== raw.project) return state;
+      const { schematicTabs: _, ...editor } = state;
+      const existing = tabs.inactive[raw.key];
+      if (raw.type === 'schematic-tabs/chat-open') {
+        if (active === raw.key || existing) return state;
+        const loaded = reduce(editor, raw.document);
+        const history = reduce(loaded, ActionCreators.clearHistory() as EditorAction);
+        return { ...state, schematicTabs: { ...tabs, order: [...tabs.order, raw.key],
+          inactive: { ...tabs.inactive, [raw.key]: activeSchematicSnapshot(history) } } };
+      }
+      if (active === raw.key && state.docStore.present.drawing.documentId === raw.documentId)
+        return { ...reduce(editor, raw.action), schematicTabs: tabs };
+      if (existing?.history.present.drawing.documentId !== raw.documentId) return state;
+      const edited = reduce({
+        docStore: existing.history,
+        altStore: { ...state.altStore, file: existing.file, savedVersion: existing.savedVersion },
+      }, raw.action);
+      return { ...state, schematicTabs: { ...tabs,
+        inactive: { ...tabs.inactive, [raw.key]: { ...existing, history: edited.docStore } } } };
+    }
     if (!tabs.enabled) {
       const { schematicTabs: _, ...editor } = state;
       return reduce(editor, raw as EditorAction);
+    }
+
+    if (raw.type === DocActionTypes.SetBomColumnWidth &&
+        state.docStore.present.drawing.documentId !== raw.drawingId) {
+      const entry = Object.entries(tabs.inactive).find(([, tab]) =>
+        tab.history.present.drawing.documentId === raw.drawingId);
+      if (!entry) return state;
+      const [key, tab] = entry;
+      const { docStore: history } = reduce({
+        docStore: tab.history,
+        altStore: { ...state.altStore, file: tab.file, savedVersion: tab.savedVersion },
+      }, raw);
+      if (history === tab.history) return state;
+      return { ...state, schematicTabs: {
+        ...tabs, inactive: { ...tabs.inactive, [key]: { ...tab, history } },
+      } };
     }
 
     if (raw.type === 'schematic-tabs/relocate') {

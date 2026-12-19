@@ -173,6 +173,7 @@ const dispatcher = {
   }),
 };
 const read = [];
+const analytics = [];
 globalThis.window = {
   dispatchEvent: () => true,
   electronAPI: {
@@ -184,6 +185,7 @@ globalThis.window = {
   },
 };
 const examples = loadComponent('src/io/examples.ts', {
+  './analytics': { trackFeature: (...event) => analytics.push(event) },
   '../../shared/bundledExamples': validation,
   '../state/dispatcher/AppDispatcher': dispatcher,
   'redux-undo': {
@@ -264,6 +266,11 @@ assert.equal(
 assert.equal(actions[2].drawingVersion, 0, 'opening a copy keeps Save enabled');
 assert.equal(actions[2].name, 'first.dsn');
 assert.deepEqual(actions[3].item, parsed.groups[0].examples[0], 'The loaded example retains its exact description source');
+const openedExample = ['bundled_example_opened', {
+  example_group: 'getting-started',
+  example_id: 'first',
+}];
+assert.deepEqual(analytics, [openedExample]);
 actions.length = 0;
 state.docStore.present.drawingVersion = 9;
 await openExample('getting-started', 'first')(
@@ -273,10 +280,12 @@ await openExample('getting-started', 'first')(
 assert.equal(actions.length, 1);
 assert.equal(actions[0].dlg, 'unsaved_changes');
 assert.equal(actions[0].props.pendingAction.type, 'file-open-example');
+assert.deepEqual(analytics, [openedExample]);
 const pending = actions[0].props.pendingAction;
 actions.length = 0;
 commitExample((action) => actions.push(action), pending);
 assert.equal(actions[1].id, null);
+assert.deepEqual(analytics, [openedExample, openedExample]);
 
 let release;
 const cancellation = new AbortController();
@@ -502,6 +511,29 @@ try {
   });
   assert.equal(child.relative, 'Mono amplifier.dsn');
   assert.ok(settings.get('recentProjectFolders').includes(first.id));
+
+  assert.equal((await browser.entry('electronics', 'data-bus')).id, 'data-bus');
+  const nibbles = bundled.groups.find(group => group.id === 'electronics').examples
+    .find(example => example.id === 'nibbles');
+  const processor = await project('install-project-example', {
+    groupId: 'electronics', exampleId: nibbles.id,
+  });
+  assert.equal(processor.initialDrawing.name, 'DataPath.dsn');
+  assert.deepEqual(
+    (await readdir(processor.id)).sort(),
+    [nibbles.path, ...nibbles.project.files].map(file => path.basename(file)).sort(),
+  );
+  assert.match(await readFile(path.join(processor.id, 'Simulate_CPU.vhd'), 'utf8'), /entity Simulate_CPU is/i);
+  const sourceNames = new Set([nibbles.path, ...nibbles.project.files].map(file => path.basename(file)));
+  for (const filename of sourceNames) {
+    if (filename.endsWith('.dsn')) {
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhd')));
+      assert.ok(!sourceNames.has(filename.replace(/\.dsn$/, '.vhdl')));
+    }
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(processor.id, '.tcproject'), 'utf8')), {
+    vhdlOutputFolder: 'output',
+  });
 
   const tutorialGroups = bundled.groups.filter(group =>
     ['spice-tutorial', 'xspice-tutorial'].includes(group.id));

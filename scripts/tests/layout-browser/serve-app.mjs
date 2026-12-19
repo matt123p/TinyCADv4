@@ -1,3 +1,4 @@
+import { packagePdfAssets } from '../../lib/pdf-assets.mjs';
 import { Parcel } from '@parcel/core';
 import { FSCache } from '@parcel/cache';
 import parcelFS from '@parcel/fs';
@@ -40,6 +41,7 @@ export async function serveLayoutApp(fixture = 'layout-browser', targetSystem = 
       } },
     });
     const { bundleGraph } = await bundler.run();
+    await packagePdfAssets(dist);
     const sourceBundles = new Map();
     for (const bundle of bundleGraph.getBundles()) {
       const file = path.relative(dist, bundle.filePath).split(path.sep).join('/');

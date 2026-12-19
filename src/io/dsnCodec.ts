@@ -50,7 +50,6 @@ function toBase64(bytes: Uint8Array): string {
 export async function encodeDrawing(
   drawing: dsnDrawing,
   representation = drawingSaveFormat(drawing),
-  resultSource?: string | ReadonlyMap<string, ResultData>,
 ): Promise<Uint8Array> {
   const saved = {
     ...drawing,
@@ -62,7 +61,8 @@ export async function encodeDrawing(
             simulation: {
               ...sheet.simulation,
               runs: sheet.simulation.runs.map((run) =>
-                run.dataState === 'available' && !sheet.simulation.retainResults
+                run.dataState === 'available' &&
+                (!sheet.simulation.retainResults || !getResult(run.id, drawing))
                   ? { ...run, dataState: 'not-retained' as const }
                   : run,
               ),
@@ -72,17 +72,11 @@ export async function encodeDrawing(
   };
   const xml = new ioXML().to_dsn(saved, true, true);
   const payloads: Payloads = {};
-  for (const sheet of drawing.sheets)
+  for (const sheet of saved.sheets)
     for (const run of sheet.simulation?.runs || []) {
       if (run.dataState !== 'available' || !sheet.simulation.retainResults)
         continue;
-      const data = typeof resultSource === 'object'
-        ? resultSource.get(run.id)
-        : getResult(run.id, resultSource);
-      if (!data)
-        throw new Error(
-          'A retained run is missing its numerical data. Remove that run’s results before saving.',
-        );
+      const data = getResult(run.id, drawing);
       const base = `results/${run.id}/`;
       let vectorIndex = 0;
       const plots = [data, ...(data.plots || [])].map((plot) => ({
@@ -129,15 +123,14 @@ export async function encodeDrawing(
   return output;
 }
 
-export function decodeProjectDrawing(bytes: Uint8Array, path: string, resultTarget?: Map<string, ResultData>) {
-  return decodeDrawing(bytes.length ? bytes : blankXML(), resultTarget, (kind, index) =>
+export function decodeProjectDrawing(bytes: Uint8Array, path: string) {
+  return decodeDrawing(bytes.length ? bytes : blankXML(), (kind, index) =>
     stableHierarchyId('project-schematic-identity', path.toLowerCase(), kind, String(index)),
   );
 }
 
 export async function decodeDrawing(
   input: ArrayBuffer | Uint8Array | string,
-  resultTarget?: Map<string, ResultData>,
   legacyIdentity?: (kind: string, index: number) => Promise<string>,
 ): Promise<dsnDrawing> {
   const bytes =
@@ -325,6 +318,6 @@ export async function decodeDrawing(
     }
   if (Object.keys(payloads).some((path) => !used.has(path)))
     throw new Error('Drawing contains unreferenced result data.');
-  restoreResults(restored, drawing.documentId, resultTarget);
+  restoreResults(restored, drawing);
   return drawing;
 }

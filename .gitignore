@@ -45,9 +45,18 @@ server.bundle.js
 /build/
 /public/engines/
 /.tmp/
-/.workspace/
+.workspace/
 # Generated plugin packages and browser test results
 /plugin-release/
 /test-results/
 /drawing-server.bundle.js
 /src/chat/native.bundle.js
+/bundled-examples/projects/nibbles/output/
+/workspace/
+.tc/
+
+# Local Coder template validation and Terraform state
+/deploy/coder/*/.terraform/
+/deploy/coder/*/.terraform.lock.hcl
+/deploy/coder/*/*.tfstate*
+/deploy/coder/*/*.tfvars*

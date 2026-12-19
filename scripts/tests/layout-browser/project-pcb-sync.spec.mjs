@@ -179,7 +179,9 @@ test('requires a project for PCB editing and synchronizes its linked project fil
 
     await link('Circuits/Input.net');
     await expect(editor.getByRole('grid', { name: 'Board netlist' })).toBeVisible();
-    await canvas.locator('[data-board-artwork-index="0"]').dispatchEvent('click', { button: 0 });
+    const artwork = canvas.locator('[data-board-artwork-index="0"]');
+    await expect(artwork).toHaveAttribute('pointer-events', 'visiblePainted');
+    await artwork.dispatchEvent('click', { button: 0 });
     await expect(editor.getByRole('button', { name: 'Edit on drawing' })).toBeVisible();
     await expect(editor.getByText(/^Back to (Components|Netlist)$/)).toHaveCount(0);
     await clickAway();

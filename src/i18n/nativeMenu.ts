@@ -31,6 +31,7 @@ export const buildNativeMenuTranslations = (t: TFunction<'common'>): NativeMenuT
   edit: menuLabel(t, 'toolbar.edit', 'Edit'),
   undo: menuLabel(t, 'toolbar.undo', 'Undo'),
   redo: menuLabel(t, 'toolbar.redo', 'Redo'),
+  selectAll: menuLabel(t, 'common.selectAll', 'Select All'),
   rotateLeft: menuLabel(t, 'toolbar.rotateLeft', 'Rotate Left'),
   rotateRight: menuLabel(t, 'toolbar.rotateRight', 'Rotate Right'),
   flipHorizontal: menuLabel(t, 'toolbar.flipHorizontal', 'Flip Horizontal'),

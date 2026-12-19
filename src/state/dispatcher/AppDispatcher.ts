@@ -1,3 +1,4 @@
+import type { BomAttributeName, BomColumn } from '../../model/dsnBomEntry';
 ﻿import { SimulationAction } from '../../simulation/actions';
 import {
   SetDocument,
@@ -7,6 +8,7 @@ import {
   SetFileData,
   BomClose,
   BomGenerate,
+  SetBomColumns,
   RegisterTSheet,
   UnregisterTSheet,
   AddImage,
@@ -205,6 +207,10 @@ export function actionBomGenerate(drawing?: dsnDrawing) {
   return action;
 }
 
+export function actionSetBomColumns(columns: readonly BomColumn[]): SetBomColumns {
+  return { type: DocActionTypes.SetBomColumns, columns };
+}
+
 export function actionRegisterTSheet(tsheet: TSheet) {
   const action: RegisterTSheet = {
     type: DocActionTypes.RegisterTSheet,
@@ -245,6 +251,7 @@ export function actionSetFileData(
   folderId: string,
   drawingVersion: number,
   projectVersion?: string,
+  simulationPanelVisible?: boolean,
 ) {
   const action: SetFileData = {
     type: DocActionTypes.SetFileData,
@@ -253,6 +260,7 @@ export function actionSetFileData(
     folderId,
     drawingVersion,
     projectVersion,
+    simulationPanelVisible,
   };
   return action;
 }
@@ -668,8 +676,8 @@ export function actionSymbolDelete(index: number) {
   return action;
 }
 
-export function actionSymbolAdd() {
-  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd };
+export function actionSymbolAdd(name?: BomAttributeName) {
+  const action: SymbolAdd = { type: SymbolActionTypes.SymbolAdd, name };
   return action;
 }
 

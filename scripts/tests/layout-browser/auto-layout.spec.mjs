@@ -67,7 +67,7 @@ async function openDrawing(page, name = 'Layout test') {
   await expect.poll(async () => (await snapshot(page)).drawing.sheets[0].name).toBe(name);
 }
 async function runLayout(page, timeout = 10000) {
-  await dialog(page).getByRole('button', { name: 'Go', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0, { timeout });
 }
 function geometry(items) {
@@ -104,6 +104,52 @@ for (const fixture of ['amplifier.dsn', 'amplifier-with-pin-loops.dsn']) {
   });
 }
 
+for (const [slug, name, duplicateReferences] of [
+  ['rc-low-pass', 'RC low pass', false],
+  ['nand-chain', 'NAND chain', true],
+]) {
+  const scope = duplicateReferences ? ' with duplicate references in Selected Items' : ' with repeated pin numbers';
+  test(`High Auto-layout applies, saves and reopens ${name}${scope}`, async ({ page }) => {
+    const fixture = await readFile(new URL(`../fixtures/layout/${slug}.dsn`, import.meta.url), 'utf8');
+    const xml = duplicateReferences ? fixture.replaceAll(/value="U\d+" description="Ref"/g,
+      'value="U?" description="Ref"') : fixture.replaceAll('number="2"', 'number="1"');
+    await page.evaluate(xml => { window.layoutDrawingXML = xml; }, xml);
+    await openDrawing(page, name);
+    if (duplicateReferences) await page.evaluate(() => window.layoutTest.selectAll());
+    const topology = () => page.evaluate(() => window.layoutTest.nativeTopology());
+    const originalTopology = await topology(), before = await snapshot(page);
+    await openDialog(page);
+    if (duplicateReferences)
+      await expect(dialog(page).getByRole('radio', { name: 'Selected Items', exact: true })).toBeChecked();
+    await dialog(page).getByRole('radio', { name: 'High', exact: true }).check();
+    await runLayout(page);
+    const applied = await snapshot(page);
+    expect(applied.drawing.sheets[0].items).not.toEqual(before.drawing.sheets[0].items);
+    if (duplicateReferences) {
+      const references = applied.drawing.sheets[0].items.filter((item) => item.NodeName === 'symbol')
+        .map((item) => item.text.find((field) => field.description === 'Ref').value);
+      expect(references).toEqual(['U?', 'U?', 'U?']);
+    }
+    expect(applied.past).toBe(before.past + 1);
+    expect(await topology()).toBe(originalTopology);
+    await page.getByRole('button', { name: /^Undo/ }).click();
+    expect((await snapshot(page)).drawing).toEqual(before.drawing);
+    await page.getByRole('button', { name: /^Redo/ }).click();
+    expect((await snapshot(page)).drawing).toEqual(applied.drawing);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(window.savedLayout))).toBe(true);
+    await page.evaluate(() => {
+      window.showOpenFilePicker = async () => [{
+        name: 'Reopened Compose.dsn',
+        getFile: async () => new File([window.savedLayout], 'Reopened Compose.dsn'),
+      }];
+    });
+    await openLocalFile(page);
+    await expect(page.getByText('Reopened Compose.dsn', { exact: true })).toBeVisible();
+    expect(await topology()).toBe(originalTopology);
+  });
+}
+
 test('the web toolbar opens the TinyCAD ChatGPT add-on in a new tab', async ({ page, context }) => {
   const url = 'https://chatgpt.com/plugins/plugin_asdk_app_6afaa00040cc819194e19167c9b05694';
   await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<title>TinyCAD ChatGPT add-on</title>' }));
@@ -123,7 +169,7 @@ test('toolbar opens the explanation, scopes, levels and default settings', async
   await expect(dialog(page).getByRole('radio', { name: 'Selected Items', exact: true })).toBeDisabled();
   await expect(dialog(page).getByRole('radio', { name: 'Medium', exact: true })).toBeChecked();
   for (const [level, description] of [
-    ['High', 'Allows all components to move, and adjusts wires and labels.'],
+    ['High', 'Can try a fresh arrangement and redraw the wiring.'],
     ['Medium', 'Allows up to two large components to move, while adjusting smaller components, wires, and labels.'],
     ['Low', 'Keeps large components fixed, while adjusting smaller components, wires, and labels.'],
   ]) {
@@ -137,7 +183,7 @@ test('toolbar opens the explanation, scopes, levels and default settings', async
 test('a real worker reports a no-op without changing a blank drawing', async ({ page }) => {
   const before = await snapshot(page);
   await openDialog(page);
-  await dialog(page).getByRole('button', { name: 'Go', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog(page).getByRole('status')).toHaveText('No layout improvements were found.');
   const after = await snapshot(page);
   expect(after.drawing).toEqual(before.drawing);
@@ -205,7 +251,7 @@ test('auto-layout is hidden while editing library symbols', async ({ page }) => 
 });
 
 for (const running of [false, true]) {
-  test(`Cancel ${running ? 'during computation' : 'before Go'} leaves the drawing and history untouched`, async ({ page }) => {
+  test(`Cancel ${running ? 'during computation' : 'before Apply'} leaves the drawing and history untouched`, async ({ page }) => {
     await openDrawing(page);
     const before = await snapshot(page);
     await openDialog(page);
@@ -213,7 +259,7 @@ for (const running of [false, true]) {
       // Both clicks occur in one task, before any worker response can be handled.
       await dialog(page).evaluate(node => {
         const buttons = [...node.querySelectorAll('button')];
-        buttons.find(button => button.textContent === 'Go').click();
+        buttons.find(button => button.textContent === 'Apply').click();
         buttons.find(button => button.textContent === 'Cancel').click();
       });
     } else await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -236,7 +282,7 @@ test('Escape dismisses the dialog without changing the drawing', async ({ page }
 test('changing the document during computation discards the pending result', async ({ page }) => {
   await openDrawing(page); await openDialog(page);
   await dialog(page).evaluate(node => {
-    [...node.querySelectorAll('button')].find(button => button.textContent === 'Go').click();
+    [...node.querySelectorAll('button')].find(button => button.textContent === 'Apply').click();
     window.layoutTest.replaceSheet();
   });
   const replaced = await snapshot(page);
@@ -751,19 +797,18 @@ test('Amplifier waits for a provider and a new project folder before copying fil
   await welcome.getByRole('button', { name: group.title, exact: true }).click();
   await welcome.getByRole('button', { name: example.title, exact: true }).click();
   await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
-  const providerPicker = page.getByRole('dialog', { name: 'Open Project', exact: true });
-  await expect(providerPicker.getByRole('button', { name: 'Google Drive' })).toBeVisible();
-  await expect(providerPicker.getByRole('button', { name: 'Dropbox' })).toBeVisible();
-  expect(cloudRequests).toBe(0);
-  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
-
   const newProject = page.getByRole('dialog', { name: 'New project', exact: true });
+  await expect(newProject.getByRole('button', { name: 'Google Drive', exact: true })).toBeVisible();
+  await expect(newProject.getByRole('button', { name: 'Dropbox', exact: true })).toBeVisible();
+  expect(cloudRequests).toBe(0);
+  const oneDrive = newProject.getByRole('button', { name: 'Microsoft OneDrive', exact: true });
+  await oneDrive.click();
   await newProject.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(welcome.getByRole('heading', { name: example.title, exact: true, level: 2 })).toBeVisible();
   expect(destination).toBeUndefined();
   expect(files.size).toBe(0);
   await welcome.getByRole('button', { name: 'Open project', exact: true }).click();
-  await providerPicker.getByRole('button', { name: 'Microsoft OneDrive' }).click();
+  await oneDrive.click();
 
   const name = newProject.getByRole('textbox', { name: 'New project name' });
   await expect(name).toHaveValue('Amplifier Example');

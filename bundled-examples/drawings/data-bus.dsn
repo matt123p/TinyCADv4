@@ -1,0 +1,164 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TinyCADSheets>
+  <TinyCAD>
+    <NAME>Data bus</NAME>
+    <DETAILS>
+      <Size width="1485" height="1050" />
+      <GUIDES horiz="7" vert="5" />
+      <TITLE>Eight-bit data bus</TITLE>
+      <AUTHOR />
+      <REVISION>1.0</REVISION>
+      <DOCNUMBER />
+      <ORGANISATION />
+      <SHEETS>1 of 1</SHEETS>
+      <SHOWS>1</SHOWS>
+      <DATE />
+      <GRID spacing="100.00000" snap="1" />
+    </DETAILS>
+    <FONT id="1">
+      <HEIGHT>-10</HEIGHT>
+      <WIDTH>0</WIDTH>
+      <WEIGHT>400</WEIGHT>
+      <ITALIC>0</ITALIC>
+      <UNDERLINE>0</UNDERLINE>
+      <STRIKEOUT>0</STRIKEOUT>
+      <CHARSET>0</CHARSET>
+      <FACENAME>Arial</FACENAME>
+    </FONT>
+    <FONT id="3">
+      <HEIGHT>-13</HEIGHT>
+      <WIDTH>6</WIDTH>
+      <WEIGHT>400</WEIGHT>
+      <ITALIC>0</ITALIC>
+      <UNDERLINE>0</UNDERLINE>
+      <STRIKEOUT>0</STRIKEOUT>
+      <CHARSET>0</CHARSET>
+      <FACENAME>Arial</FACENAME>
+    </FONT>
+    <STYLE id="2">
+      <STYLE>0</STYLE>
+      <COLOR>000000</COLOR>
+      <THICKNESS>1</THICKNESS>
+    </STYLE>
+    <FILL id="0">
+      <INDEX>-1</INDEX>
+      <COLOR>000000</COLOR>
+    </FILL>
+    <SYMBOLDEF id="1">
+      <NAME type="0">8-pin header</NAME>
+      <REF type="1">J?</REF>
+      <DESCRIPTION>Single-row eight-pin connector</DESCRIPTION>
+      <PPP>1</PPP>
+      <REF_POINT power="0" part="0" pos="0,0" />
+      <TinyCAD>
+        <FONT id="1">
+          <HEIGHT>-10</HEIGHT>
+          <WIDTH>0</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <FONT id="3">
+          <HEIGHT>-13</HEIGHT>
+          <WIDTH>6</WIDTH>
+          <WEIGHT>400</WEIGHT>
+          <ITALIC>0</ITALIC>
+          <UNDERLINE>0</UNDERLINE>
+          <STRIKEOUT>0</STRIKEOUT>
+          <CHARSET>0</CHARSET>
+          <FACENAME>Arial</FACENAME>
+        </FONT>
+        <STYLE id="2">
+          <STYLE>0</STYLE>
+          <COLOR>000000</COLOR>
+          <THICKNESS>1</THICKNESS>
+        </STYLE>
+        <FILL id="0">
+          <INDEX>-1</INDEX>
+          <COLOR>000000</COLOR>
+        </FILL>
+        <RECTANGLE a="-16,-61" b="-4,5" style="2" fill="0" />
+        <RECTANGLE a="-11,-57" b="-9,-55" style="2" fill="0" />
+        <RECTANGLE a="-11,-49" b="-9,-47" style="2" fill="0" />
+        <RECTANGLE a="-11,-41" b="-9,-39" style="2" fill="0" />
+        <RECTANGLE a="-11,-33" b="-9,-31" style="2" fill="0" />
+        <RECTANGLE a="-11,-25" b="-9,-23" style="2" fill="0" />
+        <RECTANGLE a="-11,-17" b="-9,-15" style="2" fill="0" />
+        <RECTANGLE a="-11,-9" b="-9,-7" style="2" fill="0" />
+        <RECTANGLE a="-11,-1" b="-9,1" style="2" fill="0" />
+        <PIN pos="0,-56" direction="2" length="20" number="1" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-48" direction="2" length="20" number="2" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-40" direction="2" length="20" number="3" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-32" direction="2" length="20" number="4" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-24" direction="2" length="20" number="5" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-16" direction="2" length="20" number="6" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,-8" direction="2" length="20" number="7" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+        <PIN pos="0,0" direction="2" length="20" number="8" which="0" elec="4" part="0" show="2" number_pos="0" centre_name="0" />
+      </TinyCAD>
+    </SYMBOLDEF>
+    <SYMBOL id="1" pos="40,84" part="0" rotate="0" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="1" description="Ref" value="J1" show="1" pos="-11,-64" />
+      <FIELD type="0" description="Name" value="8-pin header" show="0" pos="0,-16" />
+    </SYMBOL>
+    <SYMBOL id="1" pos="272,162" part="0" rotate="4" can_scale="0" show_power="0" scale_x="1" scale_y="1">
+      <FIELD type="1" description="Ref" value="J2" show="1" pos="-11,-64" />
+      <FIELD type="0" description="Name" value="8-pin header" show="0" pos="0,-16" />
+    </SYMBOL>
+    <BUS a="72,32" b="72,95" />
+    <BUS a="72,95" b="224,95" />
+    <BUS a="224,95" b="224,158" />
+    <BUSNAME pos="63,92" direction="3" font="3" color="208000">DATA[7:0]</BUSNAME>
+    <BUSNAME pos="215,98" direction="3" font="3" color="208000">DATA[7:0]</BUSNAME>
+    <WIRE a="40,28" b="68,28" />
+    <LABEL pos="50,28" direction="3" font="3" color="208000" style="0">D0</LABEL>
+    <BUSSLASH pos="72,32" direction="1" />
+    <BUSSLASH pos="228,106" direction="1" />
+    <WIRE a="228,106" b="256,106" />
+    <LABEL pos="240,106" direction="3" font="3" color="208000" style="0">D0</LABEL>
+    <WIRE a="40,36" b="68,36" />
+    <LABEL pos="50,36" direction="3" font="3" color="208000" style="0">D1</LABEL>
+    <BUSSLASH pos="72,40" direction="1" />
+    <BUSSLASH pos="228,114" direction="1" />
+    <WIRE a="228,114" b="256,114" />
+    <LABEL pos="240,114" direction="3" font="3" color="208000" style="0">D1</LABEL>
+    <WIRE a="40,44" b="68,44" />
+    <LABEL pos="50,44" direction="3" font="3" color="208000" style="0">D2</LABEL>
+    <BUSSLASH pos="72,48" direction="1" />
+    <BUSSLASH pos="228,122" direction="1" />
+    <WIRE a="228,122" b="256,122" />
+    <LABEL pos="240,122" direction="3" font="3" color="208000" style="0">D2</LABEL>
+    <WIRE a="40,52" b="68,52" />
+    <LABEL pos="50,52" direction="3" font="3" color="208000" style="0">D3</LABEL>
+    <BUSSLASH pos="72,56" direction="1" />
+    <BUSSLASH pos="228,130" direction="1" />
+    <WIRE a="228,130" b="256,130" />
+    <LABEL pos="240,130" direction="3" font="3" color="208000" style="0">D3</LABEL>
+    <WIRE a="40,60" b="68,60" />
+    <LABEL pos="50,60" direction="3" font="3" color="208000" style="0">D4</LABEL>
+    <BUSSLASH pos="72,64" direction="1" />
+    <BUSSLASH pos="228,138" direction="1" />
+    <WIRE a="228,138" b="256,138" />
+    <LABEL pos="240,138" direction="3" font="3" color="208000" style="0">D4</LABEL>
+    <WIRE a="40,68" b="68,68" />
+    <LABEL pos="50,68" direction="3" font="3" color="208000" style="0">D5</LABEL>
+    <BUSSLASH pos="72,72" direction="1" />
+    <BUSSLASH pos="228,146" direction="1" />
+    <WIRE a="228,146" b="256,146" />
+    <LABEL pos="240,146" direction="3" font="3" color="208000" style="0">D5</LABEL>
+    <WIRE a="40,76" b="68,76" />
+    <LABEL pos="50,76" direction="3" font="3" color="208000" style="0">D6</LABEL>
+    <BUSSLASH pos="72,80" direction="1" />
+    <BUSSLASH pos="228,154" direction="1" />
+    <WIRE a="228,154" b="256,154" />
+    <LABEL pos="240,154" direction="3" font="3" color="208000" style="0">D6</LABEL>
+    <WIRE a="40,84" b="68,84" />
+    <LABEL pos="50,84" direction="3" font="3" color="208000" style="0">D7</LABEL>
+    <BUSSLASH pos="72,88" direction="1" />
+    <BUSSLASH pos="228,162" direction="1" />
+    <WIRE a="228,162" b="256,162" />
+    <LABEL pos="240,162" direction="3" font="3" color="208000" style="0">D7</LABEL>
+  </TinyCAD>
+</TinyCADSheets>

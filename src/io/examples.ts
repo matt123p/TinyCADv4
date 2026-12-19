@@ -25,6 +25,7 @@ import { decodeDrawing } from './dsnCodec';
 import { canOpenCircuit, circuitOpened } from './boardWorkspaceEvents';
 import { XMLBuilder } from '../util/xmlbuilder';
 import { activateProjectFolder, assertProjectCanOpen, projectRequest, supportsProjects } from './projects';
+import { trackFeature } from './analytics';
 
 interface ExampleSource {
   catalog(): Promise<unknown>;
@@ -186,6 +187,10 @@ export function commitExample(dispatch: Dispatch, example: PreparedExample) {
   dispatch({ type: 'example/loaded', item: example.content });
   dispatch(ActionCreators.clearHistory());
   window.dispatchEvent(new Event(circuitOpened));
+  trackFeature('bundled_example_opened', {
+    example_group: example.groupId,
+    example_id: example.exampleId,
+  });
 }
 
 export function openExample(
@@ -210,6 +215,7 @@ export function openExample(
         }
         assertProjectCanOpen(getState());
         activateProjectFolder(project);
+        trackFeature('bundled_example_opened', { example_group: groupId, example_id: exampleId });
       } catch (error) {
         dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       }

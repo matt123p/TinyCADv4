@@ -30,8 +30,8 @@ import { tclibLibraryEntry } from '../../model/tclib';
 import { BrowserSheetData } from '../../model/dsnView';
 import type { StandardLibraryNavigation } from '../../state/actions/libraryActions';
 
-// Keep the entire chatbot dependency graph out of browser builds.
-const ChatPanel = process.env.TARGET_SYSTEM === 'electron'
+// Keep the chatbot dependency graph out of the hosted web build.
+const ChatPanel = (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace')
   ? lazy(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })))
   : null;
 
@@ -164,16 +164,16 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     return () => window.removeEventListener('tinycad:show-charts', show);
   }, [dispatch]);
   useEffect(() => {
-    if (props.simulationSheet || props.selectedSpiceControl)
+    if (props.selectedSpiceControl)
       dispatch({ type: 'simulation/panel', visible: true });
-  }, [dispatch, props.simulationSheet, props.selectedSpiceControl]);
+  }, [dispatch, props.selectedSpiceControl]);
   const styles = useStyles();
   const [chatOpen, setChatOpen] = useState(false);
   const toggleChat = useCallback(() => setChatOpen(previous => !previous), []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const chatControls = {
     chatOpen,
-    onToggleChat: process.env.TARGET_SYSTEM === 'electron' ? toggleChat : undefined,
+    onToggleChat: (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') ? toggleChat : undefined,
   };
   const [sidePanelVisible, setSidePanelVisible] = useState(true);
   const [sidePanelWidth, setSidePanelWidth] = useState(loadSidePanelWidth);
@@ -271,7 +271,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     );
   };
 
-  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, saveBlocked, chatProject, closeBoard, splitBoard, focusBoard, focusCircuit, boardActive, boardFootprintsRef }: ProjectWorkspaceLayout) => (
+  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, documentPanel, saveBlocked, chatProject, closeBoard, splitBoard, focusBoard, focusCircuit, boardActive, boardFootprintsRef }: ProjectWorkspaceLayout) => (
     <div
       onKeyDown={handleKeyDown}
       className={`page-container${projectSidebar ? ' project-mode' : ''}${activeBoard && !splitBoard ? ' pcb-window-toolbar' : ''}`}
@@ -294,7 +294,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           {...chatControls}
         />
       )}
-      {process.env.TARGET_SYSTEM === 'electron' && ChatPanel && (
+      {ChatPanel && (
         <Suspense fallback={null}>
           <ChatPanel key={chatProject?.root.id ?? 'single'} open={chatOpen} onClose={closeChat} project={chatProject} />
         </Suspense>
@@ -334,13 +334,13 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           </div>
           <div
             className="bottom-panel-wrapper"
-            style={documentToolbar ? { display: 'none' } : { height: bottomPanelHeight }}
+            style={documentToolbar && !documentPanel ? { display: 'none' } : { height: bottomPanelHeight }}
           >
             <ResizeHandle
               direction="vertical"
               onResize={handleBottomPanelResize}
             />
-            <BottomPanelContainer />
+            {documentPanel || <BottomPanelContainer />}
           </div>
           </div>}
           {activeBoard && (

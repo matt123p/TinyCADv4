@@ -99,7 +99,7 @@ export function parseExampleCatalog(input) {
         if (!validProjectName(folder) || !Array.isArray(files))
           throw new Error(`Invalid project example: ${item.id}`);
         const paths = [item.path, ...files.map((file) =>
-          examplePath(file, ['dsn', 'dzn', 'tcproject', 'md']),
+          examplePath(file, ['dsn', 'dzn', 'tcproject', 'md', 'vhd', 'vhdl']),
         )];
         const names = paths.map((file) => file.split('/').pop());
         if (

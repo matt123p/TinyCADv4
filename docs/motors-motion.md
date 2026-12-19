@@ -8,9 +8,9 @@ The artwork consists of original TinyCAD vectors: motor bodies, shafts, gearboxe
 
 The components use compact drawing dimensions rather than physical manufacturing dimensions. A generic RC servo body is 36 × 34 mm on paper; a NEMA 17-style stepper body/view is 38 × 40 mm; an A4988 carrier view is 34 × 38 mm. Captions and header labels have their own space. The 16-channel servo controller remains 76 × 36 mm while exposing every output contact. NEMA labels describe frame families, not current, torque, voltage or step-angle specifications.
 
-The [A4 preview](motors-motion-a4.png) shows 16 mixed motors, servos, drivers, feedback devices, switches and actuators at native placement size. It is an unconnected size-review sheet, not a working robot or simulated circuit. Generate its editable native drawing with `npm run preview:layout-pages` (`build/layout-pages/motors-motion-a4.dsn`).
+The [A4 preview](images/libraries/motors-motion-a4.png) shows 16 mixed motors, servos, drivers, feedback devices, switches and actuators at native placement size. It is an unconnected size-review sheet, not a working robot or simulated circuit. Generate its editable native drawing with `npm run preview:layout-pages` (`build/layout-pages/motors-motion-a4.dsn`).
 
-![Sixteen motion resources at native placement size on A4](motors-motion-a4.png)
+![Sixteen motion resources at native placement size on A4](images/libraries/motors-motion-a4.png)
 
 Each visible contact/socket has an on-grid connection point. The hidden **Ports** attribute lists its full name, connector kind, endpoint unit, signal domain and electrical type. Small artwork labels abbreviate names; an **n** prefix identifies active-low signals on the named carriers. Label backings have no outline so their borders cannot crowd the text. Header pad/terminal graphics carry the connection points, so native pin stems and duplicate pin text are suppressed deliberately.
 
@@ -160,11 +160,11 @@ The 16-channel I2C servo controller is a **generic board**, not an Adafruit revi
 
 ## Artwork galleries
 
-[DC and brushless motors](motion-motors.png) · [Stepper motors](motion-steppers.png) · [Servos](motion-servos.png) · [Drivers and controllers](motion-drivers.png) · [Encoders and feedback](motion-feedback.png) · [Limits and sensors](motion-limits.png) · [Solenoids and actuators](motion-actuators.png) · [Mechanical parts](motion-mechanics.png).
+[DC and brushless motors](images/libraries/motion-motors.png) · [Stepper motors](images/libraries/motion-steppers.png) · [Servos](images/libraries/motion-servos.png) · [Drivers and controllers](images/libraries/motion-drivers.png) · [Encoders and feedback](images/libraries/motion-feedback.png) · [Limits and sensors](images/libraries/motion-limits.png) · [Solenoids and actuators](images/libraries/motion-actuators.png) · [Mechanical parts](images/libraries/motion-mechanics.png).
 
-![Motor and servo driver artwork](motion-drivers.png)
+![Motor and servo driver artwork](images/libraries/motion-drivers.png)
 
-![Solenoid and actuator artwork](motion-actuators.png)
+![Solenoid and actuator artwork](images/libraries/motion-actuators.png)
 
 ## Online survey and primary sources
 
@@ -203,4 +203,4 @@ The public TinyCAD service validates and renders the exact generated definitions
 
 ## Bundled example
 
-Open **Open Example → Examples → DC motor and limit-control bench** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/motor-control-bench.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/motor-control-bench.dsn) · [Preview](../bundled-examples/images/motor-control-bench.png).
+Choose **Open Example → Schematics → DC motor and limit-control bench** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/motor-control-bench.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/motor-control-bench.dsn) · [Preview](../bundled-examples/images/motor-control-bench.png).

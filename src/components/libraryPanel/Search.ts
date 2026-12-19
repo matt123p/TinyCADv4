@@ -1,5 +1,4 @@
 import { uiText } from "../../i18n/uiText";
-import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { Dispatch } from 'redux';
 import { Coordinate } from '../../model/dsnItem';
 import {
@@ -43,7 +42,6 @@ export function error(dispatch: Dispatch, message: string) {
 }
 
 export function Search(key: string) {
-  useUiTextLanguage();
   return new Promise<SearchResult>((resolve) => {
     let page = 1;
     let orderBy = 'N';

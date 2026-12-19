@@ -39,6 +39,7 @@ export { XMLBuilder } from '../../src/util/xmlbuilder';
 export { updateDrawing } from '../../src/manipulators/updateDrawing';
 export { updateSymbol } from '../../src/manipulators/updateSymbol';
 export { updateView } from '../../src/manipulators/updateView';
+export { PointToPointWireRouter } from '../../src/manipulators/pointToPointWireRouter';
 export { NetlistGenerator } from '../../src/io/netlists/netlistGenerator';
 export { makeNetForDrawing } from '../../src/web-worker/netlist';
 export { NetlistWorkerState } from '../../src/web-worker/netlistState';
@@ -62,9 +63,16 @@ export { analyseCopper } from '../../src/pcb/copper';
 export { createBoard } from '../../src/pcb/board';
 export { exportKicadBoard } from '../../src/pcb/kicadBoardExport';
 export { encodeBoard, decodeBoard, createBoardModelAsset, readBoardModelAsset } from '../../src/pcb/boardCodec';
-export { driveProjectFiles } from '../../src/io/projectStorage';
 export { compareProjectRevisions } from '../../src/pcb/projectRevisions';
 export { withNativeJunctions } from '../../src/layout/connectivity';
+export { layoutSymbolIds, nativeTopology } from '../../src/layout/equivalence';
+export { verifyNativeLayout } from '../../src/layout/verifyNativeLayout';
+export { placementBounds, placementOrigin, placeCompose, placeComposeLettering, rcPair } from '../../src/layout/composePlacement';
+export { composeSignalGroups } from '../../src/layout/composePlacement';
+export { recognizeComposeGroups } from '../../src/layout/composePatterns';
+export { isBetterRedraw, routeComposePlacement } from '../../src/layout/compose';
+export { visibilityRoute } from '../../src/layout/visibilityRoute';
+export { analysePrepared, LayoutGeometry } from '../../src/layout/analyse';
 
 export function circuitBounds(sheet: dsnSheet) {
   return union(

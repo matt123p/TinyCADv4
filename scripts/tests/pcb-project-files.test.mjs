@@ -1,8 +1,126 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { loadComponent } from './load-component.mjs';
+import * as projectFiles from '../../shared/projectFiles.js';
 import { recentProjectFolders, registerProjectFiles } from '../../electron/projectFiles.js';
+
+test('desktop single-file chat history uses the app data SQLite database independently of projects', async (t) => {
+  const tmp = path.resolve('.tmp');
+  await mkdir(tmp, { recursive: true });
+  const directory = await mkdtemp(path.join(tmp, 'desktop-chat-history-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const userData = path.join(directory, 'Profile');
+  const project = path.join(directory, 'Project');
+  await mkdir(project);
+  const mainFrame = {};
+  const webContents = { mainFrame };
+  let handle;
+  const options = {
+    ipcMain: { handle: (_, callback) => { handle = callback; } },
+    getWindow: () => ({ webContents }),
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [project] }) },
+    store: { get: (_, fallback) => fallback, set() {} },
+    documents: directory, userData,
+  };
+  registerProjectFiles(options);
+  const request = (payload) => handle({ sender: webContents, senderFrame: mainFrame }, payload);
+  const encode = (chat) => new TextEncoder().encode(JSON.stringify(chat));
+  const chat = { id: 'same-id', messages: [
+    { role: 'user', text: 'Check this reference', attachments: [{ name: 'reference.png', mime: 'image/png', data: 'aGVsbG8=' }] },
+    { role: 'assistant', text: 'Saved response.' },
+  ] };
+  assert.deepEqual(await request({ operation: 'app-chat-history' }), []);
+  await request({ operation: 'save-app-chat-history', data: encode(chat) });
+  await request({ operation: 'save-app-chat-history', data: encode({
+    ...chat, messages: [{ role: 'user', text: 'Older import' }],
+  }), importing: true });
+  registerProjectFiles(options);
+  assert.deepEqual(await request({ operation: 'app-chat-transcript', chatId: chat.id }), chat);
+  assert.deepEqual(await request({ operation: 'app-chat-history' }), [{
+    id: chat.id, overview: true,
+    messages: [{ role: 'user', text: 'Check this reference', activityStarted: null }],
+  }]);
+  const database = new DatabaseSync(path.join(userData, 'chat-history.sqlite'), { readOnly: true });
+  try {
+    assert.deepEqual(database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all()
+      .map(({ name }) => name), ['chats']);
+  } finally {
+    database.close();
+  }
+  await assert.rejects(readFile(path.join(userData, '.gitignore')), { code: 'ENOENT' });
+  await request({ operation: 'choose-project-folder' });
+  assert.deepEqual(await request({ operation: 'chat-history', project }), []);
+  const projectChat = { ...chat, messages: [{ role: 'user', text: 'Project chat' }] };
+  await request({ operation: 'save-chat-history', project, data: encode(projectChat) });
+  assert.deepEqual(await request({ operation: 'chat-transcript', project, chatId: chat.id }), projectChat);
+  assert.deepEqual(await request({ operation: 'app-chat-transcript', chatId: chat.id }), chat);
+
+  const note = 'R1 is the input resistor.';
+  const brief = 'A circuit for checking the input stage.';
+  await request({ operation: 'chat-remember', project, note });
+  await request({ operation: 'chat-project-brief', project, brief });
+  const projectDatabase = path.join(project, '.tc', 'project.sqlite');
+  const contents = await readFile(projectDatabase);
+  await request({ operation: 'save-app-chat-history', data: encode({ ...chat, id: 'another-standalone-chat' }) });
+  assert.deepEqual(await readFile(projectDatabase), contents);
+  assert.deepEqual(await request({ operation: 'chat-transcript', project, chatId: chat.id }), projectChat);
+  assert.deepEqual((await request({ operation: 'chat-recall', project })).memories.map((entry) => entry.note), [note]);
+  assert.deepEqual(await request({ operation: 'chat-project-brief', project }), { brief });
+  assert.equal(await readFile(path.join(project, '.gitignore'), 'utf8'), '/.tc/\n');
+
+  // A recipient gets the shared brief, but no private history or notes.
+  const copy = path.join(directory, 'Recipient');
+  await mkdir(copy);
+  await copyFile(path.join(project, '.tcproject'), path.join(copy, '.tcproject'));
+  registerProjectFiles({
+    ...options,
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [copy] }) },
+  });
+  await request({ operation: 'choose-project-folder' });
+  const recipient = operation => request({ operation, project: copy });
+  assert.deepEqual(await recipient('chat-history'), []);
+  assert.deepEqual((await recipient('chat-recall')).memories, []);
+  assert.deepEqual(await recipient('chat-project-brief'), { brief });
+  await recipient('chat-clear-memories');
+  assert.equal(JSON.parse(await readFile(path.join(copy, '.tcproject'), 'utf8')).projectBrief, undefined);
+});
+
+test('VHDL export writes to the configured Electron project folder', async (t) => {
+  const tmp = path.resolve('.tmp');
+  await mkdir(tmp, { recursive: true });
+  const project = await mkdtemp(path.join(tmp, 'vhdl-output-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  let handle;
+  const mainFrame = {};
+  const webContents = { mainFrame };
+  registerProjectFiles({
+    ipcMain: { handle: (_, callback) => { handle = callback; } },
+    getWindow: () => ({ webContents }),
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [project] }) },
+    store: { get: (_, fallback) => fallback, set() {} },
+    documents: project,
+  });
+  const request = (payload) => handle({ sender: webContents, senderFrame: mainFrame }, payload);
+  await request({ operation: 'choose-project-folder' });
+  const window = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  t.after(() => { globalThis.window = window; });
+  const { saveProjectVhdl } = loadComponent('src/io/projectVhdl.ts', {
+    '../i18n': { t: key => key },
+    './projects': { projectRequest: request },
+    '../../shared/projectFiles': projectFiles,
+    './projectStorage': { projectFilesChanged: 'project-files-changed' },
+  });
+  const saved = () => saveProjectVhdl(project, 'Circuit.dsn', () => 'entity Circuit is end;', () => true);
+  assert.equal(await saved(), true);
+  assert.equal(await readFile(path.join(project, 'output', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
+  await writeFile(path.join(project, '.tcproject'), '{"vhdlOutputFolder":"With Spaces"}');
+  assert.equal(await saved(), true);
+  assert.equal(await readFile(path.join(project, 'With Spaces', 'Circuit.vhdl'), 'utf8'), 'entity Circuit is end;');
+});
 
 test('hierarchical schematics and chat stay within the active project', async (t) => {
   const parent = path.resolve('.tmp');
@@ -43,7 +161,9 @@ test('hierarchical schematics and chat stay within the active project', async (t
     documents: area,
   });
   const request = (payload) => handler({ sender: webContents, senderFrame: mainFrame }, payload);
+  const search = (options) => request({ operation: 'chat-search', project, ...options });
   await assert.rejects(request({ operation: 'chat-list', project }), /inside the current project/);
+  await assert.rejects(search({ query: 'VCC' }), /inside the current project/);
   await request({ operation: 'choose-project-folder' });
   selected = outside;
   await request({ operation: 'choose-project-folder' });
@@ -54,9 +174,37 @@ test('hierarchical schematics and chat stay within the active project', async (t
     [{ path: 'Docs/Pins.txt', kind: 'file' }, { path: 'Docs/Top.dsn', kind: 'file' }]);
   const data = await request({ operation: 'chat-read', project, relative: 'Docs/Pins.txt' });
   assert.equal(new TextDecoder().decode(data), 'Pin 1: VCC');
-  for (const relative of ['../Outside/Private.txt', path.join(outside, 'Private.txt'), '.git/config', 'Docs\\Pins.txt'])
+  const windowsRelative = await request({ operation: 'chat-read', project, relative: '.\\Docs\\Pins.txt' });
+  assert.equal(new TextDecoder().decode(windowsRelative), 'Pin 1: VCC');
+  for (const relative of ['../Outside/Private.txt', '..\\Outside\\Private.txt', path.join(outside, 'Private.txt'), '.git/config'])
     await assert.rejects(request({ operation: 'chat-read', project, relative }), /inside the current project/);
   await assert.rejects(request({ operation: 'chat-read', project, relative: 'Linked/Private.txt' }), /Symbolic links/);
+  assert.deepEqual((await search({ query: 'vcc' })).matches,
+    [{ path: 'Docs/Pins.txt', kind: 'file', line: 1, text: 'Pin 1: VCC' }]);
+  assert.deepEqual((await search({ query: 'vcc', caseSensitive: true })).matches, []);
+  assert.deepEqual((await search({ query: '', mode: 'path' })).matches, [
+    { path: 'Child.dsn', kind: 'file' },
+    { path: 'Docs', kind: 'folder' },
+    { path: 'Docs/Pins.txt', kind: 'file' },
+    { path: 'Docs/Top.dsn', kind: 'file' },
+  ]);
+  for (const query of ['outside data', 'git metadata'])
+    assert.deepEqual((await search({ query })).matches, []);
+  await assert.rejects(search({ query: 'VCC', relative: '../Outside' }), /inside the current project/);
+  await assert.rejects(search({ query: 'VCC', relative: 'Linked' }), /Symbolic links/);
+  await assert.rejects(search({ query: 'VCC', relative: 'Docs', cursor: { path: 'Child.dsn', line: 1 } }), /cursor/);
+
+  await writeFile(path.join(project, 'Docs', 'Bulk.txt'), 'MATCH.\r\n'.repeat(55));
+  await writeFile(path.join(project, 'Docs', 'Binary.bin'), Buffer.from([0, 1, 2, 3]));
+  const first = await search({ query: 'match.', relative: 'Docs' });
+  assert.equal(first.matches.length, 50);
+  assert.equal(first.skipped.nonText, 1);
+  assert.deepEqual(first.nextCursor, { path: 'Docs/Bulk.txt', line: 51 });
+  const next = await search({ query: 'match.', relative: 'Docs', cursor: first.nextCursor });
+  assert.equal(next.matches.length, 5);
+  assert.equal(next.matches.at(-1).line, 55);
+  assert.equal(next.matches.at(-1).text, 'MATCH.');
+  assert.equal(next.nextCursor, null);
   const owner = path.join(project, 'Docs', 'Top.dsn');
   const linked = await request({ operation: 'read-hierarchical-drawing', project, owner, filename: '..\\Child.dsn' });
   assert.equal(linked.id, path.join(project, 'Child.dsn'));
@@ -93,7 +241,7 @@ test('project custom libraries are saved only on edits and reopen with relative 
   const libraries = path.join(project, 'Libraries');
   const internal = path.join(libraries, 'Local.tclib');
   const external = path.join(area, 'Shared.tclib');
-  const marker = path.join(project, 'Project.tcproject');
+  const marker = path.join(project, '.tcproject');
   await mkdir(libraries, { recursive: true });
   await Promise.all([writeFile(internal, ''), writeFile(external, '')]);
   const mainFrame = {};
@@ -135,7 +283,7 @@ test('project custom libraries are saved only on edits and reopen with relative 
   const config = { libraries: [local, shared], libraryFolders: [] };
   await request('save-project-library-config', { config, initialOnly: true });
   const content = await readFile(marker, 'utf8');
-  assert.match(content, /"id": "Libraries\/Local\.tclib"/);
+  assert.deepEqual(JSON.parse(content).libraries.libraries.map(({ id }) => id), ['Libraries/Local.tclib']);
   await request('save-project-library-config', { config: { ...config, libraries: [] }, initialOnly: true });
   assert.equal(await readFile(marker, 'utf8'), content);
   assert.deepEqual(await request('project-library-config'), { saved: true, config });
@@ -159,9 +307,9 @@ test('remembers export destinations per drawing and format in the project settin
   const folder = path.join(area, 'Project');
   const other = path.join(folder, 'Other');
   await mkdir(other, { recursive: true });
-  const marker = path.join(folder, 'Settings.tcproject');
-  const originalSettings = '<?xml version="1.0"?><TinyCADProject><Name>Test</Name></TinyCADProject>';
-  await writeFile(marker, originalSettings);
+  const marker = path.join(folder, '.tcproject');
+  const libraries = { version: 1, libraries: [], libraryFolders: [] };
+  await writeFile(marker, JSON.stringify({ libraries }));
   const drawingId = path.join(folder, 'Circuit.dsn');
   const secondId = path.join(other, 'Circuit.dsn');
   await Promise.all([drawingId, secondId].map((id) => writeFile(id, 'drawing')));
@@ -196,15 +344,14 @@ test('remembers export destinations per drawing and format in the project settin
   const second = { ...first, drawingId: secondId, draftId: 'draft-two' };
   const bom = path.join(folder, 'Components.csv');
   const netlist = path.join(area, 'Board.net');
-  const vhdl = path.join(other, 'Circuit.vhdl');
   function save(request, source, format, text, saveAs = true) {
     return request({ operation: 'save-design-export', ...source, format, text, saveAs });
   }
   const location = (request, source, format) => request({ operation: 'export-destination', ...source, format });
   async function readSettings() {
-    const contents = await readFile(marker, 'utf8');
-    assert.ok(contents.startsWith(originalSettings));
-    return JSON.parse(contents.match(/<\?tinycad-exports\s+([\s\S]*?)\?>/)[1]);
+    const settings = JSON.parse(await readFile(marker, 'utf8'));
+    assert.deepEqual(settings.libraries, libraries);
+    return settings.exports;
   }
   let request = await register();
   selection = bom;
@@ -212,13 +359,11 @@ test('remembers export destinations per drawing and format in the project settin
   assert.equal(await location(request, second, 'bom'), null);
   selection = netlist;
   await save(request, first, 'PADS-PCB', 'nets');
-  selection = vhdl;
-  await save(request, second, 'VHDL', 'hdl');
-  assert.equal(await location(request, first, 'VHDL'), null);
   assert.deepEqual((await readSettings()).drawings, {
-    'Circuit.dsn': { bom: 'Components.csv', 'PADS-PCB': netlist },
-    'Other/Circuit.dsn': { VHDL: 'Other/Circuit.vhdl' },
+    'Circuit.dsn': { bom: 'Components.csv' },
   });
+
+  await assert.rejects(save(request, second, 'VHDL', 'hdl'), /Invalid export format/);
 
   request = await register();
   dialogues = [];
@@ -240,9 +385,7 @@ test('remembers export destinations per drawing and format in the project settin
   const draftNetlist = path.join(other, 'Custom.net');
   selection = draftNetlist;
   await save(request, draft, 'PADS-PCB', 'draft nets');
-  assert.deepEqual(Object.values((await readSettings()).drafts), [
-    { name: draft.name, outputs: { 'PADS-PCB': 'Other/Custom.net' } },
-  ]);
+  assert.equal((await readSettings()).drafts, undefined);
   request = await register(new Map());
   assert.equal(await location(request, draft, 'PADS-PCB'), draftNetlist);
   assert.equal(await location(request, { ...draft, draftId: 'unrelated' }, 'PADS-PCB'), null);
@@ -342,7 +485,7 @@ test('Electron project storage preserves existing files and rejects writes based
 
   const file = {
     operation: 'write',
-    name: 'Amp.tcproject',
+    name: '.tcproject',
     folder: root,
     data: new Uint8Array([1, 2, 3]),
   };
@@ -366,7 +509,7 @@ test('Electron project storage preserves existing files and rejects writes based
     from: root,
     id: created.id,
     folder: boardFolder,
-    name: 'Amp copy.tcproject',
+    name: '.tcproject',
   });
   assert.deepEqual(await request({ operation: 'read', id: moved.id }), {
     data: update.data,
@@ -388,7 +531,7 @@ test('opens only a queued desktop project and rejects stale launch tickets', asy
   const external = path.join(area, 'External');
   await mkdir(documents);
   await mkdir(external);
-  const marker = path.join(external, 'LED.tcproject');
+  const marker = path.join(external, '.tcproject');
   const neighbor = path.join(area, 'Private.txt');
   await writeFile(marker, 'settings revision 1');
   await writeFile(neighbor, 'outside');

@@ -5,10 +5,10 @@ import { XMLBuilder } from '../../src/util/xmlbuilder';
 import { updateView } from '../../src/manipulators/updateView';
 import { updateSymbol } from '../../src/manipulators/updateSymbol';
 import { writeSpice, writeSpiceWithModels } from '../../src/io/netlists/netlistSpice';
-import { modelBinding } from '../../src/simulation/catalogBindings';
+import { MODEL_BINDING, modelBinding } from '../../src/simulation/catalogBindings';
 import { changeSpiceTemplateMode, inspectSpiceModel, searchSpiceModels } from '../../src/simulation/spiceModelCatalog';
 import { librarySymbolSelection } from '../../src/io/librarySymbols';
-export function checkSpicePlacement(library, exportFile) {
+export function checkSpicePlacement(library, exportFile, fileId = 'bundled:spice') {
   globalThis.document = {
     createElement: () => ({
       getContext: () => ({
@@ -47,7 +47,7 @@ export function checkSpicePlacement(library, exportFile) {
     const selection = librarySymbolSelection(
       {
         ...library,
-        fileId: 'bundled:spice',
+        fileId,
         symbols: library.symbols.map((symbol) => ({
           ...symbol,
           SymbolId: symbol.SymbolID,
@@ -118,13 +118,16 @@ export function checkSpicePlacement(library, exportFile) {
     );
     assert.ok(symbol.text.some((t) => t.description === '$$SPICE'));
     const binding = modelBinding(symbol);
-    assert.ok(binding, name.Name + ' has a bundled model');
-    assert.equal(binding.embeddedPack, undefined);
-    assert.ok(!symbol.text.some((t) => t.description === '$$SPICE_PROLOG'));
-    assert.ok(binding.pins.every((pin) => pins.some((entry) => entry[2].number === pin)));
-    const selectedModel = searchSpiceModels('', symbol).find(({ id }) => id === binding.modelId);
-    assert.ok(selectedModel, name.Name + ' default is offered in the compatible picker');
-    assert.deepEqual(inspectSpiceModel(symbol, selectedModel).mapping, binding.pins);
+    // Teaching libraries also contain standalone SPICE templates.
+    if (fileId === 'bundled:spice' || name.Attributes.some(a => a.AttName === MODEL_BINDING)) {
+      assert.ok(binding, name.Name + ' has a bundled model');
+      assert.equal(binding.embeddedPack, undefined);
+      assert.ok(!symbol.text.some((t) => t.description === '$$SPICE_PROLOG'));
+      assert.ok(binding.pins.every((pin) => pins.some((entry) => entry[2].number === pin)));
+      const selectedModel = searchSpiceModels('', symbol).find(({ id }) => id === binding.modelId);
+      assert.ok(selectedModel, name.Name + ' default is offered in the compatible picker');
+      assert.deepEqual(inspectSpiceModel(symbol, selectedModel).mapping, binding.pins);
+    }
     if (name.Name === 'Diode') {
       const custom = changeSpiceTemplateMode(symbol, 'custom');
       const other = { ...symbol, text: symbol.text.map((field) =>
@@ -166,7 +169,9 @@ export function checkSpicePlacement(library, exportFile) {
     xml2.fromText(xml);
     const reopened = io.from_dsn(xml2);
     assert.deepEqual(modelBinding(reopened.sheets[0].items.at(-1)), binding);
-    assert.equal(reopened.spiceModelPacks.length, 1);
+    assert.equal(reopened.spiceModelPacks?.length ?? 0, binding ? 1 : 0);
+    const template = item => item.text.find(t => t.description === '$$SPICE').value;
+    assert.equal(template(reopened.sheets[0].items.at(-1)), template(symbol));
     const old = {
       ...symbol,
       text: symbol.text.map((t) => ({
@@ -208,16 +213,18 @@ export function checkSpicePlacement(library, exportFile) {
       netlist: writeSpiceWithModels(netlist),
     });
   }
-  assert.equal(packageSymbols.length, 2);
-  const packageDeck = writeSpiceWithModels({
-    symbols: packageSymbols,
-    nets: {},
-    labels: {},
-  });
-  assert.equal(
-    (packageDeck.match(/^\.subckt OPAMP_OJ\b/gm) || []).length,
-    1,
-  );
+  if (fileId === 'bundled:spice') {
+    assert.equal(packageSymbols.length, 2);
+    const packageDeck = writeSpiceWithModels({
+      symbols: packageSymbols,
+      nets: {},
+      labels: {},
+    });
+    assert.equal(
+      (packageDeck.match(/^\.subckt OPAMP_OJ\b/gm) || []).length,
+      1,
+    );
+  }
   writeFileSync(exportFile, JSON.stringify(results, null, 2));
   console.log(
     'Actual placement, hidden metadata, SPICE expansion, and drawing save/load passed for ' +

@@ -19,15 +19,18 @@ export function librarySummary(state: docStore) {
     name: state.editLibrary?.name,
     activeNameId: state.editSymbol?.NameID,
     components:
-      state.editLibrary?.names.map((entry) => ({
-        nameId: entry.NameID,
-        symbolId: entry.SymbolID,
-        name: entry.Name,
-        reference: entry.Reference,
-        description: entry.Description,
-        partsPerPackage: entry.ppp,
-        attributes: entry.Attributes,
-      })) || [],
+      state.editLibrary?.names.map((saved) => {
+        const entry = state.editSymbol?.NameID === saved.NameID ? state.editSymbol : saved;
+        return {
+          nameId: entry.NameID,
+          symbolId: entry.SymbolID,
+          name: entry.Name,
+          reference: entry.Reference,
+          description: entry.Description,
+          partsPerPackage: entry.ppp,
+          attributes: entry.Attributes,
+        };
+      }) || [],
   };
 }
 export function prepareLibraryAddition(

@@ -7,6 +7,7 @@ export type Coordinate = any[];
 export interface MagenticCoordinate {
   point: Coordinate;
   wire: dsnWire;
+  pinExit?: Coordinate;
 }
 
 export enum DocItemTypes {

@@ -102,7 +102,7 @@ export function saveFile(mainWindow, data, projectMode = false) {
         saveFileInternal(mainWindow, data.id, data.content, normalizePath, projectMode, pcb ? data.expectedVersion : undefined);
     }
     else {
-        dialog.showSaveDialog({
+        dialog.showSaveDialog(mainWindow, {
             filters: [{ name: pcb ? 'TinyCAD PCB boards' : compressed ? 'TinyCAD compressed drawings' : 'TinyCAD drawings', extensions: [pcb ? 'dpn' : compressed ? 'dzn' : 'dsn'] }],
             defaultPath: path.join(folder, name),
         }).then(result => {
@@ -112,6 +112,9 @@ export function saveFile(mainWindow, data, projectMode = false) {
             else {
                 mainWindow.webContents.send('file-saved', { success: false });
             }
+        }).catch(err => {
+            mainWindow.webContents.send('file-saved', { success: false });
+            error(mainWindow, err);
         });
     }
 }

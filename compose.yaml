@@ -1,0 +1,21 @@
+services:
+  tinycad:
+    image: ${TINYCAD_IMAGE:-ghcr.io/matt123p/tinycad-workspace:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - projects:/workspace
+    environment:
+      GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-TinyCAD}
+      GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-tinycad@localhost}
+      TINYCAD_CHAT_STORAGE_KEY: ${TINYCAD_CHAT_STORAGE_KEY:-}
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 2g
+volumes:
+  projects:

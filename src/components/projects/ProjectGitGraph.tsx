@@ -1,5 +1,5 @@
-import { uiText } from "../../i18n/uiText";
-import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import { uiText } from '../../i18n/uiText';
+import { useUiTextLanguage } from '../../i18n/useUiTextLanguage';
 import React from 'react';
 import type { GitCommit, GitSnapshot } from '../../io/projectGit';
 
@@ -39,13 +39,19 @@ function graphRows(commits: GitCommit[]) {
 export default function ProjectGitGraph({
   commits,
   snapshot,
-  label = uiText("Commit graph"),
+  label = uiText('Commit graph'),
   collapsible = true,
+  onSelect,
+  selected,
+  detailed,
 }: {
   commits: GitCommit[];
   snapshot: GitSnapshot;
   label?: string;
   collapsible?: boolean;
+  onSelect?: (id: string) => void;
+  selected?: string;
+  detailed?: boolean;
 }) {
   useUiTextLanguage();
   const rows = graphRows(commits);
@@ -71,7 +77,7 @@ export default function ProjectGitGraph({
   );
   const graph = (
     <>
-      {!rows.length && <p>{uiText("No commits yet.")}</p>}
+      {!rows.length && <p>{uiText('No commits yet.')}</p>}
       <ol className="project-git-graph" aria-label={label}>
         {rows.map(({ commit, before, after, current, node, parents }) => (
           <li key={commit.id}>
@@ -108,9 +114,28 @@ export default function ProjectGitGraph({
                 fill={palette[node.color % palette.length]}
               />
             </svg>
-            <div className="project-git-graph-label" title={commit.short}>
+            <button
+              type="button"
+              className="project-git-graph-label"
+              aria-pressed={commit.id === selected}
+              onClick={() => onSelect?.(commit.id)}
+              title={
+                commit.subject +
+                ' · ' +
+                commit.author +
+                ' · ' +
+                commit.date +
+                ' · ' +
+                commit.short
+              }
+            >
               {commitLabel(commit)}
-            </div>
+              {detailed && (
+                <time>
+                  {commit.author} · {commit.date} · {commit.short}
+                </time>
+              )}
+            </button>
           </li>
         ))}
       </ol>
@@ -118,8 +143,10 @@ export default function ProjectGitGraph({
   );
   return collapsible ? (
     <details className="project-git-group" open>
-      <summary>{uiText("Commit Graph")}</summary>
+      <summary>{uiText('Commit Graph')}</summary>
       {graph}
     </details>
-  ) : graph;
+  ) : (
+    graph
+  );
 }

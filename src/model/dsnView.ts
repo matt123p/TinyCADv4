@@ -80,6 +80,7 @@ export interface dsnView {
   add: DocItem;
   display_add: boolean;
   menu_command: string;
+  referencePainterStart?: number;
 
   // Used when dragging an element, the snap object
   // aids in snapping and moving the object

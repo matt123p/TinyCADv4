@@ -1,3 +1,4 @@
+import { workspaceNative } from '../../io/workspace/capabilities';
 import { uiText } from "../../i18n/uiText";
 import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import { DrcError } from '../../model/dsnDrawing';
@@ -896,7 +897,9 @@ export function SimulationSheet({
                  {uiText("Solver:")} {run.backend} · {run.buildId}
               </p>
             )}
-            <p>{uiText("Browser: isolated WebAssembly worker, analogue models. Electron: isolated native process with bundled XSPICE modules. Stop terminates the isolated solver and preserves accepted samples; pause and live controls are not exposed by these builds.")}</p>
+            {workspaceNative ? <p>ngspice · XSPICE</p> : (
+              <p>{uiText("Browser: isolated WebAssembly worker, analogue models. Electron: isolated native process with bundled XSPICE modules. Stop terminates the isolated solver and preserves accepted samples; pause and live controls are not exposed by these builds.")}</p>
+            )}
             <Button onClick={showDeck}>{uiText("Generate circuit text")}</Button>
             {deck && (
               <>

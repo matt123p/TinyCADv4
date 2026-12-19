@@ -7,10 +7,14 @@ import {
   isDrawingFile,
 } from '../../shared/drawingFiles.js';
 import {
+  encodeProjectSettings,
   isProjectFile,
   isWorkspaceProjectId,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  normalizeProjectBrief,
+  parseProjectSettings,
+  PROJECT_FILE_NAME,
   validWorkspaceName,
 } from '../../shared/projectFiles.js';
 
@@ -30,12 +34,17 @@ const { DriveWorkspace } = loadComponent('src/io/google/driveWorkspace.ts', {
     isDrawingFile,
   },
   '../../../shared/projectFiles': {
+    encodeProjectSettings,
     isProjectFile,
     isWorkspaceProjectId,
     MAX_PROJECT_FILE_BYTES,
     MAX_PROJECT_SETTINGS_BYTES,
+    normalizeProjectBrief,
+    parseProjectSettings,
+    PROJECT_FILE_NAME,
     validWorkspaceName,
   },
+  '../libraryConfig': loadComponent('src/io/libraryConfig.ts', {}),
   '../workspace/workspacePaths': loadComponent(
     'src/io/workspace/workspacePaths.ts',
     {},
@@ -113,6 +122,7 @@ function mockDrive() {
       )
         return new Response(null, { status: 412 });
       saved.version = String(Number(saved.version) + 1);
+      saved.mimeType = description.mimeType;
       saved.data = data;
       saved.size = String(data.length);
       return json(metadata(saved));
@@ -247,6 +257,64 @@ test('Drive project paths resolve linked drawings and writes check the file vers
   assert.equal(drive.get(child.id).data.toString(), 'updated');
 });
 
+test('Drive stores project libraries in JSON and preserves the other settings', async () => {
+  const drive = mockDrive();
+  const project = drive.add('Unit', [drive.root.id], folderMime);
+  const storage = new DriveWorkspace(
+    () => 'tester',
+    async () => ({ libraries: [], libraryFolders: [] }),
+    drive.respond,
+  );
+  const folder = '/Unit';
+  const save = {
+    operation: 'save-project-library-config',
+    project: folder,
+    config: {
+      libraries: [{ id: '/Unit/Local.tclib', name: 'Pièces ?>', folderId: null }],
+      libraryFolders: [],
+    },
+  };
+  const read = { operation: 'project-library-config', project: folder };
+  assert.equal((await storage.request(read)).saved, false);
+  await storage.request(save);
+  const id = '/Unit/.tcproject';
+  const marker = drive.get(await storage.driveId(id));
+  assert.deepEqual(marker.parents, [project.id]);
+  assert.equal(marker.mimeType, 'application/json');
+  const settings = JSON.parse(marker.data.toString());
+  assert.deepEqual(settings.libraries, {
+    version: 1,
+    libraries: [{ id: 'Local.tclib', name: 'Pièces ?>', folderId: null }],
+    libraryFolders: [],
+  });
+  assert.deepEqual((await storage.request(read)).config.libraries, save.config.libraries);
+
+  const exports = { version: 1, drawings: {} };
+  await storage.request({
+    operation: 'write',
+    id,
+    folder,
+    name: '.tcproject',
+    version: await storage.request({ operation: 'fingerprint', id }),
+    data: Buffer.from(JSON.stringify({ ...settings, exports })),
+  });
+  await storage.request({ ...save, config: { ...save.config, libraries: [] } });
+  assert.deepEqual(JSON.parse(marker.data.toString()), {
+    libraries: { ...settings.libraries, libraries: [] },
+    exports,
+  });
+  const brief = { operation: 'chat-project-brief', project: folder };
+  assert.deepEqual(await storage.request(brief), { brief: '' });
+  await storage.request({ ...brief, brief: 'Test fixture', previousBrief: '' });
+  assert.equal(JSON.parse(marker.data.toString()).projectBrief, 'Test fixture');
+  assert.deepEqual(await storage.request({ ...brief, brief: 'Stale', previousBrief: '' }), { brief: 'Test fixture' });
+  await storage.request({ operation: 'chat-clear-memories', project: folder });
+  assert.deepEqual(JSON.parse(marker.data.toString()), {
+    libraries: { ...settings.libraries, libraries: [] },
+    exports,
+  });
+});
+
 test('Drive lists recent top-level projects and requires the name and identity to trash a folder', async (t) => {
   const drive = mockDrive();
   const alpha = drive.add('Alpha', [drive.root.id], folderMime);
@@ -310,4 +378,57 @@ test('Drive lists recent top-level projects and requires the name and identity t
     (await recent()).map(({ name }) => name),
     ['Beta'],
   );
+});
+
+test('Drive project picker follows pagination and excludes drawings and boards', async () => {
+  const calls = [];
+  const storage = new DriveWorkspace(() => 'tester', async () => ({}), async (url) => {
+    const query = new URL(url).searchParams;
+    calls.push(query.get('pageToken'));
+    assert.equal(query.get('q'), "'root' in parents and trashed = false");
+    return query.has('pageToken')
+      ? Response.json({ files: [{ id: 'boards', name: 'Boards', mimeType: folderMime }] })
+      : Response.json({
+          nextPageToken: 'next',
+          files: [
+            { id: 'circuit', name: 'Circuit.dsn', mimeType: drawingMime },
+            { id: 'board', name: 'Board.dpn', mimeType: drawingMime },
+            { id: 'project', name: PROJECT_FILE_NAME, mimeType: 'application/json' },
+          ],
+        });
+  });
+  const files = await storage.request({ operation: 'list', folder: '/' });
+  assert.deepEqual(calls, [null, 'next']);
+  assert.deepEqual(files.map(({ id }) => id), ['/' + PROJECT_FILE_NAME, '/Boards']);
+});
+
+test('Drive preserves initial board bytes and checks versions on read and write', async () => {
+  const drive = mockDrive();
+  const storage = new DriveWorkspace(() => 'tester', async () => ({}), drive.respond);
+  const data = new Uint8Array([1, 2, 3]);
+  const file = await storage.request({
+    operation: 'create-entry', folder: '/', directory: false, extension: '.dpn', data,
+  });
+  assert.equal(file.name, 'New File.dpn');
+  const read = () => storage.request({ operation: 'read', id: file.id });
+  assert.deepEqual(await read(), { data, version: file.version });
+  const write = { operation: 'write', ...file, folder: '/', data: new Uint8Array([4]) };
+  await assert.rejects(storage.request({ ...write, version: 'stale' }), /Drive file changed/);
+  const saved = await storage.request(write);
+  assert.notEqual(saved.version, file.version);
+  assert.deepEqual(await read(), { data: write.data, version: saved.version });
+});
+
+test('Drive rejects moving a board after its source parent changes', async () => {
+  const drive = mockDrive();
+  const folder = drive.add('Boards', [drive.root.id], folderMime);
+  const board = drive.add('Board.dpn', [drive.root.id], drawingMime);
+  const storage = new DriveWorkspace(() => 'tester', async () => ({}), drive.respond);
+  const id = '/Board.dpn';
+  const version = await storage.request({ operation: 'fingerprint', id });
+  board.parents = [folder.id];
+  await assert.rejects(storage.request({
+    operation: 'move', id, name: 'Moved.dpn', folder: '/Boards', version,
+  }), /unavailable|not available|not found/i);
+  assert.equal(board.name, 'Board.dpn');
 });

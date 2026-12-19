@@ -7,6 +7,10 @@ import { Parcel } from '@parcel/core';
 import { FSCache } from '@parcel/cache';
 import parcelFS from '@parcel/fs';
 
+// Parcel forwards process-only flags injected by node --test to worker_threads.
+// Keep the change local to this isolated test process.
+if (process.env.NODE_TEST_CONTEXT) process.execArgv = [];
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 for (const [target, entry] of [
@@ -14,7 +18,7 @@ for (const [target, entry] of [
   ['workspace', 'index-web.html'],
   ['electron', 'index-electron.html'],
 ]) {
-  test(`${target} bundles ${target === 'electron' ? 'include' : 'exclude'} the chatbot and LLM tools`, async () => {
+  test(`${target} bundles ${target === 'web' ? 'exclude' : 'include'} the chatbot and LLM tools`, async () => {
     await mkdir(path.join(root, '.tmp'), { recursive: true });
     const directory = await mkdtemp(path.join(root, '.tmp/chat-build-'));
     try {
@@ -53,12 +57,12 @@ for (const [target, entry] of [
       assert.ok(assets.has('bundled-libraries/spice/circsim.json'));
       assert.ok(assets.has('bundled-libraries/spice/basic.json'));
       const chatAssets = [...assets].filter(name => /^src\/(?:chat|components\/chat)\//.test(name));
-      if (target === 'electron') {
+      if (target !== 'web') {
         for (const name of ['src/components/chat/ChatPanel.tsx', 'src/chat/tools.ts', 'src/chat/providers.ts']) {
-          assert.ok(chatAssets.includes(name), `Electron is missing ${name}`);
+          assert.ok(chatAssets.includes(name), `${target} is missing ${name}`);
         }
       } else {
-        assert.deepEqual(chatAssets, [], 'Browser builds must contain no chatbot UI, providers, tools, or workers');
+        assert.deepEqual(chatAssets, [], 'The hosted web build must contain no chatbot UI, providers, tools, or workers');
       }
       const notices = path.join(directory, 'dist', 'licenses');
       assert.match(await readFile(path.join(notices, 'tinycad.txt'), 'utf8'), /TERMS AND CONDITIONS/);
@@ -92,7 +96,7 @@ for (const [target, entry] of [
       assert.ok(!index.some(({ name }) => ['tslib', 'parcel', 'type-fest'].includes(name)));
       assert.ok(!index.some(({ name }) => name.startsWith('@types/')));
       assert.equal(index.some(({ name }) => name === 'electron-store'), target === 'electron');
-      if (target === 'electron') {
+      if (target !== 'web') {
         assert.match(await readNotice('XSPICE table code models'), /Version 2, June 1991/);
       } else {
         assert.ok(!index.some(({ name }) => name === 'XSPICE table code models'));

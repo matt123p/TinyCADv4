@@ -30,7 +30,12 @@ test('generated Snap stages the Electron runtime and launches in strict confinem
   assert(descriptor.apps.tinycad.plugs.includes('browser-support'));
   for (const plug of Object.values(descriptor.plugs || {}))
     assert.notEqual(plug['allow-sandbox'], true);
-  assert.match(descriptor.apps.tinycad.command, / --no-sandbox(?: |$)/);
+  assert.equal(descriptor.apps.tinycad.command, 'command.sh');
+  const { buildSnapCommandLauncherScript } = require('app-builder-lib/out/targets/snap/snapCommand.js');
+  const launcher = buildSnapCommandLauncherScript({ execName: core.packager.executableName, args: core.commandArgs });
+  assert.ok(launcher.includes('exec "$SNAP/app/tinycad"'));
+  assert.ok(core.commandArgs.includes('--no-sandbox'));
+  assert.ok(launcher.includes('"$@"'));
   for (const plug of ['home', 'desktop', 'network', 'x11', 'wayland', 'opengl'])
     assert(descriptor.apps.tinycad.plugs.includes(plug), `Missing ${plug}`);
 });

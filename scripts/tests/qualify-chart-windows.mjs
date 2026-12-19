@@ -49,7 +49,7 @@ await build({
     const assert = (condition, message) => { if (!condition) throw Error(message); };
     function MeasurementTestFrame({runId}) {
       const drawing=useSelector(state=>state.docStore.present.drawing);
-      const sheet=drawing.sheets.find(s=>s.kind==='simulation'),run=sheet.simulation.runs.find(r=>r.id===runId),data=getResult(runId);
+      const sheet=drawing.sheets.find(s=>s.kind==='simulation'),run=sheet.simulation.runs.find(r=>r.id===runId),data=getResult(runId,drawing);
       const net=React.useMemo(()=>new NetlistWorkerState().init({...drawing,sheets:drawing.sheets.filter(s=>s.kind!=='simulation')}),[drawing]);
       return <FluentProvider theme={webLightTheme} style={{padding:12}}>
         <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 310px',gap:16,alignItems:'start'}}>
@@ -333,7 +333,7 @@ await build({
       const labData={scale:'time',log:'',vectors:[{name:'time',unit:'s',real:time},{name:'in',unit:'V',real:time.map(t=>Math.sin(2*Math.PI*1000*t))},{name:'out',unit:'V',real:time.map(t=>.15*Math.sin(2*Math.PI*1000*t-1.4))},{name:'bench',unit:'V',real:time.map(()=>5)},{name:'v_psu1_sense#branch',unit:'A',real:time.map(()=>.005)}]};
       const hash=await digest(new TextEncoder().encode(buildDeck(new NetlistWorkerState().init({...lab,sheets:[lab.sheets[0]]}),labSetup)+JSON.stringify(labSetup.models)));
       const labRun={id:'lab-ui-acquisition',created:new Date().toISOString(),state:'complete',backend:'native',buildId:'ui-fixture',circuitHash:hash,setupHash:hash,analysis:{...labSetup.analysis},parameters:{},samples:time.length,pinned:false,dataState:'available'};
-      activateResultDocument(lab.documentId);putResult(labRun.id,labData);labSetup.runs=[labRun];
+      activateResultDocument(lab);putResult(labRun.id,labData,lab);labSetup.runs=[labRun];
       const labInitial={...base,drawing:lab,view:{...base.view,selected_sheet:1}};
       const labStore=createStore((state={docStore:{present:labInitial}},action)=>({docStore:{present:DocStoreReducer(state.docStore.present,action)}}));
       const labSymbols=lab.sheets[0].items.filter(i=>i.NodeName==='symbol'&&readControl(i)?.kind==='instrument');

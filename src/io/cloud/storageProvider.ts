@@ -1,4 +1,5 @@
 import { cloudSession, connectCloud, disconnectCloud, selectOnlyProvider } from './cloudSession';
+import i18n from '../../i18n';
 import { rememberCloudProvider, storageConnectionChanged } from './cloudPreferences';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import type { DriveWorkspace } from '../google/driveWorkspace';
@@ -31,18 +32,23 @@ export const connectedStorage = (provider: AdditionalProvider) => stores.get(pro
 export async function disconnectStorage(provider: AdditionalProvider) {
   if (process.env.TARGET_SYSTEM !== 'web') return;
   revisions.set(provider, (revisions.get(provider) ?? 0) + 1);
-  await disconnectCloud(provider);
+  await disconnectCloud(provider, storageAccountId(provider));
   stores.delete(provider);
   window.dispatchEvent(new Event(storageConnectionChanged));
 }
 
 async function setStorageAccount(provider: AdditionalProvider, account: CurrentUser, revision?: number) {
   const previous = stores.get(provider);
-  if (!account || revision !== revisions.get(provider)) return previous?.storage;
+  if (revision !== revisions.get(provider)) return;
+  if (!account) return previous?.storage;
   if (previous?.account.id === account.id) return previous.storage;
   const { OneDriveWorkspace, DropboxWorkspace } = await import('./remoteWorkspace');
-  if (revision !== revisions.get(provider) || storageAccountId(provider) === account.id)
-    return connectedStorage(provider);
+  if (revision !== revisions.get(provider)) return;
+  const current = stores.get(provider);
+  if (current?.account.id === account.id) return current.storage;
+  // Opening a path can reconnect implicitly. Never reinterpret it in another workspace.
+  if (provider === 'dropbox' && (current || !account.id))
+    throw new Error(i18n.t('cloudStorage.sessionExpired'));
   const storage = provider === 'onedrive'
     ? new OneDriveWorkspace(account.id)
     : new DropboxWorkspace(account.id);

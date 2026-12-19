@@ -22,6 +22,8 @@ type Tab = { key: string; name: string; dirty: boolean; select(): void };
 
 export default function ProjectFileTabs({
   tabs,
+  projectName,
+  showFiles,
   selection,
   preview,
   pinned,
@@ -33,6 +35,8 @@ export default function ProjectFileTabs({
   togglePin,
 }: {
   tabs: Tab[];
+  projectName: string;
+  showFiles(): void;
   selection?: string;
   preview?: string;
   pinned: string[];
@@ -66,6 +70,7 @@ export default function ProjectFileTabs({
     return () => observer.disconnect();
   }, []);
 
+  const selectedName = tabs.find((tab) => tab.key === selection)?.name;
   useLayoutEffect(() => {
     const active = track.current.querySelector('.project-file-tab.selected');
     if (!active) return;
@@ -74,7 +79,7 @@ export default function ProjectFileTabs({
     if (tab.left < view.left) list.current.scrollLeft += tab.left - view.left;
     else if (tab.right > view.right)
       list.current.scrollLeft += tab.right - view.right;
-  }, [selection, scroll.left || scroll.right]);
+  }, [selection, selectedName, scroll.left || scroll.right]);
 
   function scrollTabs(direction: -1 | 1) {
     list.current.scrollBy({ left: direction * list.current.clientWidth * 0.8 });
@@ -83,7 +88,15 @@ export default function ProjectFileTabs({
   return (
     <div className="project-file-tabs" aria-label={uiText("Open files")}>
       <div className="project-tab-list" ref={list} onScroll={updateScroll}>
-        <div className="project-tab-track" ref={track}>{tabs.map(({ key, name, dirty, select }, index) => {
+        <div className="project-tab-track" ref={track}>
+          {!tabs.length && (
+            <div className="project-file-tab selected">
+              <Button size="small" className="project-file-tab-name" appearance="primary" aria-pressed onClick={showFiles}>
+                {projectName}
+              </Button>
+            </div>
+          )}
+          {tabs.map(({ key, name, dirty, select }, index) => {
             const selected = key === selection;
             const appearance = selected ? 'primary' : 'subtle';
             const isPinned = pinned.includes(key);

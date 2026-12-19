@@ -31,10 +31,13 @@ export async function serverStorage(request: {
         Uint8Array.from(atob(header), (c) => c.charCodeAt(0)),
       ),
     );
-    return { ...result, data: new Uint8Array(await response.arrayBuffer()) };
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return request.operation === 'chat-read' ? bytes : { ...result, data: bytes };
   }
   if (!response.ok) {
     const details = await response.json().catch((): undefined => undefined);
+    if ((request.operation === 'git' || request.operation === 'git-clone') && details?.message)
+      throw new Error(details.message);
     let message: string;
     switch (details?.code ?? response.status) {
       case 'EEXIST':
@@ -66,5 +69,11 @@ export async function serverStorage(request: {
     }
     throw new Error(message, { cause: details?.message });
   }
-  return response.json();
+  const result = await response.json();
+  if (request.operation === 'git' && 'request' in request &&
+      (request.request as { command: string }).command === 'review-file') {
+    for (const side of ['before', 'after'])
+      if (result[side] != null) result[side] = Uint8Array.from(atob(result[side]), c => c.charCodeAt(0));
+  }
+  return result;
 }

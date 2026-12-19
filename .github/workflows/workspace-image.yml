@@ -1,0 +1,177 @@
+name: Workspace image
+
+on:
+  workflow_call:
+    inputs:
+      engine_run_id:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  coder:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - run: |
+          terraform fmt -check -recursive deploy/coder
+          for template in deploy/coder/{docker,kubernetes}; do
+            terraform -chdir="$template" init -backend=false
+            terraform -chdir="$template" validate
+          done
+
+  image:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ngspice-*
+          path: build/engine-artifacts
+          run-id: ${{ inputs.engine_run_id }}
+          github-token: ${{ github.token }}
+      - run: node scripts/stage-engine-artifacts.mjs
+      - run: npm run build:workspace
+      - name: Exercise the browser under a Coder app prefix
+        if: matrix.arch == 'amd64'
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/tests/workspace-browser.mjs
+      - name: Test the packaged workspace and Coder volume layout
+        run: |
+          docker compose config -q
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "workspace:$ARCH" .
+          bash scripts/tests/workspace-container.sh "workspace:$ARCH"
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: workspace:${{ matrix.arch }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: workspace:${{ matrix.arch }}
+          format: spdx-json
+          output: ${{ matrix.arch }}.spdx.json
+      - if: github.event_name == 'push'
+        run: docker save "workspace:$ARCH" -o "$ARCH.tar"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: workspace-image-${{ matrix.arch }}
+          path: |
+            ${{ matrix.arch }}.tar
+            ${{ matrix.arch }}.spdx.json
+          retention-days: 3
+          if-no-files-found: error
+
+  push:
+    needs: [image, coder]
+    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'production')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: workspace-image-${{ matrix.arch }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the tested image without rebuilding
+        id: image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tinycad-workspace"
+          tag="$name:sha-$GITHUB_SHA-$GITHUB_RUN_ID-$ARCH"
+          docker load -i "$ARCH.tar"
+          docker tag "workspace:$ARCH" "$tag"
+          docker push "$tag"
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
+          echo "$ref" > "$ARCH.ref"
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          sbom-path: ${{ matrix.arch }}.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/upload-artifact@v6
+        with:
+          name: workspace-ref-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.ref
+          overwrite: true
+
+  publish:
+    needs: push
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+      actions: read
+      contents: read
+    concurrency: workspace-publish-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: workspace-ref-*
+          merge-multiple: true
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish a multi-architecture manifest
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tinycad-workspace"
+          tags=(-t "$name:sha-$GITHUB_SHA")
+          if [[ "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)" == "$GITHUB_SHA" ]]; then
+            if [[ "$GITHUB_REF_NAME" == production ]]; then
+              version=$(node -p "require('./package.json').version")
+              [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              tag=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+              [[ -z "$tag" || "$tag" == "$GITHUB_SHA" ]]
+              tags+=(-t "$name:$version" -t "$name:${version%.*}" -t "$name:latest")
+            else
+              tags+=(-t "$name:preview")
+            fi
+          fi
+          docker buildx imagetools create "${tags[@]}" "$(cat amd64.ref)" "$(cat arm64.ref)"

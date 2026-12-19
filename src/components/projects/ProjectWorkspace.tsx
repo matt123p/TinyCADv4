@@ -1,5 +1,6 @@
 import { isBoardFile } from '../../../shared/drawingFiles';
 import type { useOpenBoards } from '../../io/useOpenBoards';
+import { workspaceGit } from '../../io/workspace/capabilities';
 import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
 import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
@@ -9,6 +10,7 @@ import { ActionCreators } from 'redux-undo';
 import { useTranslation } from 'react-i18next';
 import { Button, ToolbarButton } from '@fluentui/react-components';
 import {
+  ArrowLeftRegular,
   ArrowRedoRegular,
   ArrowUndoRegular,
   BranchForkRegular,
@@ -22,8 +24,11 @@ import {
 } from '@fluentui/react-icons';
 import { isDrawingFile } from '../../../shared/drawingFiles';
 import { isProjectFile } from '../../../shared/projectFiles';
+import type { BomTableSource } from '../../model/dsnBomEntry';
+import { DocActionTypes } from '../../state/actions/docActions';
 import { fileSave, saveSchematicFile, rememberDrawingUse } from '../../io/files';
 import { bindDrawingExports } from '../../io/designExports';
+import { trackFeature } from '../../io/analytics';
 import type { GitSnapshot } from '../../io/projectGit';
 import { projectDocumentKind } from '../../io/projectDocumentKind';
 import {
@@ -37,7 +42,8 @@ import {
   closeProjectMode,
   confirmProjectClose,
   editProjectHistory,
-  newProjectFile,
+  newProjectDesign,
+  newProjectBoard,
   saveActiveProjectFile,
   saveProjectTabs,
   saveStartupMode,
@@ -52,9 +58,11 @@ import {
   projectRequest,
   readCurrentHierarchy,
   readProjectDrawing,
+  takePendingProjectFolder,
 } from '../../io/projects';
 import {
   checkProjectOpen,
+  newProjectDocument,
   projectFilesChanged,
   projectFolderOpened,
   openProjectDrawing,
@@ -64,15 +72,15 @@ import {
 import type { ProjectItem, ProjectLocation, ProjectOpenLocation } from '../../io/projectStorage';
 import type { HierarchyDesign } from '../../io/projectHierarchyBrowser';
 import {
-  readProjectTabSession,
-  writeProjectTabSession,
+  restoreProjectTabSession,
+  saveProjectTabSession,
 } from '../../io/projectTabSession';
 import type { ProjectTabLocation } from '../../io/projectTabSession';
 import {
   dirtyProjectDocument,
   useProjectDocuments,
 } from '../../io/useProjectDocuments';
-import { actionCommand, actionFindSelection, actionSetDocument, actionSheetAdd, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
+import { actionCancelDialog, actionCommand, actionFindSelection, actionSetDocument, actionSheetAdd, actionSheetSelect } from '../../state/dispatcher/AppDispatcher';
 import SidePanelContainer from '../../state/containers/sidePanelContainer';
 import {
   activeSchematicTabKey,
@@ -94,6 +102,7 @@ import type { ProjectTextEditor } from './ProjectDocumentEditor';
 import ProjectFileBrowser from './ProjectFileBrowser';
 import ProjectHierarchyBrowser from './ProjectHierarchyBrowser';
 import type { BrowserFile, ProjectFileBrowserHandle } from './ProjectFileBrowser';
+import { Review, reviewTitle } from './gitTools';
 import ProjectSourceControl from './ProjectSourceControl';
 import ProjectFileTabs from './ProjectFileTabs';
 import type { ChatProject } from '../../chat/project-context';
@@ -132,6 +141,7 @@ export type ProjectWorkspaceLayout = {
   tabs?: React.ReactNode;
   document?: React.ReactNode;
   documentToolbar?: React.ReactNode;
+  documentPanel?: React.ReactNode;
   chatProject?: ChatProject;
   saveBlocked?: boolean;
   boardFootprintsRef?: HTMLDivElement;
@@ -193,6 +203,16 @@ export default function ProjectWorkspace({
   const [showSidebar, setShowSidebar] = useState(true);
   const [panel, setPanel] = useState<ProjectPanel>('files');
   const [error, setError] = useState('');
+  const [review, setReview] = useState<Review>();
+  const [reviewActive, focusReview] = useState(false);
+  const [reviewTarget, setTarget] = useState<HTMLDivElement>();
+  const [reviewToolbar, setReviewToolbar] = useState<HTMLSpanElement>();
+  const [reviewPanel, setReviewPanel] = useState<HTMLDivElement>();
+  const gitMenu = useRef<(id: string) => React.ReactNode>();
+  function leaveReview() {
+    focusReview(false);
+    setReview(undefined);
+  }
   const [gitCount, setGitCount] = useState(0);
   const [gitSnapshot, setGitSnapshot] = useState<GitSnapshot>();
   const [saving, setSaving] = useState(false);
@@ -206,7 +226,9 @@ export default function ProjectWorkspace({
   const [pinned, setPinned] = useState<string[]>([]);
   const [preview, setPreview] = useState<string>();
   const previewKey = useRef<string>();
-  const documents = useProjectDocuments();
+  const documents = useProjectDocuments((previousId, id) => {
+    replaceTabKey('file:' + previousId, 'file:' + id);
+  });
   const refreshDocuments = documents.refresh;
   const [boardFootprintsRef, setBoardFootprintsRef] = useState<HTMLDivElement>(null);
   const [sideBySide, setSideBySide] = useState(false);
@@ -217,7 +239,14 @@ export default function ProjectWorkspace({
     state.docStore.present.view.selected_sheet >= 0 &&
     state.docStore.present.drawing.sheets[state.docStore.present.view.selected_sheet]?.kind !== 'simulation');
 
+  function showReview() {
+    boards.deactivate();
+    setSideBySide(false);
+    focusReview(true);
+  }
+
   function selectBoard(id: string) {
+    focusReview(false);
     opening.current++;
     documents.select();
     boards.select(id);
@@ -247,6 +276,7 @@ export default function ProjectWorkspace({
   const projectBoardsDirty = () => projectBoards.some(({ document }) => document.session.dirty);
 
   function selectDocument(id: string) {
+    focusReview(false);
     boards.deactivate();
     setSideBySide(false);
     documents.select(id);
@@ -255,16 +285,18 @@ export default function ProjectWorkspace({
   useEffect(() => {
     if (!root) return;
     const prefix = root.id.replace(/[\\/]$/, '') + pathSeparator(root.id);
-    const refreshSettings = () => {
+    const refreshChangedDocuments = (event: Event) => {
+      const written = event instanceof CustomEvent ? event.detail?.id : undefined;
       void refreshDocuments((id) => {
         if (!id.startsWith(prefix)) return false;
+        if (id === written) return true;
         const name = id.slice(prefix.length);
         return !/[\\/]/.test(name) && isProjectFile(name);
       });
     };
-    window.addEventListener(projectFilesChanged, refreshSettings);
+    window.addEventListener(projectFilesChanged, refreshChangedDocuments);
     return () =>
-      window.removeEventListener(projectFilesChanged, refreshSettings);
+      window.removeEventListener(projectFilesChanged, refreshChangedDocuments);
   }, [root, refreshDocuments]);
 
   useEffect(() => {
@@ -317,6 +349,37 @@ export default function ProjectWorkspace({
     setPinned((pinned) => pinned.filter((key) => !keys.has(key)));
   }
 
+  async function createDesign(location: ProjectLocation) {
+    const blocked = () =>
+      projectRoot.current !== location ||
+      transition.current ||
+      saveLock.current ||
+      store.getState().altStore.saveInProgress;
+    if (blocked()) return;
+    const entries = await projectRequest({
+      operation: 'list',
+      folder: location.id,
+      tree: true,
+    });
+    if (blocked()) return;
+    const occupied = new Set([
+      ...entries.map(({ name }) => name.toLowerCase()),
+      ...openSchematicTabs(store.getState()).map(({ tab }) =>
+        tab.file.name.toLowerCase(),
+      ),
+    ]);
+    let number = 1;
+    while (
+      occupied.has(`tcad${number}.dsn`) ||
+      occupied.has(`tcad${number}.dzn`)
+    )
+      number++;
+    dispatch(
+      actionSetDocument(blank(), `tCad${number}.dsn`, null, location.id),
+    );
+    dispatch(ActionCreators.clearHistory());
+  }
+
   function createProjectFile(extension: string) {
     if (restoring || transition.current || saveLock.current ||
         store.getState().altStore.saveInProgress) return;
@@ -357,6 +420,7 @@ export default function ProjectWorkspace({
   }
 
   function activate(key: string) {
+    focusReview(false);
     opening.current++;
     boards.deactivate();
     setSideBySide(false);
@@ -406,7 +470,7 @@ export default function ProjectWorkspace({
   }
 
   async function open(
-    file: BrowserFile,
+    file: BrowserFile & { bomSource?: BomTableSource },
     mode: 'restore' | 'preview' | 'keep' = 'restore',
     snapshot?: { data: Uint8Array; version?: string },
   ) {
@@ -415,6 +479,7 @@ export default function ProjectWorkspace({
       store.getState().altStore.saveInProgress ||
       (mode !== 'restore' && (transition.current || documents.isSaving()));
     if (blocked()) return;
+    focusReview(false);
     const epoch = ++opening.current;
     setError('');
     if (/\.tclib$/i.test(file.name)) {
@@ -479,9 +544,13 @@ export default function ProjectWorkspace({
   }
 
   async function enter(next: ProjectOpenLocation) {
-    if (projectRoot.current?.id === next.id) return;
+    if (projectRoot.current?.id === next.id) {
+      dismissElectronWelcome();
+      return;
+    }
     assertProjectCanOpen(store.getState());
     transition.current = true;
+    dismissElectronWelcome();
     setRestoring(true);
     setError('');
     setOrder([]);
@@ -496,8 +565,10 @@ export default function ProjectWorkspace({
     dispatch(enableSchematicTabs(true, next.id));
     projectRoot.current = next;
     setRoot(next);
+    trackFeature('project_mode_entered');
     setPanel('files');
     setShowSidebar(true);
+    leaveReview();
     setGitCount(0);
     setGitSnapshot(undefined);
     if (process.env.TARGET_SYSTEM !== 'web') saveStartupMode('project');
@@ -507,7 +578,8 @@ export default function ProjectWorkspace({
         await open({ ...next.initialDrawing, folder: next.id, ancestors: [] });
         return;
       }
-      const session = readProjectTabSession(next.id, account);
+      const session = await restoreProjectTabSession(next.id, account);
+      if (projectRoot.current?.id !== next.id) return;
       const restored: {
         key: string;
         kind: 'drawing' | 'file' | 'board';
@@ -551,6 +623,7 @@ export default function ProjectWorkspace({
               await open({
                 ...item,
                 folder: file.folder,
+                bomSource: tab.kind === 'file' ? tab.bomSource : undefined,
                 ancestors: [
                   ...(tab.kind === 'file' ? tab.ancestors ?? [] : []),
                 ],
@@ -578,6 +651,12 @@ export default function ProjectWorkspace({
       transition.current = false;
       setRestoring(false);
     }
+  }
+
+  function dismissElectronWelcome() {
+    if (process.env.TARGET_SYSTEM === 'electron' &&
+        store.getState().altStore.show_dialogue === 'open_example')
+      dispatch(actionCancelDialog());
   }
 
   function leave() {
@@ -750,6 +829,7 @@ export default function ProjectWorkspace({
     )
       throw new Error('A save is already in progress.');
     saveLock.current = true;
+    setError('');
     setSaving(true);
     try {
       const failures: string[] = [];
@@ -764,6 +844,7 @@ export default function ProjectWorkspace({
             const meta = await saveSchematicFile(
               tab.file,
               tab.history.present.drawing,
+              tab.simulationPanelVisible,
               false,
               root?.id,
             );
@@ -776,6 +857,7 @@ export default function ProjectWorkspace({
                   id: meta.id,
                   name: meta.name,
                   projectVersion: meta.version,
+                  savedSimulationPanelVisible: tab.simulationPanelVisible,
                   folderId: meta.version ? meta.folderId ?? tab.file.folderId : tab.file.folderId,
                 },
                 tab.history.present.drawingVersion,
@@ -785,7 +867,7 @@ export default function ProjectWorkspace({
             const savedKey = schematicFileTabKey({ ...tab.file, id: meta.id, name: meta.name });
             if (savedKey && savedKey !== key) replaceTabKey(key, savedKey);
             if (!tab.file.id && typeof meta.id === 'string') {
-              await bindDrawingExports({
+              void bindDrawingExports({
                 project: root?.id,
                 drawingId: meta.id,
                 draftId: tab.history.present.drawing.documentId || tab.file.name,
@@ -890,27 +972,9 @@ export default function ProjectWorkspace({
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
-      void openLaunchedProject(store.getState).catch(report);
-      return;
-    }
-    if (
-      process.env.TARGET_SYSTEM === 'web' ||
-      startupMode() !== 'project' ||
-      ['project', 'file', 'library', 'action', 'state', 'workspace'].some((name) => params.has(name))
-    )
-      return;
-    void projectRequest({ operation: 'recent-project-folder' })
-      .then((recent) => {
-        if (recent) activateProjectFolder(recent);
-      })
-      .catch(report);
-  }, []);
-
-  useEffect(() => {
-    const onOpen = (event: CustomEvent<ProjectOpenLocation>) => {
-      void enter(event.detail).catch(report);
+    const onOpen = () => {
+      const location = takePendingProjectFolder();
+      if (location) void enter(location).catch(report);
     };
     const onOpenDrawing = (event: WindowEventMap[typeof openProjectDrawing]) => {
       const location = projectRoot.current;
@@ -929,10 +993,22 @@ export default function ProjectWorkspace({
         event.preventDefault();
     };
     const onClose = () => leave();
-    const onNewFile = (event: WindowEventMap[typeof newProjectFile]) => {
+    const onNewDesign = (event: Event) => {
       if (!projectRoot.current) return;
       event.preventDefault();
-      createProjectFile(event.detail);
+      void createDesign(projectRoot.current).catch(report);
+    };
+    const onNewBoard = (event: Event) => {
+      if (!projectRoot.current) return;
+      event.preventDefault();
+      createProjectFile('.dpn');
+    };
+    const onNewDocument = ({ detail }: WindowEventMap[typeof newProjectDocument]) => {
+      if (projectRoot.current?.id !== detail.project || transition.current ||
+          saveLock.current || documents.isSaving() || documents.active) return;
+      opening.current++;
+      setError('');
+      documents.createDraft(detail.project, detail.name, detail.text, detail.bomSource);
     };
     const onSaveAll = () => {
       if (root) void saveAll().catch(report);
@@ -965,23 +1041,48 @@ export default function ProjectWorkspace({
     window.addEventListener(openProjectDrawing, onOpenDrawing);
     window.addEventListener(checkProjectOpen, onCheckOpen);
     window.addEventListener(closeProjectMode, onClose);
-    window.addEventListener(newProjectFile, onNewFile);
+    window.addEventListener(newProjectBoard, onNewBoard);
+    window.addEventListener(newProjectDesign, onNewDesign);
+    window.addEventListener(newProjectDocument, onNewDocument);
     window.addEventListener(saveProjectTabs, onSaveAll);
     window.addEventListener(saveActiveProjectFile, onSave);
     window.addEventListener(editProjectHistory, onEditHistory);
     window.addEventListener(confirmProjectClose, onConfirmClose);
+    onOpen();
     return () => {
       window.removeEventListener(projectFolderOpened, onOpen);
       window.removeEventListener(openProjectDrawing, onOpenDrawing);
       window.removeEventListener(checkProjectOpen, onCheckOpen);
       window.removeEventListener(closeProjectMode, onClose);
-      window.removeEventListener(newProjectFile, onNewFile);
+      window.removeEventListener(newProjectBoard, onNewBoard);
+      window.removeEventListener(newProjectDesign, onNewDesign);
+      window.removeEventListener(newProjectDocument, onNewDocument);
       window.removeEventListener(saveProjectTabs, onSaveAll);
       window.removeEventListener(saveActiveProjectFile, onSave);
       window.removeEventListener(editProjectHistory, onEditHistory);
       window.removeEventListener(confirmProjectClose, onConfirmClose);
     };
   });
+
+  useEffect(() => {
+    if (projectRoot.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (process.env.TARGET_SYSTEM === 'electron' && params.get('project') === '1') {
+      void openLaunchedProject(store.getState).catch(report);
+      return;
+    }
+    if (
+      process.env.TARGET_SYSTEM === 'web' ||
+      startupMode() !== 'project' ||
+      ['project', 'file', 'library', 'action', 'state'].some((name) => params.has(name))
+    )
+      return;
+    void projectRequest({ operation: 'recent-project-folder' })
+      .then((recent) => {
+        if (recent && !projectRoot.current) activateProjectFolder(recent);
+      })
+      .catch(report);
+  }, []);
 
   useEffect(() => {
     let previousState = store.getState();
@@ -1019,15 +1120,14 @@ export default function ProjectWorkspace({
     return { kind: 'file', id, folder };
   }
 
-  const drawingTabs: Tab[] = root
-    ? openSchematicTabs(state).map(({ key, tab }) => ({
-        key,
-        name: tab.file.name,
-        dirty: schematicTabDirty(tab),
-        select: () => activate(key),
-        location: drawingLocation(tab.file, root.id),
-      }))
-    : [];
+  const openDrawings = root ? openSchematicTabs(state) : [];
+  const drawingTabs: Tab[] = openDrawings.map(({ key, tab }) => ({
+    key,
+    name: tab.file.name,
+    dirty: schematicTabDirty(tab),
+    select: () => activate(key),
+    location: drawingLocation(tab.file, root.id),
+  }));
   const allTabs: Tab[] = [
     ...drawingTabs,
     ...(root ? projectBoards.map(({ id, document }): Tab => ({
@@ -1036,7 +1136,6 @@ export default function ProjectWorkspace({
       dirty: document.session.dirty,
       select: () => selectBoard(id),
       location: boardLocation(document),
-
     })) : []),
     ...documents.files.map(
       (file): Tab => ({
@@ -1047,20 +1146,25 @@ export default function ProjectWorkspace({
           opening.current++;
           selectDocument(file.id);
         },
-        location: {
+        location: file.draft ? undefined : {
           kind: 'file',
           id: file.id,
           folder: file.folder,
           ancestors: file.ancestors,
+          bomSource: file.bomSource,
         },
       }),
     ),
   ];
+  if (review) allTabs.push({
+    key: 'git:review', name: reviewTitle(review), dirty: false,
+    select: () => showReview(),
+  });
   const tabs = [
     ...order.flatMap((key) => allTabs.filter((tab) => tab.key === key)),
     ...allTabs.filter(({ key }) => !order.includes(key)),
   ];
-  const selection = activeBoard && root ? 'board:' + activeBoard.id : documents.active ? 'file:' + documents.active : activeKey;
+  const selection = activeBoard && root ? 'board:' + activeBoard.id : reviewActive ? 'git:review' : documents.active ? 'file:' + documents.active : activeKey;
 
   function closeTabs(keys: string[]) {
     const current = store.getState();
@@ -1070,6 +1174,7 @@ export default function ProjectWorkspace({
     if (dirty.length && !window.confirm(
       uiText("Discard unsaved changes in {{value0}}?", { value0: (dirty.map(({ name }) => name).join(', ')) }),
     )) return;
+    if (closing.has('git:review')) leaveReview();
     const index = tabs.findIndex(({ key }) => key === selection);
     const next = closing.has(selection)
       ? tabs.slice(index + 1).find(({ key }) => !closing.has(key)) ??
@@ -1077,7 +1182,7 @@ export default function ProjectWorkspace({
       : tabs[index];
     opening.current++;
     boards.remove(keys.filter((key) => key.startsWith('board:')).map((key) => key.slice(6)));
-    closeSchematics(new Set(keys.filter((key) => !key.startsWith('file:') && !key.startsWith('board:'))));
+    closeSchematics(new Set(keys.filter((key) => key !== 'git:review' && !key.startsWith('file:') && !key.startsWith('board:'))));
     documents.removeWhere((id) => closing.has('file:' + id), false);
     forgetClosed(closing);
     if (next) next.select();
@@ -1111,12 +1216,12 @@ export default function ProjectWorkspace({
   }, [tabOrder]);
   useEffect(() => {
     if (root && !restoring)
-      writeProjectTabSession(root.id, account, {
+      void saveProjectTabSession(root.id, account, {
         tabs: JSON.parse(cached),
         active: activeIndex >= 0 ? activeIndex : undefined,
         preview: previewIndex >= 0 ? previewIndex : undefined,
         pinned: pinnedIndices === '[]' ? undefined : JSON.parse(pinnedIndices),
-      });
+      }).catch(() => { /* Tab restoration is optional. */ });
   }, [root, restoring, cached, activeIndex, previewIndex, pinnedIndices]);
 
   const selectedId =
@@ -1129,7 +1234,8 @@ export default function ProjectWorkspace({
     ({ id }) => id === documents.active,
   );
   const sheet = state.docStore.present.view.selected_sheet;
-  const editor = activeBoard && (!splitBoard || boardFocus) ? 'pcb' : openDocument?.kind ?? (root && !tabs.length
+  const revisionView = review && ['history', 'incoming', 'outgoing', 'compare'].includes(review.mode);
+  const editor = reviewActive ? 'empty' : activeBoard && (!splitBoard || boardFocus) ? 'pcb' : openDocument?.kind ?? (root && !tabs.length
     ? 'empty'
     : sheet === -1 ? 'bom' : sheet < -1 ? 'web' : 'design');
   useEffect(() => {
@@ -1382,7 +1488,7 @@ export default function ProjectWorkspace({
             aria-pressed={showSidebar && panel === 'files'}
             onClick={() => selectPanel('files')}
           />
-          {process.env.TARGET_SYSTEM === 'electron' && <Button
+          {(process.env.TARGET_SYSTEM === 'electron' || workspaceGit) && <Button
             appearance="subtle"
             icon={<BranchForkRegular />}
             aria-label="Git"
@@ -1456,6 +1562,22 @@ export default function ProjectWorkspace({
               edited={rememberLibraries}
               insertHierarchy={canInsertHierarchy ? insertHierarchy : undefined}
               report={report}
+              gitFooter={gitSnapshot && (
+                <button
+                  type="button"
+                  className="git-status-bar"
+                  title={'Show Source Control · ' + gitSnapshot.branch}
+                  onClick={() => selectPanel('git')}
+                >
+                  <BranchForkRegular />
+                  <span className="git-status-branch">{gitSnapshot.branch}</span>
+                  {gitSnapshot.upstream && (
+                    <span>↓ {gitSnapshot.behind} ↑ {gitSnapshot.ahead}</span>
+                  )}
+                  <span>{gitCount} {gitCount === 1 ? 'change' : 'changes'}</span>
+                </button>
+              )}
+              gitActions={gitSnapshot ? (id) => gitMenu.current?.(id) : undefined}
               gitChanges={
                 gitSnapshot &&
                 new Map(
@@ -1481,7 +1603,7 @@ export default function ProjectWorkspace({
               removed={closeRemovedFiles}
             />
           </div>
-          {process.env.TARGET_SYSTEM === 'electron' && <div
+          {(process.env.TARGET_SYSTEM === 'electron' || workspaceGit) && <div
             className="project-git-panel"
             hidden={panel !== 'git' || restoring}
           >
@@ -1489,6 +1611,30 @@ export default function ProjectWorkspace({
               key={root.id}
               root={root}
               openFolder={openFolder}
+              view={review}
+              target={reviewTarget}
+              toolbar={reviewToolbar}
+              panel={reviewPanel}
+              menuRef={gitMenu}
+              openReview={(view) => {
+                setReview(view);
+                showReview();
+              }}
+              closeReview={leaveReview}
+              isDirty={(path) => {
+                if (!gitSnapshot) return true;
+                const id =
+                  gitSnapshot.root.replace(/[\\/]$/, '') +
+                  pathSeparator(gitSnapshot.root) +
+                  path.replaceAll('/', pathSeparator(gitSnapshot.root));
+                return (
+                  documents.hasDirty((file) => file === id) ||
+                  projectBoards.some(({ document }) => boardLocation(document)?.id === id && document.session.dirty) ||
+                  openSchematicTabs(store.getState()).some(
+                    ({ tab }) => tab.file.id === id && schematicTabDirty(tab),
+                  )
+                );
+              }}
               setCount={setGitCount}
               onSnapshot={setGitSnapshot}
               schematicDirty={() => hasDirtyDrawings() || projectBoardsDirty()}
@@ -1527,6 +1673,8 @@ export default function ProjectWorkspace({
     tabs: root && (
       <>
       <ProjectFileTabs
+        projectName={root.name}
+        showFiles={() => { selectPanel('files'); setShowSidebar(true); }}
         tabs={tabs}
         selection={selection}
         preview={preview}
@@ -1546,7 +1694,20 @@ export default function ProjectWorkspace({
       </>
     ),
     saveBlocked: saveAllAction?.disabled,
-    documentToolbar: root && (openDocument || !tabs.length) && (
+    documentPanel: root && reviewActive && (revisionView || (review.mode === 'diff' && isDrawingFile(review.path))) && (
+      <div className="git-panel-slot" ref={setReviewPanel} />
+    ),
+    documentToolbar: root && reviewActive ? (
+      <>
+        {review.previous && (
+          <ToolbarButton icon={<ArrowLeftRegular />} aria-label="Back" title="Back"
+            onClick={() => setReview(review.previous)} />
+        )}
+        {review.mode === 'diff' || review.mode === 'conflict' ? (
+          <span className="git-toolbar-slot" ref={setReviewToolbar} />
+        ) : <strong>{reviewTitle(review)}</strong>}
+      </>
+    ) : root && (openDocument || !tabs.length) && (
       <>
         {browserProjectHost && <WorkspaceDocumentMenus />}
         <ToolbarButton
@@ -1575,8 +1736,16 @@ export default function ProjectWorkspace({
         />
       </>
     ),
-    document: root && (documents.files.length > 0 || !tabs.length) && (
-      <div className="project-document-area" hidden={!openDocument && !!tabs.length}>
+    document: root && <>
+      {review && (
+        <div
+          className="git-tab-host"
+          ref={setTarget}
+          hidden={!reviewActive}
+        />
+      )}
+      {(documents.files.length > 0 || !tabs.length) && (
+      <div className="project-document-area" hidden={reviewActive || (!openDocument && !!tabs.length)}>
         {!tabs.length && (
           <div className="project-empty-editor">
             <p>{uiText("Open a project file to get started.")}</p>
@@ -1590,23 +1759,35 @@ export default function ProjectWorkspace({
             </Button>
           </div>
         )}
-        {documents.files.map((file) => (
-          <ProjectDocumentEditor
-            key={file.id}
-            file={file}
-            active={file === openDocument}
-            editorRef={setTextEditor}
-            onPdfPageChange={setPdfPage}
-            onEdit={(value) => {
-              if (file.kind === 'text' && file.value !== value) {
-                keepOpen('file:' + file.id);
-                rememberLibraries();
-              }
-              documents.edit(file.id, value);
-            }}
-          />
-        ))}
+        {documents.files.map((file) => {
+          const source = file.bomSource;
+          const drawing = source && openDrawings.find(({ tab }) =>
+            tab.history.present.drawing.documentId === source.drawingId)?.tab.history.present.drawing;
+          return (
+            <ProjectDocumentEditor
+              key={file.id}
+              file={file}
+              active={!reviewActive && file === openDocument}
+              editorRef={setTextEditor}
+              onPdfPageChange={setPdfPage}
+              columnWidths={source?.columns.map((column) => drawing?.settings.bomColumnWidths?.[column])}
+              onColumnResize={drawing && ((index, width) => {
+                const column = source.columns[index];
+                if (column) dispatch({
+                  type: DocActionTypes.SetBomColumnWidth, drawingId: source.drawingId, column, width,
+                });
+              })}
+              onEdit={(value) => {
+                if (file.kind === 'text' && file.value !== value) {
+                  keepOpen('file:' + file.id);
+                  rememberLibraries();
+                }
+                documents.edit(file.id, value);
+              }}
+            />
+          );
+        })}
       </div>
-    ),
+    )}</>,
   });
 }

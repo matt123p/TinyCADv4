@@ -1,0 +1,27 @@
+name: VHDL Tests
+
+on:
+  push:
+    branches: [main, production]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vhdl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y ghdl-mcode
+      - run: npm ci
+      - run: npm run test:vhdl
+        env:
+          GHDL: ghdl-mcode

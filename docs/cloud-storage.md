@@ -38,6 +38,12 @@ In the Google Cloud project that serves production, open the **Google Drive API 
 2. On the **Permissions** tab, select and save `account_info.read`, `files.metadata.read`, `files.metadata.write`, `files.content.read`, and `files.content.write`.
 3. On the **Settings** tab, add the Dropbox callback from the table to **OAuth 2 → Redirect URIs**. Copy the **App key** as the client ID and the **App secret** as the client secret. Use the owner account for your first test. Review the app’s development user access and production status before inviting other users. [Dropbox OAuth setup](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
 
+#### Dropbox workspace switching
+
+TinyCAD uses Dropbox’s `account_id` for identity, including when workspaces share an email address. The browser has one active Dropbox session. Disconnect before switching workspaces. If another tab changes the session, save unsaved work locally before disconnecting the stale tab and reconnecting.
+
+Deploy the editor before the matching TinyNet service. The editor sends `X-TinyCAD-Dropbox-Account` on Dropbox file and disconnect requests. The updated service rejects missing or mismatched IDs with HTTP 401, so older tabs need a reload. Verify that switching workspaces in a second tab prevents the first tab from reading, saving or revoking the new connection before enabling **Multi-Workspace OAuth** in the Dropbox App Console.
+
 ## Configure the API service
 
 Put the credentials in the TinyCAD.net ASP.NET service configuration. In production, set these environment variables in the service’s secret store.

@@ -9,9 +9,6 @@ function reducer() {
     '../actions/docActions': {
       DocActionTypes: { SetDocument: 'load', SetFileData: 'save' },
     },
-    '../../io/drawingSaveFormat': {
-      hasSimulation: (drawing) => drawing.simulationContent,
-    },
   }).AltStoreReducer;
 }
 
@@ -34,7 +31,7 @@ test('example explanations toggle independently of simulation and retain their s
 
   let state = reduce(initial, {
     type: 'load',
-    doc: { simulationContent: true },
+    doc: { settings: { simulationPanelVisible: true } },
     filename: 'divider.dzn',
   });
   state = reduce(state, { type: 'example/loaded', item });

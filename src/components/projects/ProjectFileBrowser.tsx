@@ -68,6 +68,8 @@ type Props = {
   insertHierarchy?(id: string): Promise<void>;
   addLibrary(id: string): Promise<void>;
   edited(): void;
+  gitFooter?: React.ReactNode;
+  gitActions?: (id: string) => React.ReactNode;
   gitChanges?: ReadonlyMap<string, string>;
   open(file: BrowserFile, keepOpen?: boolean): Promise<void>;
   beforeChange(id: string, kind: 'relocate' | 'trash', newName?: string): void;
@@ -182,6 +184,8 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
   root,
   active,
   openBoardLinks,
+  gitFooter,
+  gitActions,
   gitChanges,
   open,
   insertHierarchy,
@@ -194,18 +198,19 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
 }, ref) {
   const { t } = useTranslation();
   const expansionKey = 'tinycad.projectFolders.' + root.id;
+  const browserPreferences = process.env.TARGET_SYSTEM === 'web';
+  const cleanExpanded = (saved: unknown) => Array.isArray(saved)
+    ? saved.filter((id): id is string => typeof id === 'string' && id !== root.id && isWithin(id, root.id))
+    : [];
   const [expanded, setExpanded] = useState<string[]>(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(expansionKey));
-      if (Array.isArray(saved))
-        return saved.filter((id): id is string =>
-          typeof id === 'string' && id !== root.id && isWithin(id, root.id),
-        );
+      return cleanExpanded(JSON.parse(localStorage.getItem(expansionKey)));
     } catch {
       // Folder expansion is optional.
     }
     return [];
   });
+  const [loadedExpansion, setLoadedExpansion] = useState(browserPreferences);
   const [folders, setFolders] = useState<Record<string, ProjectItem[]>>({});
   const [selected, setSelected] = useState<Entry>();
   const [clipboard, setClipboard] = useState<Entry & { move: boolean }>();
@@ -224,11 +229,31 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
   const invalidate = () => setRefresh((current) => current + 1);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(expansionKey, JSON.stringify(expanded));
-    } catch {
-      // Folder expansion is optional.
+    if (browserPreferences) return;
+    let mounted = true;
+    void projectRequest({ operation: 'project-local-preference', project: root.id, key: 'expanded-folders' })
+      .then((saved) => {
+        if (mounted && Array.isArray(saved)) setExpanded(cleanExpanded(saved));
+      }).catch(() => {}).finally(() => {
+        if (mounted) setLoadedExpansion(true);
+      });
+    return () => { mounted = false; };
+  }, [root.id]);
+
+  useEffect(() => {
+    if (!loadedExpansion) return;
+    if (browserPreferences) {
+      try { localStorage.setItem(expansionKey, JSON.stringify(expanded)); } catch { /* Optional. */ }
+      return;
     }
+    void projectRequest({
+      operation: 'project-local-preference', project: root.id, key: 'expanded-folders', value: expanded,
+    }).then(() => {
+      try { localStorage.removeItem(expansionKey); } catch { /* Migration can be repeated. */ }
+    }).catch(() => { /* Folder expansion is optional. */ });
+  }, [root.id, expanded, loadedExpansion]);
+
+  useEffect(() => {
     void projectRequest({
       operation: 'watch-folders',
       folders: [root.id, ...expanded],
@@ -530,6 +555,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
     const showLocationAction = !browserProjectHost || (entry && !entry.item.folder);
     return (
       <MenuList>
+        {entry && !entry.item.folder && gitActions?.(entry.item.id)}
         {newFileMenu(destination(entry), false)}
         <MenuItem
           disabled={busy}
@@ -928,6 +954,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
           <MenuPopover>{actions()}</MenuPopover>
         </Menu>
       </div>
+      {gitFooter}
       {deleteEntry && (
         <Dialog
           open

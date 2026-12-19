@@ -5,9 +5,13 @@ import {
   isDrawingFile,
 } from '../../../shared/drawingFiles';
 import {
+  encodeProjectSettings,
   isProjectFile,
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  normalizeProjectBrief,
+  parseProjectSettings,
+  PROJECT_FILE_NAME,
   validWorkspaceName,
   isWorkspaceProjectId,
 } from '../../../shared/projectFiles';
@@ -241,6 +245,8 @@ export class DriveWorkspace {
       request.mediaType ||
       (isDrawingFile(name)
         ? drawingMimeType(data)
+        : isProjectFile(name)
+        ? 'application/json'
         : 'application/octet-stream');
     const saved = await this.uploadFile({ id: current?.id, name: current?.name ?? name, parent, data, mimeType, etag: before?.etag });
     return { id: id ?? join(folder, saved.name), name: saved.name, version: this.version(saved) };
@@ -456,43 +462,28 @@ export class DriveWorkspace {
     return result;
   }
 
-  private async librarySettings(project: string) {
+  private async projectSettings(project: string) {
     const items = (await this.listing(project, true)).filter(
       (item) => !item.folder && isProjectFile(item.name),
     );
     if (items.length > 1 || items[0]?.unsupported)
       throw new Error(i18n.t('browserStorage.oneProjectSettingsFile'));
     const marker = items[0];
-    const name = marker?.name ?? (nameOf(project) || 'Project') + '.tcproject';
     const entry = marker ? await this.item(marker.id) : undefined;
     const snapshot = entry
       ? await this.read(entry, MAX_PROJECT_SETTINGS_BYTES)
       : undefined;
-    const data = snapshot?.data;
-    const encoding =
-      data?.[0] === 0xff && data[1] === 0xfe
-        ? 'utf-16le'
-        : data?.[0] === 0xfe && data[1] === 0xff
-        ? 'utf-16be'
-        : 'utf-8';
-    const text = data?.length
-      ? new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(data)
-      : '<?xml version="1.0" encoding="UTF-8"?>\n<TinyCADProject/>\n';
-    const pattern = /<\?tinycad-libraries\s+([\s\S]*?)\?>/;
-    const match = pattern.exec(text);
     return {
       marker,
-      name,
+      name: PROJECT_FILE_NAME,
       snapshot,
-      text,
-      encoding,
-      pattern,
-      saved: match ? JSON.parse(match[1]) : undefined,
+      settings: snapshot ? parseProjectSettings(snapshot.data) : {},
     };
   }
 
   private async projectLibraryConfig(project: string) {
-    const { saved } = await this.librarySettings(project);
+    const { settings } = await this.projectSettings(project);
+    const saved = settings.libraries;
     if (saved === undefined)
       return { saved: false, config: await this.config() };
     if (
@@ -533,8 +524,9 @@ export class DriveWorkspace {
     config: UserConfig,
     initialOnly: boolean,
   ) {
-    const { marker, name, snapshot, text, encoding, pattern, saved } =
-      await this.librarySettings(project);
+    const { marker, name, snapshot, settings } =
+      await this.projectSettings(project);
+    const saved = settings.libraries;
     if (initialOnly && saved !== undefined) return;
     const normalized = normalizeUserConfig(config);
     const prefix = project.replace(/\/$/, '') + '/';
@@ -555,21 +547,7 @@ export class DriveWorkspace {
       libraryFolders: normalized.libraryFolders,
     };
     if (JSON.stringify(saved) === JSON.stringify(next)) return;
-    const block =
-      '<?tinycad-libraries\n' +
-      JSON.stringify(next, null, 2).replaceAll('?', '\\u003f') +
-      '\n?>';
-    const value = pattern.test(text)
-      ? text.replace(pattern, () => block)
-      : text.trimEnd() + '\n' + block + '\n';
-    let data: Uint8Array;
-    if (encoding === 'utf-8') data = new TextEncoder().encode(value);
-    else {
-      data = new Uint8Array(value.length * 2);
-      const view = new DataView(data.buffer);
-      for (let i = 0; i < value.length; i++)
-        view.setUint16(i * 2, value.charCodeAt(i), encoding === 'utf-16le');
-    }
+    const data = encodeProjectSettings({ ...settings, libraries: next });
     if (data.length > MAX_PROJECT_SETTINGS_BYTES)
       throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
     await this.write({
@@ -593,6 +571,8 @@ export class DriveWorkspace {
         'rename',
         'trash',
         'save-project-library-config',
+        'chat-project-brief',
+        'chat-clear-memories',
         'delete-project-folder',
       ].includes(request.operation)
     )
@@ -668,6 +648,27 @@ export class DriveWorkspace {
         );
       case 'scan-project-hierarchy':
         return this.scan(request.project);
+      case 'chat-project-brief':
+      case 'chat-clear-memories': {
+        const { marker, name, snapshot, settings } = await this.projectSettings(request.project);
+        const current = normalizeProjectBrief(settings.projectBrief);
+        const clear = request.operation === 'chat-clear-memories';
+        if (!clear && request.brief === undefined) return { brief: current };
+        const next = clear ? undefined : normalizeProjectBrief(request.brief);
+        if (!clear && !next) throw new Error('Invalid project brief.');
+        if (!clear && request.previousBrief !== undefined && request.previousBrief !== current)
+          return { brief: current };
+        if (settings.projectBrief !== next) {
+          settings.projectBrief = next;
+          const data = encodeProjectSettings(settings);
+          if (data.length > MAX_PROJECT_SETTINGS_BYTES)
+            throw new Error(i18n.t('browserStorage.projectFileTooLarge'));
+          await this.write({
+            operation: 'write', id: marker?.id, folder: request.project, name, version: snapshot?.version, data,
+          });
+        }
+        return clear ? { removed: 0 } : { brief: next };
+      }
       case 'project-library-config':
         return this.projectLibraryConfig(request.project);
       case 'save-project-library-config':

@@ -23,6 +23,8 @@ permissions:
   actions: read
 
 jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
   engines:
     if: inputs.engine_run_id == ''
     uses: ./.github/workflows/ngspice.yml
@@ -38,6 +40,18 @@ jobs:
           [[ "$ENGINE_RUN_ID" =~ ^[0-9]+$ ]] || { echo 'Invalid engine run ID'; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ENGINE_RUN_ID/jobs?per_page=100" > engine-jobs.json
           node -e "const jobs=require('./engine-jobs.json').jobs.filter(j=>j.name.startsWith('engines /'));if(jobs.length!==6||jobs.some(j=>j.conclusion!=='success'))throw new Error('Source run must have all six engine jobs passing');console.log('Qualified engine source run accepted');"
+  workspace:
+    needs: [regression, engines, qualified-engines]
+    if: ${{ !cancelled() && needs.regression.result == 'success' && (needs.engines.result == 'success' || needs.qualified-engines.result == 'success') }}
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/workspace-image.yml
+    with:
+      engine_run_id: ${{ inputs.engine_run_id || github.run_id }}
   build-linux:
     needs: [engines, qualified-engines]
     if: ${{ !cancelled() && (needs.engines.result == 'success' || needs.qualified-engines.result == 'success') }}
@@ -191,8 +205,8 @@ jobs:
     # An unused engine path is skipped, so check the packaging results directly.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/production'
-      && needs.build-linux.result == 'success' && needs.build.result == 'success' }}
-    needs: [build-linux, build]
+      && needs.workspace.result == 'success' && needs.regression.result == 'success' && needs.build-linux.result == 'success' && needs.build.result == 'success' }}
+    needs: [regression, workspace, build-linux, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

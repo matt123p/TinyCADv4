@@ -1,4 +1,8 @@
-import { activateProjectFolder, assertProjectCanOpen, projectRequest } from './projects';
+import {
+  activateProjectFolder,
+  assertProjectCanOpen,
+  projectRequest,
+} from './projects';
 import type { docDrawing } from '../state/undo/undo';
 
 export type GitChange = {
@@ -12,6 +16,7 @@ export type GitChange = {
 
 export type GitSnapshot = {
   root: string;
+  merging?: string;
   scope: string;
   branch: string;
   head: string;
@@ -47,6 +52,7 @@ export type GitCommit = {
   id: string;
   short: string;
   parents: string[];
+  author: string;
   date: string;
   subject: string;
 };
@@ -60,7 +66,45 @@ export type GitWorktree = {
   prunable: boolean;
 };
 
+export type GitRange = {
+  from: string;
+  to: string;
+  files: string[];
+  fileStatus: Record<string, { code: string; original?: string }>;
+  author: string;
+  date: string;
+  message: string;
+};
+export type GitPair = {
+  before: Uint8Array | null;
+  after: Uint8Array | null;
+  text?: string;
+};
+type ManagementRequest =
+  | { command: 'rename-branch'; branch: string; name: string }
+  | { command: 'delete-branch'; branch: string }
+  | { command: 'track-branch'; ref: string; branch: string }
+  | { command: 'remote-add' | 'remote-edit'; remote: string; url: string }
+  | { command: 'remote-remove'; remote: string }
+  | { command: 'tag'; name: string; id: string }
+  | { command: 'delete-tag'; name: string }
+  | { command: 'push-tag'; name: string; remote: string }
+  | { command: 'abort-merge'; merge: string }
+  | { command: 'restore-file'; path: string; id: string }
+  | { command: 'ignore'; path: string }
+  | { command: 'revert'; id: string };
+
 export type GitRequest =
+  | ManagementRequest
+  | { command: 'backup-conflict'; path: string; token: string }
+  | { command: 'review'; id: string; base?: string }
+  | {
+      command: 'review-file';
+      path: string;
+      id?: string;
+      base?: string;
+      staged?: boolean;
+    }
   | {
       command:
         | 'status'
@@ -74,11 +118,31 @@ export type GitRequest =
         | 'graph'
         | 'branch-graph'
         | 'stash-list'
+        | 'remote-list'
         | 'references';
+      limit?: number;
     }
-  | { command: 'create-branch' | 'switch-branch'; branch: string }
-  | { command: 'merge-branch'; branch: string; into: string }
-  | { command: 'stage' | 'unstage' | 'history'; path?: string }
+  | {
+      command: 'create-branch' | 'switch-branch';
+      branch: string;
+      checkout?: boolean;
+      start?: string;
+    }
+  | {
+      command: 'merge-branch';
+      branch: string;
+      into: string;
+      resolve?: boolean;
+      upstream?: boolean;
+    }
+  | {
+      command: 'stage' | 'unstage' | 'history';
+      group?: 'tracked' | 'untracked';
+      expectedPaths?: string[];
+      path?: string;
+      limit?: number;
+      token?: string;
+    }
   | { command: 'publish-branch'; remote: string }
   | { command: 'stash-create'; message?: string }
   | ({ command: 'stash-apply' | 'stash-pop' | 'stash-drop' } & Pick<
@@ -105,12 +169,18 @@ export type GitRequest =
       token: string;
     }
   | { command: 'discard'; path: string; token: string }
-  | { command: 'commit'; message: string; token: string }
+  | { command: 'commit' | 'amend'; message: string; token: string }
   | { command: 'revision'; id: string }
   | { command: 'compare'; id: string; ref: string }
   | { command: 'blame'; path: string };
 
-export interface GitResult {
+export interface GitResult
+  extends Record<ManagementRequest['command'], GitSnapshot> {
+  review: GitRange;
+  'remote-list': { name: string; url: string }[];
+  'review-file': GitPair;
+  'backup-conflict': string[];
+  amend: GitSnapshot;
   status: GitSnapshot | null;
   init: GitSnapshot;
   'create-branch': GitSnapshot;
@@ -173,7 +243,11 @@ export async function openProjectWorktree(
   }
 }
 
-export async function cloneProject(getState: () => docDrawing, source: string, name: string) {
+export async function cloneProject(
+  getState: () => docDrawing,
+  source: string,
+  name: string,
+) {
   assertProjectCanOpen(getState());
   const root = await projectRequest({ operation: 'git-clone', source, name });
   if (root) {

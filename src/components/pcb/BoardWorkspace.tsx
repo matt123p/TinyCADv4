@@ -2486,7 +2486,7 @@ export default function BoardWorkspace({
               <MenuItem icon={<FolderOpenRegular />} onClick={onOpen}>{t('toolbar.open')}</MenuItem>
             )}
             {onProjectFolder && <MenuItem icon={<FolderOpenRegular />} onClick={onProjectFolder}>
-              {t('projects.openFolder')}
+              {t('browserStorage.openProjectFolder')}
             </MenuItem>}
             <MenuDivider />
             <MenuItem icon={<SaveRegular />} disabled={busy} onClick={() => { void save(); }}>

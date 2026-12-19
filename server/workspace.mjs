@@ -8,11 +8,15 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { repositoryExampleSources } from '../shared/exampleSources.js';
 import { createProjectFiles } from '../electron/projectFiles.js';
+import { createWorkspaceChat, isWorkspaceChatRequest } from './workspace-chat.mjs';
 import {
   MAX_PROJECT_FILE_BYTES,
   validWorkspaceName,
   isWorkspaceProjectId,
 } from '../shared/projectFiles.js';
+
+import { workspaceSolver } from './workspace-simulation.mjs';
+import { workspaceGit, cloneWorkspaceGit, gitChangesFiles } from './workspace-git.mjs';
 
 const apiName = 'workspace-api';
 const internal = '.tinycad-workspace';
@@ -38,6 +42,7 @@ const types = {
 // Each operation declares the fields that can carry workspace locations.
 const changedOperations = new Set([
   'write',
+  'chat-create-design',
   'copy',
   'mkdir',
   'create-entry',
@@ -67,6 +72,20 @@ const operations = {
   'recent-project-folders': [],
   'delete-project-folder': ['id'],
   'open-recent-project-folder': ['id'],
+  'chat-list': ['project'],
+  'chat-read': ['project'],
+  'chat-search': ['project'],
+  'chat-open-design': ['project'],
+  'chat-create-design': ['project'],
+  'chat-history': ['project'],
+  'chat-transcript': ['project'],
+  'save-chat-history': ['project'],
+  'chat-remember': ['project'],
+  'chat-recall': ['project'],
+  'chat-forget': ['project'],
+  'chat-clear-memories': ['project'],
+  'chat-project-brief': ['project'],
+  'project-local-preference': ['project'],
   'read-hierarchical-drawing': ['project', 'owner'],
   'choose-hierarchical-drawing': ['project'],
   'choose-hierarchical-save': ['project', 'owner'],
@@ -112,9 +131,12 @@ export async function createWorkspaceServer({
   workspace,
   assets,
   exampleSources,
+  nativeEngine,
+  git = false,
 }) {
   await fs.mkdir(workspace, { recursive: true });
   const root = await fs.realpath(workspace);
+  const simulate = nativeEngine && await workspaceSolver(path.resolve(nativeEngine));
   const publicRoot = assets === undefined ? undefined : await fs.realpath(assets);
   const overlap = (parent, child) => {
     const relative = path.relative(parent, child);
@@ -136,6 +158,7 @@ export async function createWorkspaceServer({
   });
   if (!(await fs.lstat(preferences)).isDirectory())
     throw new Error('Invalid workspace preferences directory.');
+  const getChat = createWorkspaceChat(root, preferences);
   const settingsFile = path.join(preferences, 'settings.json');
   let settings = Object.create(null);
   try {
@@ -326,6 +349,14 @@ export async function createWorkspaceServer({
 
   async function run(request, bytes) {
     const { operation } = request;
+    if (git && operation === 'git') {
+      if (!isWorkspaceProjectId(request.folder)) throw new RequestError(400, 'Choose a project.');
+      return workspaceGit(root, await location(request.folder), request.request);
+    }
+    if (git && operation === 'git-clone') {
+      const folder = await cloneWorkspaceGit(root, request.source, request.name);
+      return clientLocation(await handle({ selection: folder.id }, { operation: 'choose-project-folder' }));
+    }
     if (operation === 'load-config') return store.get('config', {});
     if (operation === 'workspace-revision') return revision;
     if (operation === 'load-startup-mode')
@@ -401,7 +432,7 @@ export async function createWorkspaceServer({
       request.filename = linkedName(request.filename);
     if (operation === 'save-project-library-config')
       request.config = libraryConfig(request.config, true);
-    if (operation === 'write' || operation === 'create-entry') request.data = bytes;
+    if (['write', 'create-entry', 'save-chat-history', 'chat-create-design'].includes(operation)) request.data = bytes;
     if (operation === 'delete-project-folder') {
       if (request.name !== path.basename(request.id))
         throw new RequestError(
@@ -493,6 +524,8 @@ export async function createWorkspaceServer({
         'The file changed. Reopen it before renaming.',
       );
     const result = await handle({ selection }, request);
+    if (operation === 'chat-read') return { data: result };
+    if (operation === 'chat-remember' || operation === 'chat-transcript') return result;
     if (operation === 'project-library-config')
       return { ...result, config: libraryConfig(result.config, false) };
     if (
@@ -549,8 +582,7 @@ export async function createWorkspaceServer({
       !input ||
       typeof input !== 'object' ||
       typeof input.operation !== 'string' ||
-      (input.operation === 'write' && !binary) ||
-      (binary && input.operation !== 'write' && input.operation !== 'create-entry')
+      (input.operation !== 'create-entry' && ['write', 'save-chat-history', 'chat-create-design'].includes(input.operation) !== binary)
     )
       throw new RequestError(400, 'Invalid workspace operation.');
 
@@ -559,7 +591,8 @@ export async function createWorkspaceServer({
       try {
         const result = await run(input, binary ? bytes : undefined);
         await flushSettings(previous);
-        if (changedOperations.has(input.operation)) revision = randomUUID();
+        if (changedOperations.has(input.operation) || input.operation === 'git-clone' ||
+            (input.operation === 'git' && gitChangesFiles(input.request))) revision = randomUUID();
         return result;
       } catch (error) {
         settings = Object.assign(Object.create(null), JSON.parse(previous));
@@ -579,7 +612,26 @@ export async function createWorkspaceServer({
     } else json(response, result);
   }
 
-  return createServer(async (request, response) => {
+  async function chatSecret(request, response) {
+    if (
+      request.method !== 'POST' ||
+      request.headers['x-tinycad-workspace'] !== '1' ||
+      request.headers['content-type'] !== 'application/json' ||
+      !isWorkspaceChatRequest(request)
+    ) throw new RequestError(403, 'Use the workspace editor to access chat credentials.');
+    const bytes = await body(request, 128 * 1024);
+    try {
+      const { operation, value } = JSON.parse(bytes.toString('utf8'));
+      const { secrets } = await getChat();
+      json(response, { result: await secrets.command(operation, value) });
+    } catch {
+      response.statusCode = 400;
+      json(response, { error: 'Could not access protected API-key storage. Check your system keyring and try again.' });
+    }
+  }
+
+  let activeChat;
+  const server = createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
     try {
@@ -587,6 +639,21 @@ export async function createWorkspaceServer({
         new URL(request.url, 'http://localhost').pathname,
       );
       if (pathname === '/' + apiName) return await api(request, response);
+      if (pathname === '/workspace-api/simulation' && simulate) {
+        if (request.method !== 'POST' || request.headers['x-tinycad-workspace'] !== '1' ||
+            request.headers['content-type'] !== 'application/json' ||
+            request.headers['sec-fetch-site'] === 'cross-site')
+          throw new RequestError(403, 'Use the workspace editor to run simulations.');
+        const input = JSON.parse((await body(request, 32 * 1024 * 1024)).toString('utf8'));
+        if (!response.destroyed) await simulate(input, response);
+        return;
+      }
+      if (pathname === '/workspace-api/chat/secret')
+        return await chatSecret(request, response);
+      if (['/workspace-api/chat/chatgpt/account', '/workspace-api/chat/chatgpt/responses'].includes(pathname)) {
+        activeChat = await getChat();
+        return await activeChat.chatGPT(request, response);
+      }
       if (pathname === '/healthz') return json(response, { status: 'ok' });
       if (!publicRoot)
         throw new RequestError(
@@ -595,6 +662,25 @@ export async function createWorkspaceServer({
         );
       if (!['GET', 'HEAD'].includes(request.method))
         throw new RequestError(405, 'Method not allowed.');
+      const symbolPath = pathname.toLowerCase();
+      if (['/api/search/search', '/api/search/copy', '/api/search/thumbnail'].includes(symbolPath)) {
+        const upstream = new URL('https://www.tinycad.net' + pathname);
+        upstream.search = new URL(request.url, 'http://localhost').search;
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
+        response.once('close', abort);
+        try {
+          const result = await fetch(upstream, { method: request.method, redirect: 'error', signal });
+          response.statusCode = result.status;
+          response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+          response.setHeader('Content-Type', result.headers.get('content-type') || 'application/octet-stream');
+          if (!result.body) return response.end();
+          return await pipeline(result.body, response, { signal });
+        } finally {
+          response.removeListener('close', abort);
+        }
+      }
       const target = path.resolve(
         publicRoot,
         '.' + (pathname === '/' ? '/index.html' : pathname),
@@ -608,6 +694,15 @@ export async function createWorkspaceServer({
         'Content-Type',
         types[path.extname(target)] ?? 'application/octet-stream',
       );
+      // Discover server capabilities before the editor (including its model
+      // catalogue) loads. Static and development builds retain the WASM path.
+      if ((git || simulate) && target === path.join(publicRoot, 'index.html')) {
+        const html = (await fs.readFile(target, 'utf8')).replace(/<script\b/i,
+          '<meta name="tinycad-workspace" content="' +
+          [git && 'git', simulate && 'native'].filter(Boolean).join(' ') + '"><script');
+        response.setHeader('Content-Length', Buffer.byteLength(html));
+        return response.end(request.method === 'HEAD' ? undefined : html);
+      }
       response.setHeader('Content-Length', item.size);
       if (request.method === 'HEAD') return response.end();
       await pipeline(createReadStream(target), response);
@@ -638,6 +733,8 @@ export async function createWorkspaceServer({
       });
     }
   });
+  server.on('close', () => activeChat?.close());
+  return server;
 }
 
 if (
@@ -645,11 +742,10 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const development = process.argv.includes('--dev');
-  const local = development || process.argv.includes('--local');
   const repository = fileURLToPath(new URL('../', import.meta.url));
   const workspace =
     process.env.TINYCAD_WORKSPACE ??
-    (local ? path.join(repository, '.workspace') : '/workspace');
+    (development ? path.join(repository, '.workspace') : './workspace');
   const assets = development
     ? undefined
     : process.env.TINYCAD_ASSETS ?? 'build/workspace-web';
@@ -667,6 +763,8 @@ if (
     workspace,
     assets,
     exampleSources,
+    git: process.env.TINYCAD_GIT === '1',
+    nativeEngine: process.env.TINYCAD_NATIVE_ENGINE_DIR,
   });
   server.listen(port, host);
   await once(server, 'listening');

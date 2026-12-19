@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!license.md
+!electron/*.js
+!electron/*.mjs
+!shared/*.js
+!shared/*.mjs
+!chatgpt/*.js
+!server/*.mjs
+!build/workspace-web/**
+!build/engines/native/**

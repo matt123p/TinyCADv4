@@ -41,10 +41,12 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
   engines:
     uses: ./.github/workflows/ngspice.yml
   publish-snap:
-    needs: engines
+    needs: [engines, regression]
     if: inputs.publish_snap == true
     # Snapcraft destructive mode requires the host to match the core24 base.
     runs-on: ubuntu-24.04
@@ -102,7 +104,7 @@ jobs:
           release: stable
 
   publish-ms-store:
-    needs: engines
+    needs: [engines, regression]
     concurrency:
       group: microsoft-store-submission
       cancel-in-progress: false

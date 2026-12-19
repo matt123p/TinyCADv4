@@ -12,7 +12,7 @@ import {
 import update from 'immutability-helper';
 import { IsInsideResult } from './updateInterfaces';
 import { Panels } from '../state/dispatcher/AppDispatcher';
-import { Coordinate, DocItemTypes, dsnSymbolHint, dsnWire } from '../model/dsnItem';
+import { Coordinate, DocItemTypes, dsnSymbol, dsnSymbolHint, dsnWire } from '../model/dsnItem';
 import {
   dsnSheet,
   dsnDrawing,
@@ -26,10 +26,53 @@ import {
 import { updateView } from './updateView';
 import { dsnView, FindResult } from '../model/dsnView';
 import { updateSymbol } from './updateSymbol';
-import { dsnBomEntry } from '../model/dsnBomEntry';
+import {
+  bomAttributeName, BomAttributeName, bomCellValue, BomColumn, dsnBomEntry,
+  normalizeBomColumns, parseBomPrice, totalBomPrice,
+} from '../model/dsnBomEntry';
 import { readControl } from '../simulation/controls';
 
-// Constructor
+const compareReferences = (left: string, right: string) =>
+  left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+
+function bomEntry(symbol: dsnSymbol, reference: string): dsnBomEntry {
+  const attribute = (name: BomAttributeName) =>
+    (symbol.text.find((field) => field.description === name) ??
+      symbol.text.find((field) => bomAttributeName(field.description ?? '') === name))
+      ?.value?.trim() ?? '';
+  return {
+    References: reference ? [reference] : [],
+    Name: symbol.text.find((field) => field.description === 'Name')?.value ||
+      symbol._symbol?.name?.value || '',
+    Quantity: 1,
+    Vendor: attribute('Vendor'),
+    SKU: attribute('SKU'),
+    Price: parseBomPrice(attribute('Price')),
+    WebLink: attribute('Web Link'),
+    PurchasingNotes: attribute('Purchasing Notes'),
+    ManufacturerPartNumber: attribute('Manufacturer Part Number'),
+  };
+}
+
+// Match TinyCAD v3's reading order using symbol centres, independent of label
+// positions. Sort a separate list so the sheet keeps its original drawing order.
+function annotationOrder(sheet: dsnSheet, adding: boolean) {
+  const symbols: { symbol: dsnSymbol; index: number; x: number; y: number }[] = [];
+  sheet.items.forEach((symbol, index) => {
+    if (symbol.NodeName !== DocItemTypes.Symbol) return;
+    let [x, y] = symbol.point;
+    const updater = new updateSymbol(symbol);
+    if (adding && symbol._symbol?.outlines && updater.outline()) {
+      const bounds = updater.getBoundingRect();
+      x = (bounds.x1 + bounds.x2) / 2;
+      y = (bounds.y1 + bounds.y2) / 2;
+    }
+    symbols.push({ symbol, index, x, y });
+  });
+  if (adding) symbols.sort((a, b) => a.y - b.y || a.x - b.x);
+  return symbols;
+}
+
 export class updateDrawing {
   constructor() {}
 
@@ -73,28 +116,80 @@ export class updateDrawing {
     );
   }
 
-  makeBomForDrawing(drawing: dsnDrawing): dsnBomEntry[] {
-    // Generate the netlist
-    let bom: dsnBomEntry[] = [];
-    const update_sheet = new updateView();
+  makeBomForDrawing(drawing: dsnDrawing, columns = drawing.settings.bomColumns): dsnBomEntry[] {
+    const groupingColumns = normalizeBomColumns(columns).filter((column) =>
+      column !== 'reference' && column !== 'quantity' && column !== 'totalCost');
+    // Different purchasing notes can share a row within one physical package.
+    const packageColumns = groupingColumns.filter((column) => column !== 'purchasingNotes');
+    const keyFor = (entry: dsnBomEntry, fields: readonly BomColumn[]) =>
+      JSON.stringify(fields.map((column) => bomCellValue(entry, column)));
+    const groups = new Map<string, { row: dsnBomEntry; parts: dsnBomEntry[] }>();
+    const splitPackages: dsnBomEntry[] = [];
+    const addPart = (entry: dsnBomEntry) => {
+      const key = keyFor(entry, groupingColumns);
+      const group = groups.get(key);
+      if (group) {
+        group.row.References.push(...entry.References);
+        group.row.Quantity++;
+        group.parts.push(entry);
+      } else {
+        groups.set(key, { row: { ...entry, References: [...entry.References] }, parts: [entry] });
+      }
+    };
     const pending = [{ drawing, prefix: '' }];
     for (const context of pending) {
+      const packages = new Map<string, { ref: string; entries: dsnBomEntry[] }>();
       for (const sheet of context.drawing.sheets) {
         if (sheet.hierarchicalSymbol) continue;
-        bom = update_sheet.makeBomForSheet(sheet, bom, context.prefix);
         for (const item of sheet.items) {
-          if (item.NodeName !== DocItemTypes.Symbol || !item._hierarchicalDrawing) continue;
+          if (item.NodeName !== DocItemTypes.Symbol) continue;
           const ref = item.text.find((field) => field.description === 'Ref')?.value;
-          pending.push({
-            drawing: item._hierarchicalDrawing,
-            prefix: context.prefix + (ref || `H${pending.length}`) + '_',
-          });
+          if (item.hierarchicalFile !== undefined || item._hierarchicalDrawing) {
+            if (item._hierarchicalDrawing) pending.push({
+              drawing: item._hierarchicalDrawing,
+              prefix: context.prefix + (ref || `H${pending.length}`) + '_',
+            });
+            continue;
+          }
+          const qualified = ref ? context.prefix + ref : '';
+          const multipleParts = new updateSymbol(item).parts() > 1;
+          const entry = bomEntry(item, multipleParts && qualified
+            ? qualified + String.fromCharCode(65 + item.part) : qualified);
+          if (multipleParts && ref && !ref.includes('?')) {
+            const key = ref.toLowerCase();
+            if (!packages.has(key)) packages.set(key, { ref: qualified, entries: [] });
+            packages.get(key).entries.push(entry);
+            continue;
+          }
+          addPart(entry);
+        }
+      }
+      for (const { ref, entries } of packages.values()) {
+        entries.sort((a, b) => compareReferences(a.References[0], b.References[0]));
+        const first = entries[0];
+        const price = entries.find((entry) => entry.Price)?.Price ?? '';
+        const packageKey = keyFor(first, packageColumns);
+        if (entries.every((entry) => keyFor(entry, packageColumns) === packageKey)) {
+          const notes = entries.filter((entry) => entry.PurchasingNotes);
+          const common = notes.every((entry) => entry.PurchasingNotes === notes[0]?.PurchasingNotes);
+          const purchasingNotes = common ? notes[0]?.PurchasingNotes ?? '' : notes
+            .map((entry) => `${entry.References[0]}: ${entry.PurchasingNotes}`).join('\n');
+          addPart({ ...first, References: [ref], Price: price, PurchasingNotes: purchasingNotes });
+        } else {
+          splitPackages.push(
+            { ...first, Price: price },
+            ...entries.slice(1).map((entry): dsnBomEntry => ({ ...entry, Quantity: null, Price: '' })),
+          );
         }
       }
     }
-    bom.sort((a, b) => a.Name.localeCompare(b.Name));
-
-    return bom;
+    const bom = [...groups.values()].map(({ row, parts }) => {
+      if (parts.some((part) => part.Price !== row.Price)) row.TotalCost = totalBomPrice(parts);
+      return row;
+    }).concat(splitPackages);
+    for (const row of bom) row.References.sort(compareReferences);
+    return bom.sort((a, b) => compareReferences(a.References[0] ?? '', b.References[0] ?? '') ||
+      a.Name.localeCompare(b.Name));
   }
 
   updateNetlistHints(drawing: dsnDrawing, netlist: NetlistData) {
@@ -487,7 +582,7 @@ export class updateDrawing {
   }
 
   //
-  // Generate netlists
+  // Number or clear the references in the requested scope.
   //
   global_annotate(
     drawing: dsnDrawing,
@@ -501,7 +596,7 @@ export class updateDrawing {
         all_sheets: true, // All sheets?
         start_value: 0 // 0 = Default, otherwise the starting value
     */
-    let match = options.matching.replace('?', '').toLowerCase();
+    const match = options.matching.trim().replace('?', '').toLowerCase();
     let sheets = drawing.sheets.slice();
     let indexes: { [key: string]: { number: number; part: number } } = {};
 
@@ -513,7 +608,8 @@ export class updateDrawing {
           let s = sheet.items[j];
           if (s.NodeName === DocItemTypes.Symbol) {
             // What do we do with this symbol?
-            let ref = s.text.find((r) => r.description === 'Ref');
+            const ref = s.text.find((r) => r.description === 'Ref');
+            if (!ref) continue;
             let base = ref.value.replace(/\d/g, '');
             base = base.replace('?', '');
             let n = ref.value.replace(/\D/g, '');
@@ -554,55 +650,53 @@ export class updateDrawing {
     for (let i = 0; i < drawing.sheets.length; ++i) {
       if (options.all_sheets || i === selected_sheet) {
         let sheet = drawing.sheets[i];
-        let items = sheet.items.slice();
-        for (let j = 0; j < sheet.items.length; ++j) {
-          let s = sheet.items[j];
-          if (s.NodeName === DocItemTypes.Symbol) {
-            // What do we do with this symbol?
-            let ref_index = s.text.findIndex((r) => r.description === 'Ref');
-            let ref = s.text[ref_index];
-            let matching = false;
-            switch (options.which_references) {
-              case 0: // All
-                matching = true;
-                break;
-              case 1: // Un-numbered
-                matching = ref.value.indexOf('?') !== -1;
-                break;
-              case 2: // Matching
-                matching = ref.value.toLowerCase().indexOf(match) === 0;
-                break;
-            }
-            let value = ref.value;
-            let part = s.part;
-            if (options.add_references) {
-              let base = ref.value.replace(/\d/g, '');
-              base = base.replace('?', '');
-              value = base + indexes[base.toLowerCase()].number;
-              part = indexes[base.toLowerCase()].part;
+        const items = sheet.items.slice();
+        for (const { symbol: s, index } of annotationOrder(sheet, options.add_references)) {
+          const ref_index = s.text.findIndex((r) => r.description === 'Ref');
+          if (ref_index < 0) continue;
+          const ref = s.text[ref_index];
+          let matching = false;
+          switch (options.which_references) {
+            case 0: // All
+              matching = true;
+              break;
+            case 1: // Un-numbered
+              matching = ref.value.indexOf('?') !== -1;
+              break;
+            case 2: // Matching
+              matching = !!match && ref.value.toLowerCase().startsWith(match);
+              break;
+          }
+          if (!matching) continue;
+          let value = ref.value;
+          let part = s.part;
+          if (options.add_references) {
+            let base = ref.value.replace(/\d/g, '');
+            base = base.replace('?', '');
+            value = base + indexes[base.toLowerCase()].number;
+            part = indexes[base.toLowerCase()].part;
 
-              ++indexes[base.toLowerCase()].part;
-              const update_symbol_s = new updateSymbol(s);
-              if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
-                ++indexes[base.toLowerCase()].number;
-                indexes[base.toLowerCase()].part = 0;
-              }
-            } else {
-              // Remove the reference
-              value = ref.value.replace(/\d+/g, '?');
+            ++indexes[base.toLowerCase()].part;
+            const update_symbol_s = new updateSymbol(s);
+            if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
+              ++indexes[base.toLowerCase()].number;
+              indexes[base.toLowerCase()].part = 0;
             }
-            if (value !== ref.value || part !== s.part) {
-              const symbol = update(s, {
-                text: {
-                  [ref_index]: {
-                    value: { $set: value },
-                  },
+          } else {
+            // Remove the reference
+            value = ref.value.replace(/\d+/g, '?');
+          }
+          if (value !== ref.value || part !== s.part) {
+            const symbol = update(s, {
+              text: {
+                [ref_index]: {
+                  value: { $set: value },
                 },
-                part: { $set: part },
-              });
-              const updater = new updateSymbol(symbol);
-              items[j] = updater.post_construction();
-            }
+              },
+              part: { $set: part },
+            });
+            const updater = new updateSymbol(symbol);
+            items[index] = updater.post_construction();
           }
         }
 

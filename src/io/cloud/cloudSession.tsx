@@ -7,6 +7,7 @@ import i18n from '../../i18n';
 import { withCloudActivity } from './cloudActivity';
 import type { CurrentUser } from '../../state/stores/altStoreReducer';
 import { showWorkspaceDialog } from '../workspace/browserWorkspace';
+import { trackFeature } from '../analytics';
 
 export type RemoteProvider = 'google' | 'onedrive' | 'dropbox';
 export const remoteProviders: RemoteProvider[] = ['google', 'onedrive', 'dropbox'];
@@ -25,23 +26,33 @@ const backend = process.env.NODE_ENV === 'development'
   : 'https://www.tinycad.net';
 const api = process.env.TARGET_SYSTEM === 'web' ? new URL('/api/cloud-storage/', backend) : undefined;
 const requests = new Map<RemoteProvider, Promise<CloudSession | undefined>>();
+const usedProviders = new Set<RemoteProvider>();
 
 function connectionError(provider: RemoteProvider) {
   return new Error(i18n.t('cloudStorage.connectionFailed', { provider: providerName(provider) }));
 }
 
-function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}) {
+function cloudFetch(provider: RemoteProvider, path: string, options: RequestInit = {}, accountId?: string) {
   if (process.env.TARGET_SYSTEM !== 'web') throw connectionError(provider);
   const url = new URL(provider + '/' + path, api);
   if (url.origin !== api.origin || !url.pathname.startsWith(api.pathname))
     throw connectionError(provider);
   const headers = new Headers(options.headers);
   headers.set('X-TinyCAD-Cloud', '1');
+  if (provider === 'dropbox' && accountId) headers.set('X-TinyCAD-Dropbox-Account', accountId);
   return fetch(url, { ...options, headers, credentials: 'include', redirect: 'error' });
 }
 
-export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit) {
-  return withCloudActivity(() => cloudFetch(provider, 'files/' + path, options));
+export function cloudFileFetch(provider: RemoteProvider, path: string, options?: RequestInit, accountId?: string) {
+  return withCloudActivity(async () => {
+    if (provider === 'dropbox' && !accountId) throw connectionError(provider);
+    const response = await cloudFetch(provider, 'files/' + path, options, accountId);
+    if (response.ok && !usedProviders.has(provider)) {
+      usedProviders.add(provider);
+      trackFeature('cloud_provider_used', { cloud_provider: provider });
+    }
+    return response;
+  });
 }
 
 export function googleFileFetch(url: string, options?: RequestInit) {
@@ -59,8 +70,11 @@ export async function cloudSession(provider: RemoteProvider): Promise<CloudSessi
   return response.json();
 }
 
-export async function disconnectCloud(provider: RemoteProvider) {
-  const response = await cloudFetch(provider, 'disconnect', { method: 'POST' });
+export async function disconnectCloud(provider: RemoteProvider, accountId?: string) {
+  if (provider === 'dropbox' && !accountId) return;
+  const response = await cloudFetch(provider, 'disconnect', { method: 'POST' }, accountId);
+  // A stale tab can forget its local workspace without revoking another tab's session.
+  if (provider === 'dropbox' && response.status === 401) return;
   if (!response.ok && response.status !== 404) throw connectionError(provider);
 }
 

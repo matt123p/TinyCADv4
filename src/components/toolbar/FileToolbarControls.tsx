@@ -20,7 +20,7 @@ export function EditorNewMenu({ submenu }: { submenu?: boolean }) {
       <MenuPopover>
         <MenuList>
           <MenuItem icon={<DocumentAddRegular />} onClick={run('file-new')}>{t('toolbar.newDesign')}</MenuItem>
-          <MenuItem icon={<LibraryRegular />} onClick={run('tools-new-lib')}>{t('toolbar.newCustomSymbolLibrary')}</MenuItem>
+          <MenuItem icon={<LibraryRegular />} onClick={run('tools-new-lib')}>{t('toolbar.newCustomLibrary')}</MenuItem>
           <MenuDivider />
           <MenuItem icon={<DocumentAddRegular />} onClick={run('file-new-pcb')}>{t('toolbar.newPcb')}</MenuItem>
           <MenuItem icon={<LibraryRegular />} onClick={run('file-new-footprint-library')}>{t('toolbar.newPcbFootprintLibrary')}</MenuItem>

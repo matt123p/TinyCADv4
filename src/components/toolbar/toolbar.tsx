@@ -461,6 +461,17 @@ const ScrollableToolbarWrapper: React.FC<{ children: React.ReactNode; className?
   );
 };
 
+function ToolbarSurface({ children, label }: { children: React.ReactNode; label?: string }) {
+  const styles = useStyles();
+  return (
+    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
+      <FluentToolbar className={styles.toolbarContent} aria-label={label}>
+        {children}
+      </FluentToolbar>
+    </ScrollableToolbarWrapper>
+  );
+}
+
 export function EditorToolbarFrame({
   children,
   label,
@@ -476,11 +487,10 @@ export function EditorToolbarFrame({
   const { t, i18n } = useTranslation();
   const currentLanguage = normalizeLanguageCode(i18n.language);
   return (
-    <ScrollableToolbarWrapper className={mergeClasses('toolbar-container', styles.toolbarContainer)}>
-      <FluentToolbar className={styles.toolbarContent} aria-label={label}>
+    <ToolbarSurface label={label}>
         {children}
         <div className={styles.spacer} />
-        {process.env.TARGET_SYSTEM === 'electron' && onToggleChat && (
+        {(process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') && onToggleChat && (
           <ToolbarButton
             aria-label={uiText("Chat")}
             title={uiText("Chat")}
@@ -568,8 +578,36 @@ export function EditorToolbarFrame({
             </MenuPopover>
           </Menu>
         )}
-      </FluentToolbar>
-    </ScrollableToolbarWrapper>
+    </ToolbarSurface>
+  );
+}
+
+export function EditorZoomButtons({
+  canZoomIn, canZoomOut, zoomIn, zoomOut,
+}: {
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  zoomIn(): void;
+  zoomOut(): void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ToolbarButton
+        aria-label={t('toolbar.zoomIn')}
+        title={t('toolbar.zoomIn')}
+        icon={<ZoomInRegular />}
+        disabled={!canZoomIn}
+        onClick={zoomIn}
+      />
+      <ToolbarButton
+        aria-label={t('toolbar.zoomOut')}
+        title={t('toolbar.zoomOut')}
+        icon={<ZoomOutRegular />}
+        disabled={!canZoomOut}
+        onClick={zoomOut}
+      />
+    </>
   );
 }
 
@@ -636,6 +674,17 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
     onAbout: () => { props.dispatch(actionSelectDialog('about', null)); },
   };
   const m = props.menu_command;
+
+  if (m === 'reference_painter') {
+    return (
+      <ToolbarSurface label={t('dialogues.annotate.title')}>
+        <ToolbarButton icon={<DismissRegular />} onClick={() => props.dispatch(actionCommand('escape'))}>
+          {t('dialogues.annotate.stopPainter')}
+        </ToolbarButton>
+        <span role="status" style={{ whiteSpace: 'nowrap' }}>{t('dialogues.annotate.painterHint')}</span>
+      </ToolbarSurface>
+    );
+  }
 
   // BOM sheet toolbar
   if (props.selected_sheet === -1) {
@@ -844,9 +893,11 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-spice'))}>
                     {t('toolbar.generateSpiceNetlist')}
                   </MenuItem>
-                  <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
-                    {t('toolbar.createVhdlFile')}
-                  </MenuItem>
+                  {props.projectOpen && (
+                    <MenuItem onClick={() => props.dispatch(handleMenuCommand('tools-vhdl'))}>
+                      {t('toolbar.createVhdlFile')}
+                    </MenuItem>
+                  )}
                 </MenuList></MenuPopover>
               </Menu>
               <MenuDivider />
@@ -1148,20 +1199,11 @@ export const Toolbar: React.FC<ToolbarProps> = (props) => {
 
         <ToolbarDivider className={styles.divider} />
 
-        {/* Zoom */}
-        <ToolbarButton
-          aria-label={t('toolbar.zoomIn')}
-          title={t('toolbar.zoomIn')}
-          icon={<ZoomInRegular />}
-          disabled={!props.can_zoom_in}
-          onClick={() => props.dispatch(actionCommand('zoom_in'))}
-        />
-        <ToolbarButton
-          aria-label={t('toolbar.zoomOut')}
-          title={t('toolbar.zoomOut')}
-          icon={<ZoomOutRegular />}
-          disabled={!props.can_zoom_out}
-          onClick={() => props.dispatch(actionCommand('zoom_out'))}
+        <EditorZoomButtons
+          canZoomIn={props.can_zoom_in}
+          canZoomOut={props.can_zoom_out}
+          zoomIn={() => props.dispatch(actionCommand('zoom_in'))}
+          zoomOut={() => props.dispatch(actionCommand('zoom_out'))}
         />
 
         <ToolbarDivider className={styles.divider} />

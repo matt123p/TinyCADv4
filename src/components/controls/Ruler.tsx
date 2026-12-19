@@ -158,10 +158,10 @@ export const Ruler: React.FC<RulerProps> = (props) => {
             let tickLength = 4;
             let showLabel = false;
             
-            if (u % 10 === 0) {
+            if (u % (10 * step) === 0) {
                 tickLength = 10; // Major
                 showLabel = true;
-            } else if (u % 5 === 0) {
+            } else if (u % (5 * step) === 0) {
                 tickLength = 7; // Medium
             }
 

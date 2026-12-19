@@ -1,12 +1,14 @@
 import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, openProjectBeforePCB } from './boardWorkspaceEvents';
+import { bomCsv } from './bomCsv';
+import { BomColumn, normalizeBomColumns } from '../model/dsnBomEntry';
 import { uiText } from "../i18n/uiText";
 import i18n from '../i18n';
 import { publishRecentBrowserDrawings, rememberBrowserDrawing } from './recentBrowserDrawings';
 import { openWorkspaceFile, saveWorkspaceFile, ServerUserManager } from './workspace/workspaceFiles';
-import { browserProjectHost, projectRequest, supportsProjects } from './projects';
+import { browserProjectHost, isProjectSchematicPath, projectRequest, supportsProjects } from './projects';
 import { workspaceParent } from './workspace/workspacePaths';
-import { projectFilesChanged } from './projectStorage';
-import { requestNewProjectFile, startupMode } from './projectMode';
+import { newProjectDocument, projectFilesChanged } from './projectStorage';
+import { newProjectDesign, newProjectBoard, startupMode } from './projectMode';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import { apiServer, tinycadUrl } from './apiServer';
 import { withoutResults } from '../simulation/document';
@@ -19,6 +21,7 @@ import { ioXML } from './ioXml';
 import {
   actionAddImage,
   actionBomGenerate,
+  actionSetBomColumns,
   actionCommand,
   actionMenuBrowserOpen,
   actionRename,
@@ -57,7 +60,7 @@ import { pickWebFile } from './workspace/browserWorkspace';
 import { rememberedCloudProviders, storageConnectionChanged } from './cloud/cloudPreferences';
 import { connectStorage, connectedStorage, providerOf, providerPath, storagePath, restoreStorage, type AdditionalProvider } from './cloud/storageProvider';
 import { FileSystemUserManager, supportsLocalFileAccess } from './filesystem/filesystemUserManager';
-import { wkrGenerateNetlist } from '../web-worker/worker';
+import { wkrGenerateNetlist, wkrGenerateNetlistForSave } from '../web-worker/worker';
 import { netlistContents } from './netlists/netlistFiles';
 import { bindDrawingExports, designExportSource, driveExportLocation, isLocalDesignExport, rememberDriveExport, saveDesignExport } from './designExports';
 import type { DesktopDesignExport, DesignExportFormat } from './designExports';
@@ -70,6 +73,7 @@ import { normalizeUserConfig, sortLibrariesByConfig, ConfiguredLibraryFile } fro
 import { commitExample } from './examples';
 import { showWelcomeOnStartup } from './welcomePreferences';
 import { updateProjectLibraryConfig } from './projectLibraries';
+import { trackFeature } from './analytics';
 
 export type FileIdType = string | FileSystemFileHandle;
 
@@ -211,7 +215,8 @@ export function performPendingAction(pendingAction: UnsavedAction) {
 
 export function fileNew() {
   return (dispatch: Dispatch, getState: { (): docDrawing }) => {
-    if (getState().schematicTabs?.projectRoot && requestNewProjectFile('.dsn'))
+    if (supportsProjects && getState().schematicTabs?.enabled &&
+        !window.dispatchEvent(new Event(newProjectDesign, { cancelable: true })))
       return;
     const pendingAction: UnsavedAction = { type: 'file-new' };
     
@@ -355,6 +360,10 @@ export function fileSaveAs(dispatch: Dispatch, getState: { (): docDrawing }) {
   return internalfileSave(dispatch, getState, true);
 }
 
+function withSimulationPanelVisibility(drawing: dsnDrawing, simulationPanelVisible: boolean): dsnDrawing {
+  return { ...drawing, settings: { ...drawing.settings, simulationPanelVisible } };
+}
+
 // Save a separate copy without changing the open drawing or its saved version.
 export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { (): docDrawing }) {
   const state = getState();
@@ -369,12 +378,12 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
     if (project) {
       const { hasProjectHierarchy } = await import('./projectHierarchy');
       if (hasProjectHierarchy(copy)) {
-        await saveSchematicFile({ ...file, name: name + '.dsn' }, copy, true, project);
+        await saveSchematicFile({ ...file, name: name + '.dsn' }, copy, state.altStore.simulationPanelVisible, true, project);
         window.dispatchEvent(new Event(projectFilesChanged));
         return;
       }
     }
-    const bytes = await encodeDrawing(copy);
+    const bytes = await encodeDrawing(withSimulationPanelVisibility(copy, state.altStore.simulationPanelVisible));
     const manager = await saveFileManager(file, !file.id, project);
     await manager.saveFile(bytes, {
       ...saveTarget(file, manager, true),
@@ -387,19 +396,36 @@ export async function fileSaveWithoutResults(dispatch: Dispatch, getState: { ():
   }
 }
 
-export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, saveAs = false, project?: string) {
-  const netlist = await wkrGenerateNetlist(drawing, !!project);
-  const updated = new updateDrawing().updateNetlistHints(drawing, netlist);
+export async function saveSchematicFile(
+  file: CurrentFile, drawing: dsnDrawing, simulationPanelVisible: boolean, saveAs = false, project?: string,
+) {
+  drawing = withSimulationPanelVisibility(drawing, simulationPanelVisible);
+  let updated = drawing;
+  try {
+    const netlist = await wkrGenerateNetlistForSave(drawing);
+    updated = new updateDrawing().updateNetlistHints(drawing, netlist);
+  } catch (error) {
+    // Net hints retain node numbering. The drawing can be saved with its existing hints.
+    console.warn('Saving with existing netlist hints.', error);
+  }
   const projectSave = supportsProjects && file.projectVersion && !saveAs;
-  let bytes = await encodeDrawing(updated, projectSave ? (/\.dzn$/i.test(file.name) ? 'zip-v1' : 'xml') : undefined);
+  const existingCompressed = /\.dzn$/i.test(file.name);
+  let bytes = await encodeDrawing(updated, existingCompressed ? 'zip-v1' : undefined);
+  const compressed = isCompressedDrawing(bytes);
+  const name = drawingFileName(file.name, compressed);
+  // Create a sibling on upgrade. Project writes without a file ID never replace a file.
+  const projectUpgrade = projectSave && compressed && !existingCompressed;
   if (project) {
     const { hasProjectHierarchy, rebaseProjectHierarchy } = await import('./projectHierarchy');
-    const { projectRequest, isProjectSchematicPath } = await import('./projects');
     const owner = typeof file.id === 'string' ? file.id : undefined;
     if (hasProjectHierarchy(drawing) && (saveAs || !owner || isProjectSchematicPath(project, owner))) {
-      const compressed = isCompressedDrawing(bytes);
       const destination = projectSave
-        ? { id: owner, name: file.name, folder: file.folderId, version: file.projectVersion }
+        ? {
+            id: projectUpgrade ? drawingFileName(owner, true) : owner,
+            name: projectUpgrade ? name : file.name,
+            folder: file.folderId,
+            version: projectUpgrade ? undefined : file.projectVersion,
+          }
         : await projectRequest({
             operation: 'choose-hierarchical-save', project, owner, name: file.name, compressed,
           });
@@ -415,16 +441,17 @@ export async function saveSchematicFile(file: CurrentFile, drawing: dsnDrawing, 
     }
   }
   if (projectSave) {
-    const { projectRequest } = await import('./projects');
-    return projectRequest({
-      operation: 'write', id: file.id as string, folder: file.folderId,
-      name: file.name, version: file.projectVersion, data: bytes,
+    const saved = await projectRequest({
+      operation: 'write', folder: file.folderId,
+      ...(projectUpgrade ? { name } : { id: file.id as string, name: file.name, version: file.projectVersion }),
+      data: bytes,
     });
+    return { ...saved, folderId: file.folderId };
   }
   const manager = await saveFileManager(file, saveAs || !file.id && !file.folderId, project);
   return manager.saveFile(bytes, {
     ...saveTarget(file, manager, saveAs),
-    name: drawingFileName(file.name, isCompressedDrawing(bytes)),
+    name,
   });
 }
 
@@ -439,12 +466,12 @@ async function internalfileSave(
   if (saveInProgress) return false;
   dispatch(actionSetSaveInProgress(true, null));
   try {
-    const meta = await saveSchematicFile(file, present.drawing, saveAs, state.schematicTabs?.projectRoot);
+    const meta = await saveSchematicFile(file, present.drawing, altStore.simulationPanelVisible, saveAs, state.schematicTabs?.projectRoot);
     const folderId = typeof meta.id === 'string' ? meta.folderId ?? file.folderId : null;
-    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version));
+    dispatch(actionSetFileData(meta.name, meta.id, folderId, present.drawingVersion, meta.version, altStore.simulationPanelVisible));
     rememberDrawingUse(dispatch, { name: meta.name, id: meta.id, folderId }, state.schematicTabs?.projectRoot);
     if (!file.id && typeof meta.id === 'string') {
-      await bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
+      void bindDrawingExports({ ...designExportSource(state), drawingId: meta.id, name: meta.name }).catch(() =>
         dispatch(actionSelectDialog('io_failure', { message: i18n.t('browserStorage.exportLocationNotSaved') })),
       );
     }
@@ -452,9 +479,10 @@ async function internalfileSave(
       window.dispatchEvent(new Event(projectFilesChanged));
     return true;
   } catch (error) {
-    dispatch(actionSetSaveInProgress(false, null));
     if (error && !(error instanceof DOMException && error.name === 'AbortError')) dispatch(actionSelectDialog('io_failure', { message: String(error) }));
     return false;
+  } finally {
+    if (getState().altStore.saveInProgress) dispatch(actionSetSaveInProgress(false, null));
   }
 }
 
@@ -581,7 +609,7 @@ async function exportDrawingData(
     },
     save: async (enteredName: string, folderId?: string) => {
       const name = /\.[^/.]+$/.test(enteredName) ? enteredName : enteredName + extension;
-      if (!name.toLowerCase().endsWith(extension) && !(source.format === 'VHDL' && /\.vhd$/i.test(name)))
+      if (!name.toLowerCase().endsWith(extension))
         throw new Error(i18n.t('browserStorage.wrongExtension', { extension }));
       const id = remembered?.name === name && remembered.folderId === folderId ? remembered.id : undefined;
       const saved = await manager.saveExport(await contents(), { id, name, folderId }, mime);
@@ -591,16 +619,46 @@ async function exportDrawingData(
   return false;
 }
 
+export function generateBom(columns: BomColumn[]) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
+    const state = getState();
+    const project = state.schematicTabs?.projectRoot;
+    trackFeature('advanced_feature_used', { feature_name: 'bill_of_materials' });
+    try {
+      if (!project) {
+        dispatch(actionSetBomColumns(columns));
+        dispatch(actionBomGenerate());
+        return;
+      }
+      const { readCurrentHierarchy } = await import('./projects');
+      const linked = await readCurrentHierarchy(state, true);
+      const current = getState();
+      if (current.schematicTabs?.projectRoot !== project ||
+          current.docStore.present.drawing !== state.docStore.present.drawing) return;
+      const text = bomCsv(new updateDrawing().makeBomForDrawing(linked, columns), columns);
+      dispatch(actionSetBomColumns(columns));
+      window.dispatchEvent(new CustomEvent(newProjectDocument, {
+        detail: {
+          project, name: designExportName(state.altStore.file.name, 'bom'), text,
+          bomSource: { drawingId: state.docStore.present.drawing.documentId, columns: normalizeBomColumns(columns) },
+        },
+      }));
+    } catch (error) {
+      dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+    }
+  };
+}
+
 export function saveBom(chooseLocation: boolean) {
   return async (dispatch: Dispatch, getState: () => docDrawing) => {
     const state = getState();
-    const { bom } = state.docStore.present;
+    const { bom, drawing } = state.docStore.present;
     if (!bom) return false;
-    const csv = (text: string) => '"' + text.replaceAll('"', '""') + '"';
-    return exportDrawingData(dispatch, { ...designExportSource(state), format: 'bom' }, chooseLocation, () =>
-      'Reference,Quantity,Name\r\n' + bom.map(({ References, Quantity, Name }) =>
-        `${csv(References.join(','))},${Quantity},${csv(Name)}`,
-      ).join('\r\n'),
+    return exportDrawingData(
+      dispatch,
+      { ...designExportSource(state), format: 'bom' },
+      chooseLocation,
+      () => bomCsv(bom, drawing.settings.bomColumns),
     ).catch((error) => {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;
@@ -608,23 +666,44 @@ export function saveBom(chooseLocation: boolean) {
   };
 }
 
-export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'>, chooseLocation: boolean) {
-  return (dispatch: Dispatch, getState: () => docDrawing) => {
+export function saveNetlist(format: Exclude<DesignExportFormat, 'bom'> | 'VHDL', chooseLocation: boolean) {
+  return async (dispatch: Dispatch, getState: () => docDrawing) => {
     const state = getState();
-    const { drawing } = state.docStore.present;
+    const { drawing, editSymbol, editLibrary } = state.docStore.present;
     const source = designExportSource(state);
-    return exportDrawingData(dispatch, { ...source, format }, chooseLocation, async () => {
+    if (format === 'VHDL' && (!source.project || editSymbol || editLibrary))
+      return false;
+    const generate = async () => {
       const { readCurrentHierarchy } = await import('./projects');
       const linked = await readCurrentHierarchy(state, true);
       const netlist = await wkrGenerateNetlist(linked, !!source.project);
       const contents = netlistContents(source.name, format, netlist, drawing.spiceModelPacks);
+      if (format === 'VHDL') {
+        trackFeature('advanced_feature_used', { feature_name: 'vhdl_export' });
+      } else {
+        trackFeature('advanced_feature_used', {
+          feature_name: 'netlist_generation',
+          netlist_format: format,
+        });
+      }
       if (getState().docStore.present.drawing === drawing)
         dispatch(actionUpdateNetlistHints(netlist));
       return contents;
-    }).catch((error) => {
+    };
+
+    try {
+      if (format !== 'VHDL')
+        return await exportDrawingData(dispatch, { ...source, format }, chooseLocation, generate);
+
+      const { saveProjectVhdl } = await import('./projectVhdl');
+      return await saveProjectVhdl(
+        source.project, source.name, generate,
+        () => getState().schematicTabs?.projectRoot === source.project,
+      );
+    } catch (error) {
       dispatch(actionSelectDialog('io_failure', { message: String(error) }));
       return false;
-    });
+    }
   };
 }
 
@@ -911,6 +990,7 @@ export function importSymbolsFromFile() {
         );
         return;
       }
+      trackFeature('advanced_feature_used', { feature_name: 'kicad_symbol_import' });
 
       const state = getState();
       const editLibrary = state.docStore.present.editLibrary;
@@ -1202,6 +1282,11 @@ export function logWebUser(user: WebUserModel) {
 
 let lastWindowLaunchTime = 0;
 
+export function selectAllInDrawing(state: docDrawing): boolean {
+  return !state.altStore.show_dialogue &&
+    state.altStore.activeSheets.some((sheet) => sheet.selectAll());
+}
+
 export function handleMenuCommand(command: string) {
   return (dispatch: Dispatch<any>, getState: { (): docDrawing }) => {
     const state = getState();
@@ -1241,7 +1326,7 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('open_example', null));
         break;
       case 'file-new-pcb':
-        if (state.schematicTabs?.projectRoot && requestNewProjectFile('.dpn')) break;
+        if (state.schematicTabs?.projectRoot && !window.dispatchEvent(new Event(newProjectBoard, { cancelable: true }))) break;
         dispatch(actionSelectDialog('io_failure', { message: openProjectBeforePCB }));
         break;
       case 'file-new-footprint-library':
@@ -1287,6 +1372,11 @@ export function handleMenuCommand(command: string) {
       case 'edit-redo':
         dispatch(ActionCreators.redo());
         break;
+      case 'edit-select-all':
+        if (!selectAllInDrawing(state)) {
+          document.execCommand('selectAll');
+        }
+        break;
       case 'edit-rotate-left':
         dispatch(actionCommand('rotate_left'));
         break;
@@ -1329,15 +1419,7 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('annotate', null));
         break;
       case 'tools-bom':
-        if (state.schematicTabs?.projectRoot) {
-          void import('./projects').then(({ readCurrentHierarchy }) => readCurrentHierarchy(state))
-            .then((linked) => {
-              if (getState().docStore.present.drawing === state.docStore.present.drawing)
-                dispatch(actionBomGenerate(linked));
-            }).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
-        } else {
-          dispatch(actionBomGenerate());
-        }
+        dispatch(actionSelectDialog('bom_columns', null));
         break;
       case 'tools-netlist':
         dispatch(actionSelectDialog('netlist', null));
@@ -1346,7 +1428,7 @@ export function handleMenuCommand(command: string) {
         dispatch(saveNetlist('SPICE', true) as any);
         break;
       case 'tools-vhdl':
-        dispatch(saveNetlist('VHDL', true) as any);
+        dispatch(saveNetlist('VHDL', false) as any);
         break;
       case 'import-kicad-symbols':
         dispatch(importSymbolsFromFile() as any);
@@ -1358,7 +1440,6 @@ export function handleMenuCommand(command: string) {
         dispatch(actionSelectDialog('drc', null));
         break;
       case 'tools-new-lib':
-        if (state.schematicTabs?.projectRoot && requestNewProjectFile('.tclib')) break;
         if (process.env.TARGET_SYSTEM === 'electron') {
           window.electronAPI.openNewWindow('new');
         } else {

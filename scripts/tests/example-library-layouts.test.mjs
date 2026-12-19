@@ -113,6 +113,30 @@ function artwork(items, legacyAnchors) {
   });
 }
 
+test('the data bus keeps all eight labelled connections separate after saving', async () => {
+  const api = await layoutRuntime();
+  const bytes = await fs.readFile('bundled-examples/drawings/data-bus.dsn');
+  const drawing = await api.decodeDrawing(bytes);
+  const reopened = await api.decodeDrawing(await api.encodeDrawing(drawing, 'xml'));
+  for (const design of [drawing, reopened]) {
+    const items = design.sheets[0].items;
+    const bus = items.filter(i => i.NodeName === 'buswire').map(i => i.d_points);
+    assert.equal(bus.length, 3);
+    assert.deepEqual(bus[0][1], bus[1][0]);
+    assert.deepEqual(bus[1][1], bus[2][0]);
+    assert.ok(bus[1][1][0] - bus[1][0][0] > design.sheets[0].details.page_size[0] / 2);
+    assert.equal(items.filter(i => i.NodeName === 'busslash').length, 16);
+    const generator = new api.NetlistGenerator();
+    api.makeNetForDrawing(design, generator);
+    const connections = Object.values(generator.nets).map(net =>
+      net.filter(n => n.reference && n.pin).map(n => n.reference + ':' + n.pin).sort(),
+    );
+    assert.deepEqual(sorted(connections), sorted(Array.from({ length: 8 }, (_, i) =>
+      ['J1:' + (i + 1), 'J2:' + (i + 1)],
+    )));
+  }
+});
+
 test('all five new library examples retain their source artwork, exact nets and explanations', async () => {
   const api = await layoutRuntime(),
     SQL = await librarySqlite();
@@ -121,7 +145,7 @@ test('all five new library examples retain their source artwork, exact nets and 
   );
   const electronics = catalog.groups.find((g) => g.id === 'electronics').examples.filter((entry) => !entry.project);
   const schematics = catalog.groups.find((g) => g.id === 'schematics').examples;
-  assert.deepEqual(electronics.map((entry) => entry.id), ['amp', 'embedded-climate-station']);
+  assert.deepEqual(electronics.map((entry) => entry.id), ['amp', 'embedded-climate-station', 'data-bus']);
   assert.deepEqual(schematics.map((entry) => entry.id), [
     'network-layout', 'solar-battery-home', 'podcast-studio',
     'lab-measurement-bench', 'motor-control-bench',

@@ -1,4 +1,3 @@
-import { retainSchematicNetlist } from '../../web-worker/worker';
 import { Store } from 'redux';
 import { dsnDrawing, dsnSheet } from '../../model/dsnDrawing';
 import { DocItem, DocItemTypes, dsnWire } from '../../model/dsnItem';
@@ -127,7 +126,6 @@ type NetlistListener = (netlist: NetlistData | null) => void;
 let currentNetlist: NetlistData | null = null;
 let netlistDrawing: dsnDrawing | null = null;
 const listeners = new Set<NetlistListener>();
-let updateDemand: (() => void) | undefined;
 
 function publishNetlist(netlist: NetlistData, drawing: dsnDrawing) {
   currentNetlist = netlist;
@@ -153,9 +151,8 @@ export function getCurrentNetlist(drawing: dsnDrawing): NetlistData | null {
 export function subscribeNetlist(listener: NetlistListener) {
   listeners.add(listener);
   listener(currentNetlist);
-  if (listeners.size === 1) updateDemand?.();
   return () => {
-    if (listeners.delete(listener) && listeners.size === 0) updateDemand?.();
+    listeners.delete(listener);
   };
 }
 
@@ -166,11 +163,8 @@ export function initializeNetlistSync(store: Store) {
   let running = false;
   let resyncRequested = false;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
-  let generation = 0;
 
   const sync = async () => {
-    if (!listeners.size) return;
-    const observed = generation;
     const state = store.getState() as docDrawing;
     const present = state.docStore.present;
 
@@ -201,7 +195,6 @@ export function initializeNetlistSync(store: Store) {
         sheets: drawing.sheets.map((s) => s.name),
       });
       const netlist = await wkrInitNetlist(drawing);
-      if (observed !== generation) return;
       publishNetlist(netlist, drawing);
       store.dispatch(actionStampWireNetTypes(netlist));
       previousDrawing = drawing;
@@ -225,7 +218,6 @@ export function initializeNetlistSync(store: Store) {
         delta.changedSheets,
         delta.removedSheets,
       );
-      if (observed !== generation) return;
       publishNetlist(netlist, drawing);
       store.dispatch(actionStampWireNetTypes(netlist));
     } else {
@@ -257,7 +249,6 @@ export function initializeNetlistSync(store: Store) {
   };
 
   const requestSyncWhenIdle = () => {
-    if (!listeners.size) return;
     if (idleTimer) {
       clearTimeout(idleTimer);
     }
@@ -272,20 +263,5 @@ export function initializeNetlistSync(store: Store) {
     requestSyncWhenIdle();
   });
 
-  updateDemand = () => {
-    retainSchematicNetlist(listeners.size > 0);
-    generation++;
-    if (listeners.size) {
-      requestSyncWhenIdle();
-    } else {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = null;
-      currentNetlist = null;
-      netlistDrawing = null;
-      previousDrawing = null;
-      previousVersion = -1;
-      previousHierarchyRevision = 0;
-    }
-  };
-  updateDemand();
+  requestSyncWhenIdle();
 }

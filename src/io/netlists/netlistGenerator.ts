@@ -101,11 +101,7 @@ export class NetlistGenerator implements NetlistData {
 
   constructor() {}
 
-  GetNewNet(ins: NetListNode) {
-    const hint = ins.hints.find((h) => h.pin === ins.pin);
-    if (hint) {
-      return hint.net;
-    }
+  GetNewNet() {
     return '' + this.current_netlist++;
   }
 
@@ -115,18 +111,19 @@ export class NetlistGenerator implements NetlistData {
 
   // Complete the netlist generation and remove any temporary data
   complete() {
+    this.applyNetHints();
     // Sort the symbols in to reference order to make
     // it easy to spot reference problems
     this.symbols.sort((ax, bx) => {
       let a = ax[1];
       let b = bx[1];
-      let ref_a = a.text.find((r) => r.description === 'Ref').value;
+      let ref_a = a.text.find((r) => r.description === 'Ref')?.value ?? '';
       const updater_a = new updateSymbol(a);
       const updater_b = new updateSymbol(b);
       if (updater_a.parts() > 1) {
         ref_a += String.fromCharCode(65 + a.part);
       }
-      let ref_b = b.text.find((r) => r.description === 'Ref').value;
+      let ref_b = b.text.find((r) => r.description === 'Ref')?.value ?? '';
       if (updater_b.parts() > 1) {
         ref_b += String.fromCharCode(65 + b.part);
       }
@@ -138,8 +135,54 @@ export class NetlistGenerator implements NetlistData {
     delete this.nodes;
   }
 
+  private applyNetHints() {
+    // Saved hints name nets that have already been connected by the drawing.
+    // When a wire is cut, only one of its remaining nets can retain the old ID.
+    const candidates: { net: string; hint: string; votes: number }[] = [];
+    for (const [net, nodes] of Object.entries(this.nets)) {
+      const votes = new Map<string, number>();
+      for (const node of nodes) {
+        const saved = node.hints?.find((hint) => hint.pin === (node.pin ?? ''));
+        const number = Number(saved?.net);
+        if (!Number.isSafeInteger(number) || number < 1) continue;
+        const id = String(number);
+        votes.set(id, (votes.get(id) ?? 0) + 1);
+      }
+      for (const [hint, count] of votes) candidates.push({ net, hint, votes: count });
+    }
+    if (!candidates.length) return;
+
+    const renames = new Map<string, string>();
+    const claimed = new Set<string>();
+    candidates.sort((a, b) => b.votes - a.votes);
+    for (const { net, hint } of candidates) {
+      if (renames.has(net) || claimed.has(hint)) continue;
+      renames.set(net, hint);
+      claimed.add(hint);
+    }
+    const nets: NetlistData['nets'] = {};
+    const eprops: NetlistData['eprops'] = {};
+    for (const [net, nodes] of Object.entries(this.nets)) {
+      const id = renames.get(net) ?? net;
+      for (const node of nodes) node.netlist = id;
+      nets[id] = nodes;
+      eprops[id] = this.eprops[net];
+    }
+    this.nets = nets;
+    this.eprops = eprops;
+    for (const label of Object.keys(this.labels)) {
+      const net = this.labels[label];
+      this.labels[label] = renames.get(net) ?? net;
+    }
+  }
+
+  private nodeKey([x, y]: Coordinate) {
+    // Symbol transforms and XML coordinates can differ by floating-point roundoff.
+    return Math.round(x * 1e8) + ',' + Math.round(y * 1e8);
+  }
+
   Find(a: Coordinate) {
-    return this.nodes[a[0] + ',' + a[1]];
+    return this.nodes[this.nodeKey(a)];
   }
 
   addSymbol(symbol: dsnSymbol) {
@@ -223,7 +266,7 @@ export class NetlistGenerator implements NetlistData {
   // Add a new point to the list of nodes
   //
   updateNode(a: Coordinate, netlist: string) {
-    this.nodes[a[0] + ',' + a[1]] = netlist;
+    this.nodes[this.nodeKey(a)] = netlist;
   }
 
   //
@@ -316,7 +359,7 @@ export class NetlistGenerator implements NetlistData {
       if (lc_label in this.labels) {
         label_netlist = this.labels[lc_label];
       } else {
-        label_netlist = this.GetNewNet(ins);
+        label_netlist = this.GetNewNet();
         this.labels[lc_label] = label_netlist;
       }
 
@@ -334,7 +377,7 @@ export class NetlistGenerator implements NetlistData {
     if (!ins.a) {
       /// Always assign a new net-list index
       if (!ins.label) {
-        ins.netlist = this.GetNewNet(ins);
+        ins.netlist = this.GetNewNet();
       }
       this.updateNet(ins.netlist, ins);
       return ins.netlist;
@@ -346,7 +389,7 @@ export class NetlistGenerator implements NetlistData {
         ins.netlist = found;
       } else {
         /// No, so we can add without checking for prior connections...
-        ins.netlist = this.GetNewNet(ins);
+        ins.netlist = this.GetNewNet();
         this.updateNode(ins.a, ins.netlist);
       }
       this.updateNet(ins.netlist, ins);

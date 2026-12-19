@@ -34,7 +34,6 @@ export const designExportFormats = {
     extension: '.cir',
     mime: 'text/plain',
   },
-  VHDL: { description: 'VHDL file', extension: '.vhdl', mime: 'text/plain' },
 };
 
 export function designExportName(name, format) {

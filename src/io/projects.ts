@@ -250,8 +250,18 @@ export function assertProjectCanOpen(state: docDrawing) {
   ) throw new Error(i18n.t('examples.saveBeforeOpeningProject'));
 }
 
+// Electron's menu can select a folder while the project workspace is still loading.
+let pendingProjectFolder: ProjectOpenLocation | undefined;
+
 export function activateProjectFolder(root: ProjectOpenLocation) {
+  pendingProjectFolder = root;
   window.dispatchEvent(new CustomEvent(projectFolderOpened, { detail: root }));
+}
+
+export function takePendingProjectFolder() {
+  const root = pendingProjectFolder;
+  pendingProjectFolder = undefined;
+  return root;
 }
 
 export async function openProjectFolder(getState: () => docDrawing, recentId?: string) {

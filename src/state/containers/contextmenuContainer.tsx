@@ -1,7 +1,17 @@
-import type { Dispatch } from 'react';
-import { AnchoredContextMenu } from '../../components/controls/AnchoredContextMenu';
+import React, { Dispatch } from 'react';
+import {
+  Menu,
+  MenuTrigger,
+  MenuPopover,
+  MenuList,
+  MenuItem,
+  MenuDivider,
+} from '@fluentui/react-components';
 import {
   actionCommand,
+  actionCopyEvent,
+  actionCutEvent,
+  actionUnfocus,
   actionSelectBottomPanel,
   BottomPanels,
   actionPasteEvent,
@@ -10,7 +20,94 @@ import {
 import { connect } from 'react-redux';
 import { ActionCreators } from 'redux-undo';
 import { docDrawing } from '../undo/undo';
+import { ContextMenuItem } from '../../manipulators/updateInterfaces';
 import { hierarchySymbolEvent } from '../../io/projectStorage';
+
+interface ContextMenuProps {
+  hidden: boolean;
+  target: { x: number; y: number } | null;
+  items: ContextMenuItem[];
+  onDismiss: (restoreDrawingFocus: boolean) => void;
+  onItemClick: (key: string) => void;
+}
+
+const ContextMenuComponent: React.FC<ContextMenuProps> = ({
+  hidden,
+  target,
+  items,
+  onDismiss,
+  onItemClick,
+}) => {
+  if (hidden || !target || !items) {
+    return null;
+  }
+
+  const renderItems = (menuItems: ContextMenuItem[]) => {
+    return menuItems.map((item) => {
+      if (item.itemType === 1) {
+        return <MenuDivider key={item.key} />;
+      }
+
+      if (item.subMenuProps?.items?.length) {
+        return (
+          <Menu key={item.key} positioning="after" openOnHover>
+            <MenuTrigger disableButtonEnhancement>
+              <MenuItem disabled={item.disabled} hasSubmenu>
+                {item.text}
+              </MenuItem>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>{renderItems(item.subMenuProps.items)}</MenuList>
+            </MenuPopover>
+          </Menu>
+        );
+      }
+
+      return (
+        <MenuItem
+          key={item.key}
+          disabled={item.disabled}
+          onClick={() => onItemClick(item.key)}
+        >
+          {item.text}
+        </MenuItem>
+      );
+    });
+  };
+
+  return (
+    <Menu
+      open={!hidden}
+      onOpenChange={(e, data) => {
+        if (!data.open) {
+          onDismiss(
+            data.type === 'menuItemClick' ||
+              (data.type === 'menuPopoverKeyDown' && data.event.key === 'Escape'),
+          );
+        }
+      }}
+      positioning={{
+        target: {
+          getBoundingClientRect: () => ({
+            x: target.x,
+            y: target.y,
+            top: target.y,
+            left: target.x,
+            bottom: target.y,
+            right: target.x,
+            width: 0,
+            height: 0,
+            toJSON: () => ({}),
+          }),
+        },
+      }}
+    >
+      <MenuPopover data-drawing-context-menu>
+        <MenuList>{renderItems(items)}</MenuList>
+      </MenuPopover>
+    </Menu>
+  );
+};
 
 const mapStateToProps = (state: docDrawing) => {
   let target = null;
@@ -44,7 +141,14 @@ const mapStateToProps = (state: docDrawing) => {
 
 const mapDispatchToProps = (dispatch: Dispatch<any>) => {
   return {
-    onDismiss: () => dispatch(actionCommand(null)),
+    onDismiss: (restoreDrawingFocus: boolean) => {
+      if (restoreDrawingFocus) {
+        document.querySelector<HTMLElement>('.circuit-drawing')?.focus({ preventScroll: true });
+      } else {
+        dispatch(actionUnfocus());
+      }
+      dispatch(actionCommand(null));
+    },
     onItemClick: (key: string) => {
       if (key.startsWith('hierarchy:')) {
         dispatch(actionCommand(null));
@@ -58,6 +162,8 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
         dispatch(ActionCreators.redo());
       } else if (key === 'style') {
         dispatch(actionSelectBottomPanel(BottomPanels.StylePanel));
+      } else if (key === 'cut' || key === 'copy') {
+        dispatch(key === 'cut' ? actionCutEvent() : actionCopyEvent());
       } else if (key === 'paste') {
         navigator.permissions
           .query({ name: 'clipboard-read' } as any)
@@ -65,7 +171,7 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
             // If permission to read the clipboard is granted or if the user will
             // be prompted to allow it, we proceed.
             if (result.state == 'granted' || result.state == 'prompt') {
-              navigator.clipboard.readText().then((text) => {
+              return navigator.clipboard.readText().then((text) => {
                 dispatch(actionPasteEvent(text, null));
               });
             } else {
@@ -85,6 +191,6 @@ const mapDispatchToProps = (dispatch: Dispatch<any>) => {
 const ContextmenuContainer = connect(
   mapStateToProps,
   mapDispatchToProps,
-)(AnchoredContextMenu);
+)(ContextMenuComponent);
 
 export default ContextmenuContainer;

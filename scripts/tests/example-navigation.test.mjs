@@ -171,6 +171,7 @@ test('browser title bar opens examples and shows the explanation toggle only whe
   const { Topbar } = loadComponent('src/components/toolbar/topbar.tsx', {
     react: {
       ...React,
+      useSyncExternalStore: () => false, // No cloud activity during example navigation.
       useState: (v) => [v, () => {}],
       useEffect: () => {},
       useRef: () => ({ current: null }),

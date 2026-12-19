@@ -17,7 +17,6 @@ import { applyBackAnnotation, previewBackAnnotation } from '../pcb/referenceEco'
 import { projectPcbKernel } from './projectPcbKernel';
 import type { dsnDrawing } from '../model/dsnDrawing';
 import type { CircuitSnapshot } from '../pcb/circuitSnapshot';
-import type { ResultData } from '../simulation/contracts';
 
 type BoardFile = { id: string; name: string; folder: string; path: string };
 type SyncContext = {
@@ -30,7 +29,7 @@ type CircuitRead = {
   path: string;
   snapshot: CircuitSnapshot;
   files: Version[];
-  schematic?: { drawing: dsnDrawing; location: Version; results: Map<string, ResultData> };
+  schematic?: { drawing: dsnDrawing; location: Version };
 };
 type SyncResult = { message: string; review?: boolean };
 
@@ -97,14 +96,13 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
       return { path, snapshot, files };
     }
 
-    const results = new Map<string, ResultData>();
-    async function readDrawing(path: string, documentId?: string, resultTarget = new Map<string, ResultData>()) {
+    async function readDrawing(path: string, documentId?: string) {
       const bytes = await readFile(idFor(path));
-      const original = await decodeProjectDrawing(bytes, path, resultTarget);
+      const original = await decodeProjectDrawing(bytes, path);
       return { path, drawing: documentId ? { ...original, documentId } : original };
     }
 
-    const top = await readDrawing(path, legacySource?.path === path ? legacySource.id : undefined, results);
+    const top = await readDrawing(path, legacySource?.path === path ? legacySource.id : undefined);
     const graph = await buildHierarchicalNetlist(top, (parent, link) => {
       const target = link.documentId && schematics.find(({ id }) => id === link.documentId);
       return target ? readDrawing(target.path, target.id) : readDrawing(childPath(link, parent.path));
@@ -114,7 +112,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
       revision: (previous?.revision ?? 0) + 1,
       previous: previous?.nets,
     });
-    return { path, snapshot, files, schematic: { drawing: top.drawing, location: files[0], results } };
+    return { path, snapshot, files, schematic: { drawing: top.drawing, location: files[0] } };
   }
 
   async function choices() {
@@ -188,7 +186,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
           if (!context.canWriteSchematic(id))
             return { message: 'Save or close the schematic before applying PCB reference changes.' };
           const annotation = applyBackAnnotation(schematic.drawing, board, applied, circuit.snapshot);
-          const data = await encodeDrawing(annotation.drawing, /\.dzn$/i.test(path) ? 'zip-v1' : 'xml', schematic.results);
+          const data = await encodeDrawing(annotation.drawing, /\.dzn$/i.test(path) ? 'zip-v1' : 'xml');
           if (!await verify(circuit) || !context.active() || !context.canWriteSchematic(id) ||
               session.board !== board || session.busy) return;
           await projectRequest({

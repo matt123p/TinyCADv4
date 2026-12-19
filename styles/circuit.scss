@@ -1,4 +1,5 @@
 @use 'common';
+@use 'sass:meta';
 
 $scrollbar-size: 9px;
 
@@ -781,10 +782,11 @@ $scrollbar-size: 9px;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .project-document-editor { padding: 8px; }
+.project-pdf-document { overflow: auto; }
 
 .project-document-editor.project-text-document,
 .project-document-editor.project-image-document { padding: 0; }
@@ -894,6 +896,13 @@ $scrollbar-size: 9px;
 
 .project-asset-preview { text-align: center; }
 .project-asset-preview canvas { max-width: 100%; height: auto; }
+
+.project-native-pdf {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
 .project-markdown-preview {
   flex: 1;
   min-height: 0;
@@ -910,29 +919,66 @@ $scrollbar-size: 9px;
 }
 
 .project-table-panel[hidden] { display: none; }
-.project-table-controls { flex-shrink: 0; }
+.project-table-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 4px;
+  padding-top: 4px;
+}
 
 .project-table-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
 }
 
 .project-table-scroll table {
-  border-collapse: collapse;
-  width: max-content;
-  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
 }
 
+.project-table-scroll th,
 .project-table-scroll td {
   padding: 4px 8px;
-  border: 1px solid var(--colorNeutralStroke2);
+  border-block-end: 1px solid var(--colorNeutralStroke2);
   vertical-align: top;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.project-table-scroll tr:nth-child(even) {
-  background-color: var(--colorNeutralBackground2);
+.project-table-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-block-end-color: var(--colorNeutralStroke1);
+  border-inline-end: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground3);
+  font-weight: 600;
+  text-align: start;
+}
+
+.project-column-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.project-column-resize:hover,
+.project-column-resize:focus-visible {
+  border-inline-end: 2px solid var(--colorBrandStroke1);
+}
+
+.project-table-scroll tbody tr:hover {
+  background-color: var(--colorNeutralBackground1Hover);
 }
 
 .project-error { color: var(--colorPaletteRedForeground1); overflow-wrap: anywhere; white-space: pre-wrap; padding-inline: 12px; }
@@ -941,99 +987,7 @@ $scrollbar-size: 9px;
 
 .project-source-control { padding: 0 12px 8px; }
 
-.project-git-branch-header {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  margin-block: 8px;
-}
-
-.project-git-branch-header .project-current-branch {
-  flex: 1;
-  justify-content: flex-start;
-  text-align: start;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.project-current-branch > span:not(.fui-Button__icon) {
-  display: grid;
-  padding-block: 4px;
-  gap: 2px;
-}
-
-.project-current-branch small {
-  color: var(--colorNeutralForeground3);
-  font-weight: 400;
-}
-
-.fui-DialogSurface.project-branch-dialog {
-  width: min(820px, calc(100vw - 32px));
-  max-width: none;
-}
-.project-branch-current {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  border-radius: var(--borderRadiusMedium);
-  background: var(--colorBrandBackground2);
-  padding: 10px 12px;
-  margin-block-end: 16px;
-  overflow-wrap: anywhere;
-}
-
-.project-branch-layout {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 20px;
-}
-
-.project-branch-layout > section { min-width: 0; }
-.project-branch-layout h3 { font-size: 14px; margin: 0; }
-.project-branch-list {
-  list-style: none;
-  display: grid;
-  gap: 4px;
-  margin: 8px 0;
-  padding: 4px;
-  max-height: 190px;
-  overflow: auto;
-  border: 1px solid var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusMedium);
-}
-
-.project-branch-list .fui-Button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.project-branch-list .fui-Badge { margin-inline-start: auto; }
-.project-branch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.project-branch-create {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--colorNeutralStroke2);
-}
-.project-branch-create .fui-Field { width: 100%; }
-.project-branch-create p { margin: 0; }
-.project-branch-graph {
-  background: var(--colorNeutralBackground2);
-  border-radius: var(--borderRadiusMedium);
-  padding: 12px;
-}
-.project-branch-graph .project-git-graph {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  max-height: 390px;
-  overflow: auto;
-}
+@include meta.load-css('git');
 
 .project-git-graph-label {
   display: flex;

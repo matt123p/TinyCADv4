@@ -4,15 +4,21 @@ import { constants, createReadStream, watch } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { addProjectWorktree, cloneProjectGit, projectWorktrees, runProjectGit } from './projectGit.js';
 import { createDesignExportHandler } from './designExports.js';
-import { createProjectSettings } from './projectSettings.js';
+import { createProjectSettings, removeProjectSetting } from './projectSettings.js';
 import { createProjectLibraryHandler } from './projectLibraries.js';
 import { createHierarchyIndex } from './projectHierarchyIndex.js';
+import { appChatHistory, projectChatHistory, projectMemory, readProjectLocal, saveProjectChat, writeProjectLocal } from './projectLocal.js';
+import { searchProjectFiles } from './projectSearch.js';
 import { installProjectExample } from './bundledExamples.js';
 import { drawingFileName, isDrawingFile } from '../shared/drawingFiles.js';
 import {
   MAX_PROJECT_FILE_BYTES,
   MAX_PROJECT_SETTINGS_BYTES,
+  PROJECT_FILE_NAME,
   isProjectFile,
+  isProjectLocalDirectory,
+  normalizeProjectBrief,
+  projectRelativePath,
   validProjectName,
 } from '../shared/projectFiles.js';
 
@@ -31,6 +37,7 @@ export function createProjectFiles({
   shell,
   store,
   documents,
+  userData,
   takeProjectOpen,
   onRecentProjectsChanged,
   onForgetRecentDrawing,
@@ -155,22 +162,13 @@ export function createProjectFiles({
   async function launchMarker(filename) {
     const parent = await fs.realpath(path.dirname(filename));
     const name = path.basename(filename);
-    const marker = path.join(parent, name);
-    const entries = await fs.readdir(parent, { withFileTypes: true });
-    const markers = entries.filter(
-      (entry) => !entry.isDirectory() && isProjectFile(entry.name),
-    );
-    if (
-      markers.length !== 1 ||
-      !markers[0].isFile() ||
-      (await fs.realpath(marker)) !== path.join(parent, markers[0].name)
-    )
-      throw new Error('A project folder needs exactly one root settings file.');
-    const id = path.join(parent, markers[0].name);
+    const id = path.join(parent, PROJECT_FILE_NAME);
+    if (name !== PROJECT_FILE_NAME || !(await fs.lstat(id)).isFile() || await fs.realpath(id) !== id)
+      throw new Error('Choose the root .tcproject settings file.');
     const data = await readFile(id, MAX_PROJECT_SETTINGS_BYTES);
     return {
       root: { id: parent, name: path.basename(parent) || parent },
-      marker: { id, name: markers[0].name },
+      marker: { id, name: PROJECT_FILE_NAME },
       data: new Uint8Array(data),
       version: hash(data),
     };
@@ -190,10 +188,56 @@ export function createProjectFiles({
     }
   }
   const projectSettings = createProjectSettings({ readFile, pendingWrites, linkNewFile });
+  const briefSection = 'projectBrief';
+  async function projectBrief(project, { brief, previousBrief }) {
+    if (brief === undefined) {
+      const saved = await projectSettings.readProjectSettings(project, briefSection);
+      return { brief: normalizeProjectBrief(saved) };
+    }
+    const next = normalizeProjectBrief(brief);
+    if (!next) throw new Error('Invalid project brief.');
+    let result = '';
+    await projectSettings.updateProjectSettings(project, briefSection, (saved) => {
+      result = normalizeProjectBrief(saved);
+      if (previousBrief !== undefined && previousBrief !== result) return;
+      result = next;
+      return result === saved ? undefined : result;
+    });
+    return { brief: result };
+  }
   const handleDesignExport = createDesignExportHandler({ dialog, store, openedRoots, ...projectSettings });
   const handleProjectLibraries = createProjectLibraryHandler({ dialog, store, openedRoots, within, ...projectSettings });
   const scanHierarchy = createHierarchyIndex({ readFile, ...projectSettings });
   async function handle(window, request, event) {
+    if (['app-chat-history', 'app-chat-transcript', 'save-app-chat-history'].includes(request.operation)) {
+      if (!userData) throw new Error('Desktop chat history is unavailable.');
+      return appChatHistory(userData, request);
+    }
+    if (['chat-history', 'chat-transcript', 'save-chat-history', 'chat-remember', 'chat-recall', 'chat-forget', 'chat-clear-memories', 'chat-project-brief', 'project-local-preference'].includes(request.operation)) {
+      const { project, operation } = request;
+      if (!openedRoots.has(project)) throw new Error('Open a project folder first.');
+      if (operation === 'chat-history') return projectChatHistory(project);
+      if (operation === 'chat-transcript') return projectChatHistory(project, request.chatId);
+      if (operation === 'save-chat-history') return saveProjectChat(project, request.data, request.importing === true);
+      if (operation === 'chat-project-brief') return projectBrief(project, request);
+      if (operation === 'chat-clear-memories') {
+        await projectSettings.updateProjectSettings(project, briefSection,
+          (saved) => saved === undefined ? undefined : removeProjectSetting);
+      }
+      if (operation === 'project-local-preference') {
+        if (!['tabs', 'expanded-folders'].includes(request.key))
+          throw new Error('Invalid project preference.');
+        const previous = readProjectLocal(project, request.key);
+        if (request.value === undefined) return previous;
+        if (Buffer.byteLength(JSON.stringify(request.value)) > 256 * 1024)
+          throw new Error('The project preference is too large.');
+        if (JSON.stringify(previous) !== JSON.stringify(request.value) &&
+            (previous !== null || (request.key === 'tabs' ? request.value?.tabs?.length : request.value?.length)))
+          writeProjectLocal(project, request.key, request.value);
+        return null;
+      }
+      return projectMemory(project, request);
+    }
     if (['export-destination', 'save-design-export', 'bind-design-exports'].includes(request.operation))
       return handleDesignExport(window, request);
     if (['project-library-config', 'save-project-library-config', 'choose-project-libraries', 'read-project-library'].includes(request.operation))
@@ -371,6 +415,8 @@ export function createProjectFiles({
       if (typeof id !== 'string' || !path.isAbsolute(id))
         throw new Error('Invalid project location.');
       const target = path.resolve(id);
+      if (target.split(path.sep).some(isProjectLocalDirectory))
+        throw new Error('Project local storage is private.');
       if (!(allowSelected && !directory && selectedDocuments.has(target)) &&
           ![...allowedRoots].some((root) => within(root, target, directory)))
         throw new Error('Location is outside the project folder.');
@@ -382,7 +428,7 @@ export function createProjectFiles({
       return target;
     };
     const destination = async (folder, name) => {
-      if (!validProjectName(name))
+      if (!validProjectName(name) || isProjectLocalDirectory(name))
         throw new Error('Invalid file or folder name.');
       return path.join(await resolve(folder, true), name);
     };
@@ -408,7 +454,8 @@ export function createProjectFiles({
         try {
           const watcher = watch(directory, { persistent: false }, (_, filename) => {
             if (folderWatchers.get(directory) === watcher &&
-              !temporaryProjectFile.test(filename ?? ''))
+              !temporaryProjectFile.test(filename ?? '') &&
+              !isProjectLocalDirectory(filename ?? ''))
               notifyFolderChange();
           });
           folderWatchers.set(directory, watcher);
@@ -523,39 +570,62 @@ export function createProjectFiles({
         version: hash(data),
       };
     }
-    if (operation === 'chat-list' || operation === 'chat-read') {
-      const { project, relative = '', offset = 0 } = request;
-      const parts = typeof relative === 'string' ? relative.split('/') : [];
+    if (['chat-list', 'chat-read', 'chat-search', 'chat-open-design', 'chat-create-design'].includes(operation)) {
+      const { project, offset = 0, cursor } = request;
+      const relative = projectRelativePath(request.relative ?? '', ['chat-list', 'chat-search'].includes(operation));
       const visible = (name) =>
-        name.toLowerCase() !== '.git' && !temporaryProjectFile.test(name);
-      if (
-        !openedRoots.has(project) ||
-        (relative === ''
-          ? operation !== 'chat-list'
-          : !parts.length || parts.some((name) =>
-              name === '.' || name === '..' || !validProjectName(name) || !visible(name)))
-      ) throw new Error('Choose a path inside the current project.');
-
-      const directory = operation === 'chat-list';
-      const target = path.join(project, relative);
-      if (!within(project, target, directory))
+        validProjectName(name) && includeEntry(name) &&
+        name.toLowerCase() !== '.git' && !isProjectLocalDirectory(name) && !temporaryProjectFile.test(name);
+      const validRelative = (value) => typeof value === 'string' &&
+        value.length <= 4096 && value.split('/').every(visible);
+      if (!openedRoots.has(project) || (relative && !validRelative(relative)))
         throw new Error('Choose a path inside the current project.');
+
+      const projectEntry = (relative, directory) => {
+        const target = path.join(project, relative);
+        if (!within(project, target, directory))
+          throw new Error('Choose a path inside the current project.');
+        return resolve(target, directory);
+      };
+      const listEntries = async (relative) => {
+        const target = await projectEntry(relative, true);
+        const items = await fs.readdir(target, { withFileTypes: true });
+        return items.filter((entry) => visible(entry.name) && (entry.isDirectory() || entry.isFile()));
+      };
+      const readEntry = async (relative, limit) =>
+        readFile(await projectEntry(relative, false), limit);
+      if (operation === 'chat-open-design' || operation === 'chat-create-design') {
+        const name = path.basename(relative);
+        if (!isDrawingFile(name)) throw new Error('Use a .dsn or .dzn schematic filename.');
+        if (operation === 'chat-create-design') {
+          const parent = path.posix.dirname(relative);
+          const folder = await projectEntry(parent === '.' ? '' : parent, true);
+          return { ...await handle(window, { operation: 'write', folder, name, data: request.data }, event), folder };
+        }
+        const id = await projectEntry(relative, false);
+        const data = await readFile(id, 32 * 1024 * 1024);
+        return { id, folder: path.dirname(id), name, data: new Uint8Array(data), version: hash(data) };
+      }
+      if (operation === 'chat-search') {
+        if (cursor !== undefined && (!cursor || !validRelative(cursor.path) ||
+            (relative && !cursor.path.startsWith(`${relative}/`)) ||
+            !Number.isSafeInteger(cursor.line) || cursor.line < 1))
+          throw new Error('Invalid project search cursor.');
+        return searchProjectFiles(request, listEntries, readEntry);
+      }
       if (!Number.isSafeInteger(offset) || offset < 0)
         throw new Error('Invalid directory offset.');
-      let items;
+      let entries;
       try {
-        await resolve(target, directory);
-        if (!directory) return new Uint8Array(await readFile(target, 32 * 1024 * 1024));
-        items = await fs.readdir(target, { withFileTypes: true });
+        if (operation === 'chat-read')
+          return new Uint8Array(await readEntry(relative, 32 * 1024 * 1024));
+        entries = await listEntries(relative);
       } catch (error) {
         if (error.code) throw new Error('Could not open that project file or folder.');
         throw error;
       }
-      const entries = items
-        .filter((entry) => visible(entry.name) && validProjectName(entry.name) &&
-          (entry.isDirectory() || entry.isFile()))
-        .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) ||
-          a.name.localeCompare(b.name));
+      entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) ||
+        a.name.localeCompare(b.name));
       const limit = 100;
       return {
         entries: entries.slice(offset, offset + limit).map((entry) => ({
@@ -568,13 +638,13 @@ export function createProjectFiles({
     if (operation === 'list') {
       const parent = await resolve(folder, true);
       return (await fs.readdir(parent, { withFileTypes: true }))
-        .filter((item) => includeEntry(item.name) && (!regularEntriesOnly || item.isFile() || item.isDirectory()))
+        .filter((item) => !isProjectLocalDirectory(item.name) && includeEntry(item.name) &&
+          (!regularEntriesOnly || item.isFile() || item.isDirectory()))
         .filter((item) =>
           request.tree
             ? !temporaryProjectFile.test(item.name)
-            : !item.name.startsWith('.') &&
-              (item.isDirectory() ||
-                (item.isFile() && isProjectFile(item.name))),
+            : (item.isDirectory() && !item.name.startsWith('.')) ||
+              (item.isFile() && isProjectFile(item.name)),
         )
         .map((item) => ({
           id: path.join(parent, item.name),
@@ -720,13 +790,14 @@ export function createProjectFiles({
         await fs.mkdir(target);
         try {
           for (const child of await fs.readdir(source)) {
-            if (child === '.git' || !includeEntry(child)) continue;
+            if (child === '.git' || isProjectLocalDirectory(child) || !includeEntry(child)) continue;
             await fs.cp(path.join(source, child), path.join(target, child), {
               recursive: true,
               force: false,
               errorOnExist: true,
               verbatimSymlinks: true,
-              filter: async (entry) => path.basename(entry) !== '.git' && includeEntry(path.basename(entry)) &&
+              filter: async (entry) => path.basename(entry) !== '.git' &&
+                !isProjectLocalDirectory(path.basename(entry)) && includeEntry(path.basename(entry)) &&
                 (!regularEntriesOnly || await fs.lstat(entry).then((item) => item.isFile() || item.isDirectory())),
             });
           }

@@ -125,24 +125,10 @@ function createWindow({ openAbout = false } = {}) {
     webPreferences: {
       nodeIntegration: false, // Important for security
       contextIsolation: true, // Prevents direct access to Node APIs
+      plugins: true, // Chromium's inline PDF viewer
       additionalArguments,
       preload: path.join(__dirname, './preload.js')
     },
-  });
-
-  mainWindow.webContents.on('context-menu', (_event, { isEditable, editFlags }) => {
-    if (!isEditable) return;
-    Menu.buildFromTemplate([
-      { label: getMenuLabel('undo', 'Undo'), click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
-      { label: getMenuLabel('redo', 'Redo'), click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
-      { type: 'separator' },
-      { role: 'cut', enabled: editFlags.canCut },
-      { role: 'copy', enabled: editFlags.canCopy },
-      { role: 'paste', enabled: editFlags.canPaste },
-      { role: 'delete', enabled: editFlags.canDelete },
-      { type: 'separator' },
-      { role: 'selectAll', enabled: editFlags.canSelectAll },
-    ]).popup({ window: mainWindow });
   });
 
   function updateMenu() {
@@ -224,7 +210,7 @@ function createWindow({ openAbout = false } = {}) {
           { role: 'copy' },
           { role: 'paste' },
           { role: 'delete' },
-          { role: 'selectAll' },
+          { label: getMenuLabel('selectAll', 'Select All'), accelerator: 'CmdOrCtrl+A', click: () => mainWindow.webContents.send('menu-command', 'edit-select-all') },
           { type: 'separator' },
           { label: getMenuLabel('rotateLeft', 'Rotate Left'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-left') },
           { label: getMenuLabel('rotateRight', 'Rotate Right'), enabled: canvas, click: () => mainWindow.webContents.send('menu-command', 'edit-rotate-right') },
@@ -250,7 +236,9 @@ function createWindow({ openAbout = false } = {}) {
           { type: 'separator' },
           { label: getMenuLabel('generateNetlist', 'Generate Netlist...'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-netlist') },
           { label: getMenuLabel('generateSpiceNetlist', 'Generate Spice NetList'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-spice') },
-          { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), enabled: design, click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          ...(project ? [
+            { label: getMenuLabel('createVhdlFile', 'Create VHDL file'), enabled: design && project, click: () => mainWindow.webContents.send('menu-command', 'tools-vhdl') },
+          ] : []),
         ]
       }]),
       ...(isLibraryMode ? [] : [{
@@ -309,6 +297,7 @@ function createWindow({ openAbout = false } = {}) {
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            plugins: true,
             additionalArguments,
             preload: path.join(__dirname, './preload.js')
           }
@@ -323,6 +312,28 @@ function createWindow({ openAbout = false } = {}) {
     return {
       action: 'deny'
     };
+  });
+
+  mainWindow.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
+    if (!isEditable && !selectionText) {
+      return;
+    }
+
+    const items = isEditable
+      ? [
+        { label: getMenuLabel('undo', 'Undo'), click: () => mainWindow.webContents.send('menu-command', 'edit-undo') },
+        { label: getMenuLabel('redo', 'Redo'), click: () => mainWindow.webContents.send('menu-command', 'edit-redo') },
+        { type: 'separator' },
+        { role: 'cut', enabled: editFlags.canCut },
+        { role: 'copy', enabled: editFlags.canCopy },
+        { role: 'paste', enabled: editFlags.canPaste },
+        { role: 'delete', enabled: editFlags.canDelete },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: editFlags.canSelectAll },
+      ]
+      : [{ role: 'copy', enabled: editFlags.canCopy }];
+
+    Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
   mainWindow.webContents.on('did-create-window', (child, details) => {
@@ -443,6 +454,7 @@ function createWindow({ openAbout = false } = {}) {
     registerProjectFiles({
       ipcMain, getWindow: () => mainWindow, dialog, shell, store,
       documents: app.getPath('documents'), onRecentProjectsChanged: () => refreshMenu(),
+      userData: app.getPath('userData'),
       exampleSources,
       onForgetRecentDrawing: removeRecentFile,
       openLibrary: spawnNewWindow,

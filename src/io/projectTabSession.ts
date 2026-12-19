@@ -1,10 +1,13 @@
+import { bomColumnLabels, BomTableSource } from '../model/dsnBomEntry';
+import { projectRequest } from './projects';
+
 type LinkedDrawing = { id: string; name: string; rootId: string; entryId: string; folderId?: string };
 
 export type ProjectTabLocation =
   | { kind: 'schematic'; location: LinkedDrawing }
   | { kind: 'drawing'; id: string; folder: string; name: string }
   | { kind: 'board'; rootId: string; boardId: string }
-  | { kind: 'file'; id: string; folder: string; path?: string; ancestors?: readonly string[] };
+  | { kind: 'file'; id: string; folder: string; path?: string; ancestors?: readonly string[]; bomSource?: BomTableSource };
 
 export interface ProjectTabSession {
   tabs: ProjectTabLocation[];
@@ -83,32 +86,38 @@ function validLocation(tab: ProjectTabLocation): boolean {
   if (tab?.kind === 'board') return typeof tab.rootId === 'string' && typeof tab.boardId === 'string';
   return tab?.kind === 'file' && typeof tab.id === 'string' && typeof tab.folder === 'string' &&
     (tab.path === undefined || typeof tab.path === 'string') &&
+    (tab.bomSource === undefined || typeof tab.bomSource?.drawingId === 'string' &&
+      Array.isArray(tab.bomSource.columns) && tab.bomSource.columns.every((column) => Object.hasOwn(bomColumnLabels, column))) &&
     (tab.ancestors === undefined || Array.isArray(tab.ancestors) && tab.ancestors.every((id) => typeof id === 'string'));
+}
+
+function parseProjectTabSession(data: ProjectTabSession): ProjectTabSession | undefined {
+  if (!Array.isArray(data?.tabs)) return;
+  const tabs: ProjectTabLocation[] = [];
+  let active: number;
+  let preview: number;
+  const pinned: number[] = [];
+  const pinnedIndices = new Set(Array.isArray(data.pinned) ? data.pinned : []);
+  for (const [index, tab] of data.tabs.entries()) {
+    if (!validLocation(tab)) continue;
+    if (index === data.active) active = tabs.length;
+    if (pinnedIndices.has(index)) pinned.push(tabs.length);
+    else if (index === data.preview) preview = tabs.length;
+    tabs.push(tab);
+  }
+  return {
+    tabs, active,
+    ...(pinned.length ? { pinned } : {}),
+    ...(preview !== undefined ? { preview } : {}),
+  };
 }
 
 export function readProjectTabSession(root: string, account: string): ProjectTabSession | undefined {
   try {
     const key = sessionKey(root, account);
     const stored = parseStoredSession(localStorage.getItem(key));
-    const data = stored?.session ?? stored;
-    if (!Array.isArray(data?.tabs)) return;
-    const tabs: ProjectTabLocation[] = [];
-    let active: number;
-    let preview: number;
-    const pinned: number[] = [];
-    const pinnedIndices = new Set(Array.isArray(data.pinned) ? data.pinned : []);
-    for (const [index, tab] of data.tabs.entries()) {
-      if (!validLocation(tab)) continue;
-      if (index === data.active) active = tabs.length;
-      if (pinnedIndices.has(index)) pinned.push(tabs.length);
-      else if (index === data.preview) preview = tabs.length;
-      tabs.push(tab);
-    }
-    const session = {
-      tabs, active,
-      ...(pinned.length ? { pinned } : {}),
-      ...(preview !== undefined ? { preview } : {}),
-    };
+    const session = parseProjectTabSession(stored?.session ?? stored);
+    if (!session) return;
     try {
       saveSession(key, session);
     } catch {
@@ -129,4 +138,29 @@ export function writeProjectTabSession(root: string, account: string, session: P
   } catch {
     // Tabs remain usable without local preferences.
   }
+}
+
+export async function restoreProjectTabSession(root: string, account: string) {
+  if (process.env.TARGET_SYSTEM === 'web') return readProjectTabSession(root, account);
+  try {
+    const saved = await projectRequest({ operation: 'project-local-preference', project: root, key: 'tabs' });
+    const session = parseProjectTabSession(saved as ProjectTabSession);
+    if (session) return session;
+    const legacy = readProjectTabSession(root, account);
+    if (legacy) {
+      await saveProjectTabSession(root, account, legacy);
+      localStorage.removeItem(sessionKey(root, account));
+    }
+    return legacy;
+  } catch {
+    return readProjectTabSession(root, account);
+  }
+}
+
+export async function saveProjectTabSession(root: string, account: string, session: ProjectTabSession) {
+  if (process.env.TARGET_SYSTEM === 'web') {
+    writeProjectTabSession(root, account, session);
+    return;
+  }
+  await projectRequest({ operation: 'project-local-preference', project: root, key: 'tabs', value: session });
 }

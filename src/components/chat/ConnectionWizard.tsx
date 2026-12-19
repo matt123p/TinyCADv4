@@ -1,10 +1,10 @@
 import { uiText } from "../../i18n/uiText";
 import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import {
-  desktopSecret,
-  isElectron,
+  chatSecret,
+  hasChatSecretStorage,
   chatConnectionKey,
-} from '../../chat/desktop-storage';
+} from '../../chat/secret-storage';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChatGPTConnection } from './ChatGPTConnection';
 import { ModelPicker } from './ModelPicker';
@@ -73,7 +73,7 @@ const keyHelp: Record<
 
 function rememberedMethod(provider: ProviderKind): 'account' | 'api-key' {
   if (!chatGPTSignInAvailable) return 'api-key';
-  if (isElectron) {
+  if (hasChatSecretStorage) {
     try {
       const saved = JSON.parse(
         localStorage.getItem(chatConnectionKey) || 'null',
@@ -102,8 +102,8 @@ export function ConnectionWizard({
   const [settings, setSettings] = useState(initialSettings);
   const [secure, setSecure] = useState<boolean>();
   useEffect(() => {
-    if (isElectron)
-      desktopSecret('status')
+    if (hasChatSecretStorage)
+      chatSecret('status')
         .then((s) => setSecure(s.secure === true))
         .catch(() => setSecure(false));
   }, []);
@@ -565,7 +565,7 @@ export function ConnectionWizard({
               )}
               <p className="chat-wizard-hint">
                  {uiText("Your connection is checked when you click Next.")}{' '}
-                {isElectron
+                {hasChatSecretStorage
                   ? secure === undefined
                     ? uiText("Checking secure storage…")
                     : secure
