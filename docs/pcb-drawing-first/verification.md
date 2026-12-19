@@ -79,3 +79,11 @@ Eleven focused browser cases passed. With the preview enabled in a project, PCB 
 The strip returns to a source symbol, carries that selection into placement, searches signals, restores the camera on Exit focus and starts manual and automatic routes. A renamed but unsaved sheet was read without saving. An external R1 change from 330 to 470 triggered review. Changing it again to 680 invalidated the pending review. Explicit Apply changed the board in memory and Undo restored 330 with zero writes. Type checking and 25 project tests passed.
 
 The previous editor keeps its existing project synchronization during qualification. In the drawing preview, background refresh only reports changes. Repeated-instance selection, manual package matching and full comparison on larger projects need further interaction coverage.
+
+## Milestone C · Selected and remaining connections
+
+Select nets in Connections or choose **Auto-route remaining**. Options constrain width, vias, layers and effort. Stop and review finishes the current search and checks the candidate. Cancel terminates its worker. The default per-search limit is 10,000 visits. The job caps are 120,000 visits and 12 seconds of search time. A constrained-first attempt can retry in the opposite order. A partial result lists unresolved joins and lets the user locate the gap.
+
+![The 900 × 700 preview keeps the manual 5V track solid and marks both suggestions with dashes](images/implemented-mixed.png)
+
+TypeScript, 189 PCB tests and six focused browser cases passed. The Exercise project test places J1, R1 and D1, draws 5V, keeps the other two connections, undoes and redoes the batch, then decodes the saved board and compares the manual track. A separate offline case reopens the file and compares track IDs. Engine cases preserve locked copper, test an impossible second join, stop early, route all three LED joins and reconnect all three Sensor SDA groups after removing only SDA. The Sensor copy retained every unrelated route and the antenna restriction. The four classroom silk findings remain visible. Larger-board interaction and release checks continue in milestone 5.

@@ -130,3 +130,15 @@
   [data-track]:not([data-net-highlighted]), [data-via]:not([data-net-highlighted]),
   [data-board-pad]:not([data-net-highlighted]), [data-airwire] { opacity: .23; }
 }
+.pcb-connection-shelf {
+  .pcb-gaps { max-height: 100%; overflow: auto; min-width: 190px; font-size: 12px; }
+  .pcb-gaps span { display: block; }
+  .pcb-review-summary { max-width: 340px; }
+  .pcb-route-list input { accent-color: #08675c; }
+  @media (max-width: 1000px) {
+    gap: 6px;
+    padding-inline: 8px;
+    > button { padding-inline: 6px; min-width: 60px; font-size: 12px; }
+    .pcb-review-summary { font-size: 12px; max-width: 220px; }
+  }
+}

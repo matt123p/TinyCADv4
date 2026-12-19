@@ -21,7 +21,7 @@ export function connectionName(board: BoardDocument, wire: OpenConnection) {
   return [board.nets?.find(n => n.id === wire.netId)?.name, label(wire.from) + ' → ' + label(wire.to)].join(' · ');
 }
 
-export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onClose, source, initialWire }: {
+export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onPlace, onClose, source, initialWire }: {
   initialWire?: OpenConnection;
   board: BoardDocument;
   session: BoardWorkspaceSession;
@@ -31,10 +31,13 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
   onLocate(wire: OpenConnection): void;
   onList(): void;
   onCheck(): void;
+  onPlace(id: string): void;
   onClose(): void;
   source: string;
 }) {
   const [sessionId] = useState(() => crypto.randomUUID());
+  const [selected, setSelected] = useState<string[]>([]);
+  const [finishing, setFinishing] = useState(false);
   const [settings, setSettings] = useState<AutoRouteSettings>({});
   const [progress, setProgress] = useState<RoutingProgress>();
   const [candidate, setCandidate] = useState<RouteCandidate>();
@@ -51,12 +54,14 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
     setCandidate(undefined);
     setProgress(undefined);
     setKeeping(false);
+    setFinishing(false);
     setOriginal(false);
     setMessage(reason);
     onPreview(undefined);
   }
   useLayoutEffect(() => {
     reset();
+    setSelected([]);
     return () => {
       active.current = undefined;
       worker.current?.dispose();
@@ -109,10 +114,17 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
     }
   }
 
-  const failure = candidate?.results.find(r => r.reason);
+  const failures = candidate?.results.filter(r => r.reason && candidate.remaining.some(w => w.id === r.wire.id));
+  const label = (id: string) => board.nets?.find(n => n.id === id)?.name ?? '';
+  const unplaced = board.components?.filter(c => !board.footprints?.some(f => f.componentId === c.id)) ?? [];
+  const scope = selected.map(label).join(', ');
+  const selectedCount = wires?.filter(w => selected.includes(w.netId)).length;
   return <section className="pcb-connection-shelf" aria-label="Connections">
     {progress ? <>
       <strong role="status">{progress.phase} · {scopeLabel} · {progress.attempted} tried</strong>
+      <Button disabled={finishing} onClick={() => { setFinishing(true); worker.current?.stopAfterCurrent(); }}>
+        {finishing ? 'Checking completed routes…' : 'Stop and review'}
+      </Button>
       <Button onClick={() => reset('Cancelled')}>Cancel</Button>
     </> : candidate ? <>
       <div className="pcb-review-summary" role="status">
@@ -128,15 +140,27 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
         <Button appearance="primary" disabled={keeping || original} onClick={() => { void keep(); }}>Keep routes</Button>
       </>}
       <Button onClick={() => reset()}>Discard</Button>
-      {failure && <div>
+      {!!failures.length && <div className="pcb-gaps">{failures.map(failure => <div key={failure.wire.id}>
         <span>{connectionName(board, failure.wire)} · {failure.reason}</span>
         <Button onClick={() => onLocate(failure.wire)}>Show gap</Button>
         {!candidate.joined && <Button onClick={() => onDraw(failure.wire)}>Route by hand</Button>}
-      </div>}
+      </div>)}</div>}
     </> : <>
       <div className="pcb-review-summary">
-        <strong role="status">{message || (!wires ? 'Checking connections…' :
-          wires.length ? wires.length + ' open' : 'No open connections')}</strong>
+        <strong role="status">{message || (!wires ? 'Checking connections…' : selected.length ?
+          scope + ' · ' + selectedCount + ' open' : wires.length ? wires.length + ' open' :
+          unplaced.length ? 'No placed pairs to connect' : 'No open connections')}</strong>
+        {unplaced.length > 0 && <Button size="small" onClick={() => onPlace(unplaced[0].id)}>
+          {unplaced[0].deviceId ? 'Place ' : 'Match pins for '}{unplaced[0].reference}
+          {unplaced.length > 1 && ' +' + (unplaced.length - 1)}
+        </Button>}
+        {!!wires?.length && (selected.length ?
+          <Button size="small" appearance="primary" onClick={() => {
+            void suggest({ kind: 'selected', nets: selected }, scope);
+          }}>Auto-route selected</Button> :
+          <Button size="small" appearance="primary" onClick={() => {
+            void suggest({ kind: 'remaining' }, 'Remaining connections');
+          }}>Auto-route remaining</Button>)}
         <div><Button size="small" onClick={onClose}>Parts</Button>
           <Button size="small" onClick={onList}>All nets</Button>
           {!wires?.length && <Button size="small" onClick={onCheck}>Check</Button>}</div>
@@ -144,6 +168,8 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
       {wires && !wires.length && !board.sourceCircuit && <Button onClick={() => onDraw()}>Connect pads</Button>}
       <div className="pcb-route-list">
         {wires?.map(wire => <div key={wire.id}>
+          <input type="checkbox" aria-label={'Select ' + label(wire.netId)} checked={selected.includes(wire.netId)}
+            onChange={e => setSelected(e.target.checked ? [...selected, wire.netId] : selected.filter(id => id !== wire.netId))} />
           <Button appearance="subtle" title="Route by hand" onClick={() => onDraw(wire)}>{connectionName(board, wire)}</Button>
           <Button size="small" onClick={() => { void suggest({ kind: 'connection', id: wire.id }, connectionName(board, wire)); }}>
             Auto-route connection
@@ -159,7 +185,7 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
         </select></label>
         <label><input type="checkbox" checked={settings.allowVias !== false}
           onChange={event => setSettings({ ...settings, allowVias: event.target.checked })}/> Allow vias</label>
-        <label>Width (mm) <input type="number" placeholder="Rules" min={0.001} step={0.05}
+        <label>Width (mm) <input type="number" value={settings.widthNm ? settings.widthNm / 1e6 : ''} placeholder="Rules" min={0.001} step={0.05}
           onChange={event => setSettings({ ...settings, widthNm: event.target.value ? Math.round(event.target.valueAsNumber * 1e6) : undefined })}/></label>
         <label>Effort <select value={settings.maxVisits ?? 10000}
           onChange={event => setSettings({ ...settings, maxVisits: Number(event.target.value) })}>

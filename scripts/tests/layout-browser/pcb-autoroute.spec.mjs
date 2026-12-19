@@ -119,3 +119,67 @@ test('progress, cancellation, late replies and worker failure leave manual editi
   await expect(page.locator('[data-track]')).toHaveCount(1);
   expect(storage.writes()).toBe(0);
 });
+
+test('manual 5V plus automatic remaining connections, one Undo and exact reload', async ({ page }, info) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const storage = await openBoard(page);
+  const tracks = page.locator('[data-track]');
+  await button(page, 'J1 pad 1 bottom').click();
+  await button(page, 'R1 pad 1 bottom').click();
+  await expect(tracks).toHaveCount(1);
+  const hand = await tracks.getAttribute('data-track');
+  await expect(page.locator('[data-airwire]')).toHaveCount(2);
+  await button(page, 'Auto-route remaining').click();
+  await expect(page.getByText(/2 of 2 connections/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('mixed.png') });
+  await expect(tracks).toHaveCount(1);
+  await button(page, 'Keep routes').click();
+  await expect(page.getByText('No open connections', { exact: true })).toBeVisible();
+  const ids = () => tracks.evaluateAll(nodes => nodes.map(t => t.dataset.track));
+  const kept = await ids();
+  expect(kept).toContain(hand);
+  expect(kept.length).toBeGreaterThanOrEqual(3);
+  await button(page, 'Undo').click();
+  await expect(page.locator('[data-airwire]')).toHaveCount(2);
+  expect(await ids()).toEqual([hand]);
+  await button(page, 'Redo').click();
+  expect(await ids()).toEqual(kept);
+  expect(storage.writes()).toBe(0);
+  await button(page, 'Save').click();
+  await expect(page).toHaveTitle('TinyCAD - Test.dpn');
+  await openFile(page);
+  await expect(tracks).toHaveCount(kept.length);
+  expect(await ids()).toEqual(kept);
+  await expect(page.locator('[data-airwire]')).toHaveCount(0);
+});
+
+test('selection limits work to a net and undo invalidates the pending review', async ({ page }) => {
+  const storage = await openBoard(page);
+  await page.getByRole('checkbox', { name: 'Select 5V' }).check();
+  await button(page, 'Auto-route selected').click();
+  await expect(page.getByText(/1 of 1 connections/)).toBeVisible();
+  await button(page, 'Keep routes').click();
+  await expect(page.locator('[data-track]')).toHaveCount(1);
+  await button(page, 'Auto-route remaining').click();
+  await expect(button(page, 'Keep routes')).toBeEnabled();
+  await button(page, 'Undo').click();
+  await expect(page.locator('[data-auto-route-preview], [data-track]')).toHaveCount(0);
+  await expect(button(page, 'Keep routes')).toHaveCount(0);
+  await expect(button(page, 'Auto-route connection')).toHaveCount(3);
+  expect(storage.writes()).toBe(0);
+});
+
+test('partial result lists gaps and includes only the verified track', async ({ page }) => {
+  const region = { id: crypto.randomUUID(), name: 'Gap', side: 'both', exclusions: ['track', 'via'],
+    outline: [{x:24e6,y:0},{x:25e6,y:0},{x:25e6,y:22e6},{x:24e6,y:22e6}] };
+  await openBoard(page, { ...led, requiredFeatures: [...led.requiredFeatures, 'routing-regions'], routingRegions: [region] });
+  await button(page, 'Auto-route remaining').click();
+  await expect(page.getByText(/1 of 3 connections/)).toBeVisible();
+  await expect(button(page, 'Show gap')).toHaveCount(2);
+  await button(page, 'Show gap').first().click();
+  await button(page, 'Keep routes').click();
+  await expect(page.locator('[data-track]')).toHaveCount(1);
+  await expect(page.locator('[data-airwire]')).toHaveCount(2);
+  await button(page, 'Undo').click();
+  await expect(page.locator('[data-track]')).toHaveCount(0);
+});

@@ -3701,7 +3701,13 @@ export default function BoardWorkspace({
           {drawingFirst && !details && !objectPick && (routing ? <div className="pcb-track-shelf">{routeControls}</div> :
             showConnections && activeCommands && !placementTool && !copperDrawing && !textDrawing ?
               <RouteReview initialWire={initialWire} board={board} session={session} source={circuitStamp}
-                wires={derivedResult?.airwires ?? (fillPending ? undefined : [])}
+                wires={derivedResult?.airwires}
+                onPlace={id => {
+                  setShowConnections(false);
+                  if (placeable.has(id)) void pickPart(id);
+                  else if (projectCircuit) setCircuitSourceOpen(true);
+                  else setConnectionsOpen(true);
+                }}
                 onPreview={setProposal} onDraw={drawWire}
                 onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
                 onList={() => openBoardList('netlist')} onCheck={showBoardChecks} onClose={() => setShowConnections(false)} /> :

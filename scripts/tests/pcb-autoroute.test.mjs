@@ -124,3 +124,77 @@ test('one checked suggestion carries no models or document changes and requires 
   changed.edit.addedTracks[0].widthNm++;
   await assert.rejects(api.acceptRoutes(led, task, changed), /geometry/);
 });
+
+async function auto(board, scope = { kind: 'remaining' }, settings = {}) {
+  const task = request(scope, settings);
+  const candidate = await api.runAutoRoute(api.routingInput(board), kernel, task);
+  return { candidate, board: candidate.joined ? await api.acceptRoutes(board, task, candidate) : board };
+}
+
+test('a mixed LED board keeps locked hand-drawn 5V unchanged through the entire batch', async () => {
+  const [netId, a, b] = endpoints(led, '5V');
+  const power = { id: crypto.randomUUID(), netId, start: a.position, end: b.position,
+    locked: true, widthNm: 500000, layerId: 'top' };
+  const input = { ...led, tracks: [power] };
+  const { candidate, board } = await auto(input);
+  assert.equal(candidate.joined, 2);
+  assert.equal(candidate.total, 2);
+  assert.equal(wires(board).length, 0);
+  const saved = await api.decodeBoard(await api.encodeBoard(board));
+  assert.deepEqual(saved.tracks.filter(t => t.netId === netId), [power]);
+  assert.equal(wires(saved).length, 0);
+  assert.deepEqual(input.tracks, [power]);
+});
+
+test('all automatic LED joins are reproducible and the job preserves the four existing findings', async () => {
+  const one = await auto(led);
+  const two = await auto({ ...led, nets: [...led.nets].reverse() });
+  const traces = board => board.tracks.map(({ id, ...shape }) => shape);
+  assert.equal(one.candidate.joined, 3);
+  assert.deepEqual(traces(one.board), traces(two.board));
+  assert.equal(one.candidate.findings.filter(code => code === 'silk-mask').length, 4);
+  assert.deepEqual(wires(one.board), []);
+});
+
+test('partial routing keeps verified work, distinguishes budget and supports stop after a join', async () => {
+  const trapped = { ...barrier, routingRegions: [wall(24, 'both')] };
+  const result = await auto(trapped, { kind: 'remaining' }, { layers: ['top'], maxVisits: 2000 });
+  assert.equal(result.candidate.joined, 1);
+  assert.equal(result.candidate.remaining.length, 2);
+  assert.ok(result.candidate.results.some(r => r.reason === 'Search limit reached'));
+  assert.ok(result.board.tracks.every(t => t.netId === endpoints(led, '5V')[0]));
+  const task = request({ kind: 'remaining' });
+  let stop = false;
+  const partial = await api.runAutoRoute(led, kernel, task, progress => {
+    if (progress.attempted === 1) stop = true;
+  }, () => stop);
+  assert.equal(partial.joined, 1);
+  assert.equal(partial.stopped, true);
+  assert.equal(wires(await api.acceptRoutes(led, task, partial)).length, 2);
+});
+
+test('Sensor joins all three SDA terminals without touching other tracks, vias or the antenna restriction', async () => {
+  const sensor = await api.decodeBoard(await readFile('examples/pcb/mcu-sensor/Sensor.dpn'));
+  const sda = sensor.nets.find(n => n.name === 'SDA').id;
+  const unrelated = t => t.netId !== sda;
+  const input = { ...sensor, tracks: sensor.tracks.filter(unrelated), vias: sensor.vias.filter(unrelated) };
+  assert.equal(wires(input).filter(w => w.netId === sda).length, 2);
+  const result = await auto(input, { kind: 'selected', nets: [sda] });
+  assert.equal(result.candidate.joined, 2, JSON.stringify(result.candidate.results));
+  assert.equal(wires(result.board).length, 0);
+  assert.deepEqual(result.board.tracks.filter(unrelated), input.tracks);
+  assert.deepEqual(result.board.vias.filter(unrelated), input.vias);
+  assert.deepEqual(result.board.routingRegions, sensor.routingRegions);
+  assert.ok(sensor.routingRegions.length > 0);
+});
+
+test('do not accept increased clearance violations, missing coverage or mismatched source versions', async () => {
+  const before = await api.checkBoard(led, kernel);
+  const after = structuredClone(before);
+  after.issues[0].measurement.measured--;
+  assert.throws(() => api.verifyRouteChecks(before, after), /New finding/);
+  assert.throws(() => api.verifyRouteChecks(before, { ...before, coverage: [] }), /Cannot verify/);
+  const { candidate } = await auto(led);
+  await assert.rejects(api.acceptRoutes({ ...led, sourceCircuit: { ...led.sourceCircuit, revision: 55 } },
+    candidate.request, candidate), /out of date/);
+});

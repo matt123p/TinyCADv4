@@ -5107,6 +5107,20 @@ test('PCB preview rejects mismatched pads, routes 5V and restores linked intent'
   await action('Save').click();
   const api = await layoutRuntime();
   await expect.poll(async () => (await api.decodeBoard(await readFile(file))).tracks?.length).toBe(1);
+  const [hand] = (await api.decodeBoard(await readFile(file))).tracks;
+  await action('Connections').click();
+  await action('Auto-route remaining').click();
+  await expect(page.getByText(/2 of 2 connections/)).toBeVisible();
+  await action('Keep routes').click();
+  await expect(canvas.locator('[data-airwire]')).toHaveCount(0);
+  await action('Undo').click();
+  await expect(tracks).toHaveCount(1);
+  await expect(tracks).toHaveAttribute('data-track', hand.id);
+  await action('Redo').click();
+  await expect(page.getByText('No open connections', { exact: true })).toBeVisible();
+  await action('Save').click();
+  await expect.poll(async () => (await api.decodeBoard(await readFile(file))).tracks.length).toBeGreaterThan(2);
+  expect((await api.decodeBoard(await readFile(file))).tracks).toContainEqual(hand);
 });
 
 test('PCB circuit strip follows the source, places its selected symbol and focuses one signal', async ({ page }, info) => {
