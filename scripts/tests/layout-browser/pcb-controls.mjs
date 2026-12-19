@@ -52,7 +52,11 @@ export function pcbMenuName(label) {
 }
 
 export async function pcbMenuItem(workspace, label) {
-  await workspace.getByRole('button', { name: pcbMenuName(label), exact: true }).click();
+  if (await workspace.getAttribute('data-drawing-first') === 'true') {
+    await (await pcbMoreCommand(workspace, pcbMenuName(label))).click();
+  } else {
+    await workspace.getByRole('button', { name: pcbMenuName(label), exact: true }).click();
+  }
   return workspace.page().getByRole('menuitem', { name: label, exact: true });
 }
 

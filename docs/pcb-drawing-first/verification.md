@@ -129,3 +129,23 @@ TINYCAD_TEST_ELECTRON="$PWD/node_modules/electron/dist/Electron.app/Contents/Mac
 ```
 
 TypeScript, 189 PCB tests, 25 project tests, the translation test, the focused drawing and routing runs and the production portable test passed. The wider layout suite exposed additional failures in the previous editor and project workflows. Keep that qualification gate open. A fresh five-person trial, installed builds and a physical trackpad still need independent evidence.
+
+## Milestone 6 · Opt-in and recovery
+
+The preview stays opt-in by request. No participant results are available. The [acceptance record](acceptance.md) separates those observations from browser automation.
+
+Open **More PCB commands → Drawing-first preview** for this window, or use `?workspace=pcb&pcb=drawing` for a new board in the browser. Under **More PCB commands → PCB startup layout**, choose **Use drawing preview at startup** to opt in on this profile. **Use previous layout once** restores the previous editor for the next launch, then the drawing preview returns. **Use previous layout at startup** clears the preference. The browser override `?pcb=previous` also opens the previous editor. No preference or layout information is stored in board files.
+
+- Switching layouts during review discarded the suggestion and preserved the manual track ID and Undo history. Reopening the loose board through each startup setting produced zero writes.
+- A project with a changed R1 value restored its PCB tab in each layout. Both showed the pending circuit change during recovery. The board and schematic remained byte-for-byte unchanged.
+- At 900 × 700, the Board, Copper and Fabrication menus exposed identical labels and enabled states for the same placed two-layer LED board. In both layouts, the overlap case toggled layers, drew a placement area, routing region and zone, edited the area and selected it from the overlapping objects.
+- Production Electron on macOS loaded the local routing worker offline, routed both remaining joins, kept the manual segment through Undo, redid, saved and reopened the mixed board. The checked-in LED reference stayed unchanged. The generator now checks all four original findings and requires a clean result after moving the lettering on a copy.
+
+**Test scope.** The initial six-file Chromium regression run during development had 42 passes and 53 failures. These included old file menu and project navigation expectations, standalone import, geometry selection, zone status, source control, multi-board saves and example workflows. Some of these cases passed on focused reruns after fixes. The initial run is historical and the full regression gate remains open. The following focused run passed all 42 cases. Its count happens to match the earlier pass count. The two runs selected different cases.
+
+```sh
+npm run test:layout:browser -- pcb-autoroute.spec.mjs pcb-drawing.spec.mjs pcb-workspace.spec.mjs project-hierarchy.spec.mjs project-pcb-sync.spec.mjs portable-pcb.spec.mjs \
+  -g 'pcb-autoroute|pcb-drawing|drawing-first|PCB preview|PCB circuit|PCB layout recovery|project-pcb-sync|portable PCB offline in web|releases the idle|opens and edits a standalone|large PCB coordinate|unsupported KiCad|restores project tabs|draws copper objects' --workers=3
+```
+
+The type check, 189 PCB tests, 25 project tests, translation checks and both independent CAM readbacks passed again. The [LED instructions](../../examples/pcb/led-classroom/README.md) describe how to repeat the mixed-routing exercise.

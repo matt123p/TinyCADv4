@@ -584,6 +584,47 @@ for (const target of ['web', 'electron']) {
         await expect(canvas.locator('[data-component]')).toHaveCount(1);
         expect((await api.decodeBoard(await readFile(untitled))).footprints[0].positionNm)
           .toEqual({ x: 34_000_000, y: 14_000_000 });
+
+        // Exercise the production worker bundle offline. Keep the real example
+        // and the new standalone file separate from this disposable copy.
+        await nativeCommand('Board', 'Close board');
+        await expect(editor).toBeHidden();
+        const led = await api.decodeBoard(await readFile('examples/pcb/led-classroom/Reference/LED.dpn'));
+        const mixed = path.join(root, 'Mixed.dpn');
+        const empty = Buffer.from(await api.encodeBoard({ ...led, tracks: [], vias: [] }));
+        await writeFile(mixed, empty);
+        await electron.evaluate(({ dialog }, file) => {
+          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+        }, mixed);
+        await nativeCommand('File', 'Open');
+        await expectTitle('TinyCAD - Mixed.dpn');
+        const action = name => editor.getByRole('button', { name, exact: true });
+        await action('Connections').click();
+        await action('J1 pad 1 bottom').click();
+        await action('R1 pad 1 bottom').click();
+        const copper = canvas.locator('[data-track]');
+        await expect(copper).toHaveCount(1);
+        const hand = await copper.getAttribute('data-track');
+        await action('Auto-route remaining').click();
+        await expect(action('Keep routes')).toBeEnabled();
+        expect(await readFile(mixed)).toEqual(empty);
+        await action('Keep routes').click();
+        await expect(canvas.locator('[data-airwire]')).toHaveCount(0);
+        await action('Undo').click();
+        await expect(copper).toHaveAttribute('data-track', hand);
+        await expect(canvas.locator('[data-airwire]')).toHaveCount(2);
+        await action('Redo').click();
+        await expect(canvas.locator('[data-airwire]')).toHaveCount(0);
+        await nativeCommand('File', 'Save');
+        await expectTitle('TinyCAD - Mixed.dpn');
+        const accepted = await api.decodeBoard(await readFile(mixed));
+        expect(accepted.tracks.some(track => track.id === hand)).toBe(true);
+        expect(accepted.tracks.length).toBeGreaterThanOrEqual(3);
+        await nativeCommand('Board', 'Close board');
+        await expect(editor).toBeHidden();
+        await nativeCommand('File', 'Open');
+        await expect(copper).toHaveCount(accepted.tracks.length);
+        await expect(canvas.locator('[data-airwire]')).toHaveCount(0);
       } else if (target === 'electron') {
         await runPcbCommand('Close board');
         await expect(editor).toBeHidden();

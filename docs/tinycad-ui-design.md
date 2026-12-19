@@ -2,6 +2,12 @@
 
 Use the released TinyCAD v4.1.0 editor as the design reference. Circuit Design, PCB Design and Simulation share its window, commands and drawing conventions. This document owns the shared interface contract. The [project specification](project-specification.md) owns project navigation, modes and file tabs. The [PCB specification](TinyCAD_PCB_Layout_Complete_Specification.md) owns board editing and manufacturing requirements. The [redesign checklist](TODO.md#editor-interface-redesign) tracks delivery.
 
+## Drawing-first PCB preview
+
+During [qualification](pcb-drawing-first/acceptance.md), **More PCB commands → Drawing-first preview** changes the current window. **PCB startup layout** in that menu sets the local preference, including an option to use the previous layout for one launch. The previous layout remains the default.
+
+The [preview](pcb-drawing-first/pcb-drawing-first.md) starts on the board with parts and pad gestures available immediately. It keeps the shared file commands, active-editor shortcuts and drawing conventions. Files, layers and objects open on demand and can be pinned. Specialist commands remain available under Board, Copper and Fabrication. Review circuit changes explicitly. Review and accept suggested routes before they can enter the document. No introductory dialog is required.
+
 ## What v4.1.0 does
 
 The reference is Git tag `v4.1.0` at `0c107ff46544aaefdd21a4b53304734f679822a7`. Inspect the tag when auditing, since current files include branch changes. For example, run `git show v4.1.0:src/components/svg/Sheet.tsx`.

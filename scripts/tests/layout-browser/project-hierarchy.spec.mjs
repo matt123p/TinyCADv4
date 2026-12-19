@@ -5270,3 +5270,42 @@ test('PCB preview rejects a new source version at Keep before the next poll', as
   await expect(canvas.locator('[data-airwire]')).toHaveCount(1);
   expect(writes).toEqual([]);
 });
+
+test('PCB layout recovery keeps the project circuit and board unchanged for one launch', async ({ page }, info) => {
+  const { file, original, writes } = await openLedProject(page, info, true);
+  const source = path.join(path.dirname(file), 'LED.dzn');
+  const api = await layoutRuntime();
+  const drawing = await api.decodeDrawing(await readFile(source));
+  drawing.sheets[0].items.find(i => i.unitId && i.text[0].value === 'R1')
+    .text.find(t => t.description === 'Value').value = '470';
+  const changed = await api.encodeDrawing(drawing, 'zip-v1');
+  await writeFile(source, changed);
+  const action = name => page.getByRole('button', { name, exact: true });
+  const item = name => page.getByRole('menuitem', { name, exact: true });
+  const startup = async label => {
+    await action('More PCB commands').click();
+    await item('PCB startup layout').click();
+    await item(label).click();
+  };
+  await action('LED.dpn').dblclick();
+  await expect(page.locator('.pcb-action-line')).toContainText('Circuit changes available');
+  await startup('Use drawing preview at startup');
+  await startup('Use previous layout once');
+  const launch = async () => {
+    await page.goto(app.baseURL);
+    await page.waitForFunction(() => !!window.hierarchyTestMenu);
+    // Startup restores the active project file. A second Open Project would
+    // replace the workspace under test.
+    await expect(page.getByRole('img', { name: 'Board layout', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await launch();
+  await expect(action('Fit board')).toBeVisible();
+  await expect(page.locator('.pcb-editor-message').filter({ hasText: 'Circuit changes available' })).toBeVisible();
+  await launch();
+  await expect(page.locator('.pcb-action-line')).toContainText('Circuit changes available');
+  await expect(action('Place J1')).toBeVisible();
+  expect(await readFile(file)).toEqual(original);
+  expect(await readFile(source)).toEqual(Buffer.from(changed));
+  expect(writes).toEqual([]);
+});

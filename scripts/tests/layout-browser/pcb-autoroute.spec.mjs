@@ -309,3 +309,92 @@ test('measure checked preview, drawing updates and cancellation in a real worker
   console.log('LED timing', JSON.stringify(data));
   await info.attach('routing-timings', { body: JSON.stringify({ ...data, updates }), contentType: 'application/json' });
 });
+
+test('opt in, recover a loose board for one launch and restore the preview with no writes', async ({ page }) => {
+  const storage = await openBoard(page);
+  const item = name => page.getByRole('menuitem', { name, exact: true });
+  const more = button(page, 'More PCB commands');
+  const startup = async label => {
+    await more.click();
+    await item('PCB startup layout').click();
+    await item(label).click();
+  };
+  const reopen = async () => {
+    await page.goto(app.baseURL);
+    await button(page, 'File').click();
+    await item('Open File').click();
+    await expect(page.locator('[data-airwire]')).toHaveCount(3);
+  };
+  await startup('Use drawing preview at startup');
+  await reopen();
+  await expect(button(page, 'Connections')).toBeVisible();
+  await startup('Use previous layout once');
+  await reopen();
+  await expect(button(page, 'Fit board')).toBeVisible();
+  await expect(button(page, 'Connections')).toHaveCount(0);
+  await reopen();
+  await expect(button(page, 'Connections')).toBeVisible();
+  await startup('Use previous layout at startup');
+  await reopen();
+  await expect(button(page, 'Fit board')).toBeVisible();
+  expect(storage.writes()).toBe(0);
+  expect((await storage.file()).boardId).toBe(led.boardId);
+});
+
+test('switching layouts discards only the proposal and preserves the session and Undo', async ({ page }) => {
+  const storage = await openBoard(page);
+  const more = button(page, 'More PCB commands');
+  const item = name => page.getByRole('menuitem', { name, exact: true });
+  await button(page, 'J1 pad 1 bottom').click();
+  await button(page, 'R1 pad 1 bottom').click();
+  const track = page.locator('[data-track]');
+  await expect(track).toHaveCount(1);
+  const hand = await track.getAttribute('data-track');
+  await button(page, 'Auto-route remaining').click();
+  await expect(button(page, 'Keep routes')).toBeVisible();
+  await more.click();
+  await item('Previous PCB layout').click();
+  await expect(button(page, 'Fit board')).toBeVisible();
+  await expect(track).toHaveAttribute('data-track', hand);
+  await expect(page.locator('[data-auto-route-preview]')).toHaveCount(0);
+  await more.click();
+  await item('Drawing-first preview').click();
+  await expect(button(page, 'Connections')).toBeVisible();
+  await expect(track).toHaveAttribute('data-track', hand);
+  await button(page, 'Undo').click();
+  await expect(page.locator('[data-airwire]')).toHaveCount(3);
+  await expect(track).toHaveCount(0);
+  expect(storage.writes()).toBe(0);
+});
+
+test('Board, Copper and Fabrication retain their commands and availability in both layouts', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const storage = await openBoard(page);
+  const more = button(page, 'More PCB commands');
+  const item = name => page.getByRole('menuitem', { name, exact: true });
+  const inventory = async preview => {
+    const result = {};
+    for (const name of ['Board', 'Copper', 'Fabrication']) {
+      if (preview) {
+        await more.click();
+        await item(name).click();
+      } else {
+        await button(page, name).click();
+      }
+      const menu = page.getByRole('menu').last();
+      await expect(menu).toBeVisible();
+      result[name] = await menu.getByRole('menuitem').evaluateAll(nodes =>
+        nodes.map(n => [n.textContent, n.getAttribute('aria-disabled') === 'true']));
+      expect(result[name].length).toBeGreaterThan(2);
+      await page.keyboard.press('Escape');
+      if (preview) await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+    return result;
+  };
+  const drawing = await inventory(true);
+  await more.click();
+  await item('Previous PCB layout').click();
+  expect(await inventory(false)).toEqual(drawing);
+  expect(storage.writes()).toBe(0);
+});

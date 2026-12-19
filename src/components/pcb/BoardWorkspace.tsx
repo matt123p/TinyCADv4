@@ -1,4 +1,4 @@
-import { panelPinned, pinBoardPanel } from '../../io/boardDrawingMode';
+import { boardStartup, clearBoardOverride, panelPinned, pinBoardPanel, saveBoardStartup } from '../../io/boardDrawingMode';
 import { RouteReview } from './RouteReview';
 import type { OpenConnection } from '../../pcb/autoRoutePlan';
 import type { RoutingEdit } from '../../pcb/autoRouteCandidate';
@@ -227,6 +227,15 @@ export default function BoardWorkspace({
   const placementTool = placing?.source === board ? placing.id : undefined;
   const placementBoard = placementTool && placing.draft || board;
   const [shelfClosed, setShelfClosed] = useState(false);
+  const [startup, setStartup] = useState(boardStartup);
+  function chooseStartup(value: typeof startup) {
+    if (!saveBoardStartup(value)) {
+      setError('Startup preference unavailable. You can still switch the layout in this window.');
+      return;
+    }
+    clearBoardOverride();
+    setStartup(value);
+  }
   const [details, setDetails] = useState(() => drawingFirst && panelPinned('objects'));
   const [pinned, setPinned] = useState(() => ({
     layers: panelPinned('layers'), files: panelPinned('files'), objects: panelPinned('objects'),
@@ -2879,9 +2888,30 @@ export default function BoardWorkspace({
                 {showRulers ? 'Hide rulers' : 'Show rulers'}
               </MenuItem>
               <MenuDivider />
-              <MenuItem onClick={() => onDrawingFirst?.(!drawingFirst)}>
+              <MenuItem disabled={busy || !!trackEdit || !!deletionDraft || !!cleanup || !!textEditor}
+                onClick={() => {
+                  finishDrawingAction();
+                  setShowConnections(false);
+                  setDetails(false);
+                  setGuideOpen(false);
+                  onDrawingFirst?.(!drawingFirst);
+                  requestAnimationFrame(() => boardCanvas.current?.focus());
+                }}>
                 {drawingFirst ? 'Previous PCB layout' : 'Drawing-first preview'}
               </MenuItem>
+              <Menu>
+                <MenuTrigger disableButtonEnhancement><MenuItem>PCB startup layout</MenuItem></MenuTrigger>
+                <MenuPopover><MenuList>
+                  <MenuItem disabled={startup === 'drawing'} onClick={() => chooseStartup('drawing')}>
+                    Use drawing preview at startup
+                  </MenuItem>
+                  <MenuItem disabled={startup === 'previous'} onClick={() => chooseStartup('previous')}>
+                    Use previous layout at startup
+                  </MenuItem>
+                  {startup !== 'previous' && <MenuItem disabled={startup === 'previous-once'}
+                    onClick={() => chooseStartup('previous-once')}>Use previous layout once</MenuItem>}
+                </MenuList></MenuPopover>
+              </Menu>
               {!drawingFirst && <MenuItem onClick={() => {
                 guideReturnFocus.current = guideToggle.current;
                 setGuideOpen(true);

@@ -6,6 +6,9 @@ The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md), [p
 
 **[Drawing-first implementation](pcb-drawing-first/pcb-drawing-first-implementation.md)**
 
+- [x] [Compare command availability and overlap picking, verify startup opt-in and one-launch recovery for both file types and reopen mixed routing offline in Electron.](pcb-drawing-first/verification.md#milestone-6--opt-in-and-recovery)
+- [ ] Complete the [acceptance record](pcb-drawing-first/acceptance.md) before considering a default switch.
+
 - [x] Check the drawing preview at both sizes, one-click J1 placement, stable camera on Track, removable placement previews, body dragging, drilling and outline resize. [Test evidence](pcb-drawing-first/verification.md#milestone-2--drawing-and-placement)
 - [x] Verify [local automatic routing](../scripts/tests/pcb-autoroute.test.mjs) on off-grid LED pads, opposite-side keepouts, a required via and a reusable locked via.
 - [x] Verify [manual drawing](pcb-drawing-first/verification.md#milestone-3--manual-connections), free-pad intent, linked-net rejection and deletion reopening a connection.

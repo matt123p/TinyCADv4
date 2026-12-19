@@ -1,4 +1,4 @@
-import { drawingFirstEnabled } from '../../io/boardDrawingMode';
+import { drawingFirstEnabled, reviewCircuitChanges } from '../../io/boardDrawingMode';
 import type { BoardWorkspaceDocument } from '../../io/boardWorkspace';
 import { isBoardFile } from '../../../shared/drawingFiles';
 import type { useOpenBoards } from '../../io/useOpenBoards';
@@ -286,9 +286,9 @@ export default function ProjectWorkspace({
     setBoardFocus(true);
   }
 
+  const explicitReview = reviewCircuitChanges();
   useEffect(() => {
-    if (!root) return;
-    if (drawingFirstEnabled()) return;
+    if (!root || explicitReview) return;
     // The visible editor handles its own refresh status. Keep other open PCBs in sync too.
     const refresh = () => {
       const { tabs, activeId } = boards.get();
@@ -304,7 +304,7 @@ export default function ProjectWorkspace({
       unsubscribe();
       window.removeEventListener(projectFilesChanged, refresh);
     };
-  }, [root, boards.get]);
+  }, [root, boards.get, explicitReview]);
 
   const projectBoardsBusy = () => projectBoards.some(({ document }) => document.session.busy);
   const projectBoardsDirty = () => projectBoards.some(({ document }) => document.session.dirty);

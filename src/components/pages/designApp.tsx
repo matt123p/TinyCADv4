@@ -1,5 +1,5 @@
 import { newProjectBoard } from '../../io/projectMode';
-import { drawingFirstEnabled, panelPinned } from '../../io/boardDrawingMode';
+import { changeBoardLayout, drawingFirstEnabled, panelPinned } from '../../io/boardDrawingMode';
 import { useOpenBoards } from '../../io/useOpenBoards';
 import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
@@ -391,10 +391,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
                 <BoardWorkspace key={activeBoard.id + ':' + activeBoard.mount} {...activeBoard.document}
                   drawingFirst={drawingFirst}
                   onDrawingFirst={enabled => {
-                    const url = new URL(window.location.href);
-                    if (enabled) url.searchParams.set('pcb', 'drawing');
-                    else url.searchParams.delete('pcb');
-                    window.history.replaceState(window.history.state, '', url);
+                    changeBoardLayout(enabled);
                     setDrawingFirst(enabled);
                   }}
                   browserVisible={showBrowser}

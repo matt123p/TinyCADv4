@@ -1,6 +1,6 @@
 # Classroom LED board
 
-Open `Exercise/LED.tcproject` to place and route a 5 V LED indicator. The project contains the schematic and a two-layer board with the three device mappings already applied. Open `Reference/LED.tcproject` to compare with a placed and routed version. Copy the entire project folder before editing. The boards embed their footprints and STEP models for offline use.
+Open the `Exercise` folder as a project to place and route a 5 V LED indicator. The project contains the schematic and a two-layer board with the three device mappings already applied. Open the `Reference` folder to compare with a placed and routed version. Copy the entire project folder before editing. The boards embed their footprints and STEP models for offline use.
 
 | Reference | Part | Reference placement (X, Y, rotation) | Assembly check |
 | --- | --- | --- | --- |
@@ -10,12 +10,13 @@ Open `Exercise/LED.tcproject` to place and route a 5 V LED indicator. The projec
 
 1. Open **LED.dzn** and trace the three nets. **5V** joins J1.1 to R1.1, **LED_A** joins R1.2 to D1.2, and **GND** joins D1.1 to J1.2.
 2. Open the **LED operating point** sheet and choose **Run**. The two measurements show forward voltage and the series current through R1. The reference model gives about 1.903 V and 9.39 mA at 330 Ω. Change the **Value** field of R1 to `470` and run again. The current should drop to about 6.63 mA. Restore `330` before working with the reference PCB. The simulation uses TinyCAD’s built-in DC Source V1 set to 5 V and an illustrative red LED model. J1 is the physical power connector. R1 and D1 use artwork from the bundled SPICE essentials library. D1 retains the PCB footprint’s cathode on pin 1.
-3. Open **LED.dpn**, then choose **First board guide** under **More PCB commands** to open the **First board guide**. Confirm the 40 × 22 mm outline and the classroom fabrication profile. Preview each footprint in **Unplaced components**, then use the coordinates in the table to place it on the top side.
-4. Use 0.50 mm top-layer tracks. Join J1.1 to R1.1 and R1.2 to D1.2. Join J1.2 to D1.1 along the far side of those two tracks, with waypoints near (7, 16) and (31.25, 16) mm. The schematic labels this return `GND`, and the board lists it as net `0`.
-5. Run design checks. Follow each finding to its object. Open **Fabrication → Manufacturing preview** and inspect both copper layers, the outline, and all six drill openings.
-6. Print the assembly drawing at 100% and measure its 10 mm mark. Compare the actual parts against the printed pattern before ordering or assembling a physical sample.
+3. Open **LED.dpn**. Choose **More PCB commands → Drawing-first preview** if the part strip is hidden. Pick J1, press **R** once, then click the board. Place R1 and D1 the same way with the rotations in the table. Use **Details** for exact positions.
+4. Click J1.1 and then R1.1 to draw 5V. Choose **Connections → Auto-route remaining**. Inspect the two proposed joins and choose **Keep routes**. Undo once to leave just the power track. Redo to restore both joins, save and reopen.
+5. To draw everything by hand instead, join R1.2 to D1.2. Join J1.2 to D1.1 with bends near (7, 16) and (31.27, 16) mm. The circuit labels this return `GND` and the board lists it as net `0`. The reference uses 0.50 mm top-layer tracks.
+6. Choose **Check board**. The supplied reference has four silkscreen clearance findings even with every pad connected. Select a finding, drag the reference lettering away from the solder-mask openings and recheck. Repeat for the remaining findings. In **Make**, inspect both copper layers, the outline and all six drill openings.
+7. Print the assembly drawing at 100% and measure its 10 mm mark. Compare the actual parts against the printed pattern before ordering or assembling a physical sample.
 
-The reference passes TinyCAD's implemented geometry, connectivity, parity, and fabrication checks. Its operating point was checked with the native ngspice engine. Physical board and print qualification are pending.
+The supplied reference is an exercise with unresolved artwork findings. Its operating point was checked with the native ngspice engine. Physical board and print qualification are pending.
 
 Regenerate the two folders and recheck their reference output from the repository root.
 
@@ -25,11 +26,13 @@ node scripts/pcb/led-classroom-project.mjs /tmp/tinycad-led-lesson
 
 Add `--verify-native` when the native ngspice engine has been built. This also checks both measurements against the model and the 5 V supply.
 
-## Verify the browser workflow
+## Verify drawing and manufacturing output
 
-The browser acceptance test copies the lesson and completes it in a fresh Chromium session with network and library requests blocked. It saves the routed board and downloads its CAM preview. Gerbonara 1.6.3 checks the downloaded outline, six plated drills, top-layer connections, isolated bottom-layer lands, fitted components and file hashes. The read-back also checks that the assembly drawing marks the LED cathode and connector pin 1 and keeps the resistor unmarked.
+The browser tests exercise placement and manual routing on the project and mixed routing on a copy of the placed board. The CAM test verifies the four findings, moves the lettering on temporary copies, independently routes each copy and checks both releases with Gerbonara 1.6.3. Set `PYTHON` to a Python executable with Gerbonara installed.
 
 ```sh
-npm run test:layout:browser -- project-hierarchy.spec.mjs --grep 'completes the classroom LED'
-python3 scripts/pcb/check-cam-preview.py --classroom-led "$(find .tmp/layout-browser-results -name led-cam-preview.zip -print -quit)"
+npm run test:layout:browser -- project-hierarchy.spec.mjs pcb-autoroute.spec.mjs -g 'PCB preview|manual 5V|Check groups'
+node scripts/pcb/check-routing-cam.mjs
 ```
+
+See the [verification log](../../../docs/pcb-drawing-first/verification.md) for the measured results and remaining platform checks.

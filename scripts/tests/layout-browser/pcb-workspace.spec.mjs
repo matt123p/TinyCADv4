@@ -845,7 +845,12 @@ test('picks across visible unlocked layers and provides bulk layer controls', as
   await expect(canvas.locator('[data-board-artwork-index="0"] > line').first()).toHaveAttribute('x1', '6000');
 });
 
-test('draws copper objects and previews Components and overlap picker selections', async ({ page }) => {
+for (const preview of [false, true]) {
+  test((preview ? 'drawing-first ' : '') + 'draws copper objects and previews Components and overlap picker selections',
+    async ({ page }) => checkCopperObjects(page, preview));
+}
+
+async function checkCopperObjects(page, preview) {
   const api = await layoutRuntime();
   const fixture = { ...placementFixture(api), nets: [{ id: crypto.randomUUID(), name: 'Supply' }] };
   await page.addInitScript((bytes) => {
@@ -853,11 +858,14 @@ test('draws copper objects and previews Components and overlap picker selections
       name: 'Copper.dpn', getFile: async () => new File([Uint8Array.from(bytes)], 'Copper.dpn'),
     }];
   }, [...await api.encodeBoard(fixture)]);
-  await page.goto(app.baseURL);
+  await page.goto(app.baseURL + (preview ? '?pcb=drawing' : ''));
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const board = page.getByRole('region', { name: 'PCB layout', exact: true });
   const canvas = board.getByRole('img', { name: 'Board layout' });
+  if (preview) {
+    for (const name of ['Layers', 'Objects']) await (await pcbMoreCommand(board, name)).click();
+  }
   const layers = page.getByRole('region', { name: 'Layers', exact: true });
   const topCopper = layers.getByRole('button', { name: 'Show Top copper', exact: true });
   await layers.getByText('Manufacturing layers', { exact: true }).click();
@@ -911,7 +919,7 @@ test('draws copper objects and previews Components and overlap picker selections
   await pickedArea.click();
   await expect(picker).toBeHidden();
   await expect(board.getByRole('form', { name: 'Placement area properties' })).toBeVisible();
-});
+}
 
 test('moves footprint references and places text on PCB silkscreen and copper', async ({ page }) => {
   const api = await layoutRuntime();

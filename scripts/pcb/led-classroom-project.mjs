@@ -535,7 +535,16 @@ const first = await api.prepareCamPreview(reference, kernel, circuit);
 const second = await api.prepareCamPreview(reference, kernel, circuit);
 assert.equal(first.report.schematic.state, 'current');
 assert.equal(first.drills.length, 6);
-assert.deepEqual(first.report.issues, []);
+// Preserve the original artwork as an exercise in locating real findings.
+// Also require zero issues when just those references are moved clear.
+assert.deepEqual(first.report.issues.map(issue => issue.code), Array(4).fill('silk-mask'));
+const corrected = {
+  ...reference,
+  requiredFeatures: [...new Set([...reference.requiredFeatures, 'footprint-reference-position'])],
+  footprints: reference.footprints.map(f => ({ ...f, referencePositionNm: point(0, 4) })),
+};
+const rechecked = await api.prepareCamPreview(corrected, kernel, circuit);
+assert.deepEqual(rechecked.report.issues, []);
 for (const [file, data] of Object.entries(first.files)) {
   if (file !== 'checks.json') assert.equal(second.files[file], data, file);
 }
@@ -564,5 +573,5 @@ for (const [name, board] of [
   );
 }
 console.log(
-  'Verified three intended nets, six drills and repeatable copper and assembly outputs.',
+  'Verified three nets, six drills and repeatable outputs. Four artwork findings remain in Reference and clear on the corrected copy.',
 );

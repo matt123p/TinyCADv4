@@ -21,7 +21,8 @@ The [HTML study](prototype.html) illustrates manual interactions. The local rout
 - [x] **B** · Single connection review
 - [x] **C** · Selected and remaining connections
 - [x] **5** · [Sensor rules, finding repair and independent CAM readback](verification.md#milestone-5--inspect-correct-and-verify). Remaining platform and regression checks are tracked below.
-- [ ] **6** · Default switch after acceptance
+- [x] **6 · Qualification** · [Profile opt-in, one-launch recovery, command comparison and production routing](verification.md#milestone-6--opt-in-and-recovery)
+- [ ] **6 · Default switch** · Deferred by request. Keep the preview opt-in and both layouts available pending [acceptance](acceptance.md).
 
 ## Delivery order
 
@@ -146,7 +147,10 @@ The initial implementation runs locally with no external executable. Later adapt
 - [x] Verify a translated toolbar at 900 × 700, pin and unpin Layers across reloads, keyboard placement and routing, field undo, and active editor shortcuts.
 - [x] Exercise native New, Open, Save and Close in production Electron on macOS. Confirm exact portable board bytes and embedded models.
 - [x] Measure LED and Sensor routes, preview latency and cancellation. [Measurements and commands](verification.md#measurements-on-the-development-machine)
-- [ ] Complete the wider layout regressions and verify specialist commands in the preview, including all overlapping-object and project workflows.
+- [x] Compare the available Board, Copper and Fabrication commands on the placed LED sample at 900 × 700. Verify overlapping object selection, layer controls, placement areas, routing regions and zones in both layouts.
+- [x] Exercise mixed manual and automatic routing offline in the production Electron renderer through Undo, Redo, Save and reopen.
+- [x] Offer per-profile opt-in and previous-layout recovery for one launch. Verify loose and project files survive recovery with no writes. Update the worked LED example and shared editor contract.
+- [ ] Resolve remaining wider layout regressions and verify the rest of the specialist commands and project workflows.
 
 - [ ] **Tools and precision.** Put width, routing side and active action near the drawing. Offer exact position, locks and properties on selection. Make layers, objects, project files and libraries available on demand and pinnable. Retain overlap picking, cutouts, zones, keepouts, jumpers, measurements, rule editing, footprint editing, imports and existing specialist operations from the inventory.
 - [x] **Check and Make.** Group [findings](../../src/pcb/boardFindings.ts) by fixable object. Select a finding to locate the geometry, show measured and required values, act and recheck. Retain unknown, limited, waived and stale states. Keep diagnostic export separate. Confirm that unaccepted copper cannot reach files, reports, CAM, history or the schematic.

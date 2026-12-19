@@ -8,7 +8,7 @@ import { buildHierarchicalCircuitSnapshot } from '../pcb/hierarchicalSnapshot';
 import type { BoardDocument } from '../pcb/board';
 import { decodeBoard, encodeBoard } from '../pcb/boardCodec';
 import { editableBoardWorkspace, newStandaloneBoard, newBoard } from './boardWorkspace';
-import { drawingFirstEnabled } from './boardDrawingMode';
+import { reviewCircuitChanges } from './boardDrawingMode';
 import type { BoardWorkspaceSession } from './boardWorkspace';
 import { projectRequest } from './projects';
 import { projectFilesChanged } from './projectStorage';
@@ -77,14 +77,14 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
   const schematics = project?.entries.filter(({ kind }) => kind === 'schematic') ?? [];
   const legacySource = schematics.find(({ id }) => id === (association?.schematic ?? initial.sourceCircuit?.documentId));
   const source = (board: BoardDocument) => board.circuitLink ?? legacySource?.path ??
-    (drawingFirstEnabled() ? Object.values(board.appliedCircuit?.sources ?? {})
+    (reviewCircuitChanges() ? Object.values(board.appliedCircuit?.sources ?? {})
       .find(s => s.documentId === board.sourceCircuit?.documentId && s.instancePath.length === 0)?.documentPath : undefined);
 
   async function verify(read: CircuitRead) {
     const versions = await Promise.all(read.files.map(({ id }) => projectRequest({ operation: 'fingerprint', id })));
     return read.files.every(({ version, live, id }, index) => {
       if (version !== versions[index]) return false;
-      if (!drawingFirstEnabled() || !isDrawingFile(id)) return true;
+      if (!reviewCircuitChanges() || !isDrawingFile(id)) return true;
       const current = context.live?.(id);
       return current?.revision === live?.revision && current?.drawing === live?.drawing;
     });
@@ -97,7 +97,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
     const files: Version[] = [];
     async function readFile(id: string) {
       const entry = await projectRequest({ operation: 'read', id });
-      files.push({ id, version: entry.version, live: drawingFirstEnabled() ? context.live?.(id) : undefined });
+      files.push({ id, version: entry.version, live: reviewCircuitChanges() ? context.live?.(id) : undefined });
       return entry.data;
     }
     if (isNetlist(path)) {
@@ -172,14 +172,14 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
     const board = session.board;
     const path = source(board);
     if (!path || session.busy || !context.active()) return;
-    if (!force && checked?.board === board && !!checked.result.stamp === drawingFirstEnabled() &&
+    if (!force && checked?.board === board && !!checked.result.stamp === reviewCircuitChanges() &&
         await verify(checked.circuit)) return checked.result;
 
     let circuit = await read(board, path);
     if (!await verify(circuit) || !context.active() || session.board !== board || session.busy) return;
     if (board.appliedCircuit && board.appliedCircuit.documentId !== circuit.snapshot.documentId)
       return { message: 'The linked source has a different circuit identity. Review it to update the link.', review: true };
-    if (drawingFirstEnabled()) {
+    if (reviewCircuitChanges()) {
       const review = await previewCircuitEco(board, board.appliedCircuit, circuit.snapshot, {
         loadKernel: projectPcbKernel, allowBackAnnotation: false,
       });
@@ -207,7 +207,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
             return { message: 'Save or close the schematic before applying PCB reference changes.' };
           const annotation = applyBackAnnotation(schematic.drawing, board, applied, circuit.snapshot);
           const data = await encodeDrawing(annotation.drawing, /\.dzn$/i.test(path) ? 'zip-v1' : 'xml');
-          if (!await verify(circuit) || drawingFirstEnabled() || !context.active() || !context.canWriteSchematic(id) ||
+          if (!await verify(circuit) || reviewCircuitChanges() || !context.active() || !context.canWriteSchematic(id) ||
               session.board !== board || session.busy) return;
           await projectRequest({
             operation: 'write', id, name: path.split('/').pop(),
@@ -231,7 +231,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
       checked = { board, circuit, result };
       return result;
     }
-    if (!await verify(circuit) || drawingFirstEnabled() || !context.active() || session.board !== board || session.busy) return;
+    if (!await verify(circuit) || reviewCircuitChanges() || !context.active() || session.board !== board || session.busy) return;
     const updated = applyCircuitEco(board, review, { allowUnassigned: true });
     if (updated !== board) {
       const saveAutomatically = !session.dirty && !!board.circuitLink;
@@ -260,7 +260,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
       async refresh(force = false) {
         if (force && running) await running;
         running ??= sync(force).catch((error) => ({
-          message: (drawingFirstEnabled() ? 'Snapshot · ' : '') + (error instanceof Error ? error.message : String(error)),
+          message: (reviewCircuitChanges() ? 'Snapshot · ' : '') + (error instanceof Error ? error.message : String(error)),
         })).finally(() => { running = undefined; });
         return running;
       },
