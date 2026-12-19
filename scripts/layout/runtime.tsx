@@ -160,3 +160,6 @@ export { buildDeck } from '../../src/simulation/deck';
 export { checkSpiceComponents } from '../../src/simulation/diagnostics';
 export { deviceSignal, resolvedSignals } from '../../src/simulation/signals';
 export { vectorUnit } from '../../src/simulation/resultStore';
+export { searchConnection } from '../../src/pcb/autoRouteSearch';
+export { boardAirwires } from '../../src/pcb/boardAirwires';
+export { checkBoard } from '../../src/pcb/boardChecks';

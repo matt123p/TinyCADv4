@@ -17,7 +17,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 - [x] **2** · Drawing and placement. [Screenshots and five interaction checks](verification.md#milestone-2--drawing-and-placement)
 - [ ] **3** · Checked manual routing
 - [ ] **4** · Circuit integration
-- [ ] **A** · Local routing engine
+- [x] **A** · Local routing engine
 - [ ] **B** · Single connection review
 - [ ] **C** · Selected and remaining connections
 - [ ] **5** · Advanced tools and qualification
@@ -110,10 +110,10 @@ This is example copy. Show a named obstruction only when the engine can identify
 
 I used the listed order, top copper only, 0.50 mm width, the board's resolved net rules and the other pads and previously added tracks as obstacles. Same-net plated holes were excluded from track obstacles for this example. The result had 11 segments, no vias and zero open connections after an in-memory encode/decode round trip. **Four `silk-mask` findings remained.** The unmodified reference also returned four when checked without a live project source. Investigate this separately before using it as a clean release fixture. The experiment establishes feasibility on these placements. The short final segment is only a fixture-specific technique.
 
-- [ ] Create `scripts/tests/pcb-autoroute.test.mjs`. Reproduce the three cases above, then rotate, flip and translate parts. Compare exact endpoints and physical connections. Avoid assertions on incidental segment IDs or visit counts.
-- [ ] Extract common clearance preparation from [manual routing](../../src/pcb/manualBoardRouting.ts). Apply [net and pair rules](../../src/pcb/boardRules.ts), regional clearances, outlines, cutouts, mounting clearances, protected copper, routing regions and fabrication limits. Give tracks and vias distinct checks. A track may reach its own plated pad. A new drill may not occupy that hole.
-- [ ] Try a direct legal leg and both simple bend orders first. For grid search, generate a bounded set of legal entry and exit legs from true pad, via or track geometry. Check each leg, including layer and contact, with the manual engine. Keep exact nanometre coordinates. Never move a pad to fit the search grid.
-- [ ] Use a single permitted layer when required. On two-layer boards prefer fewer vias and bends, reuse valid plated connections and honour a no-new-vias setting. Reject unsupported hard constraints or explicitly exclude the affected scope before starting. Never silently relax a width, clearance, keepout or lock.
+- [x] Create `scripts/tests/pcb-autoroute.test.mjs`. Reproduce the three cases above, then rotate, flip and translate parts. Compare exact endpoints and physical connections. Avoid assertions on incidental segment IDs or visit counts.
+- [x] Extract common clearance preparation from [manual routing](../../src/pcb/manualBoardRouting.ts). Apply [net and pair rules](../../src/pcb/boardRules.ts), regional clearances, outlines, cutouts, mounting clearances, protected copper, routing regions and fabrication limits. Give tracks and vias distinct checks. A track may reach its own plated pad. A new drill may not occupy that hole.
+- [x] Try a direct legal leg and both simple bend orders first. For grid search, generate a bounded set of legal entry and exit legs from true pad, via or track geometry. Check each leg, including layer and contact, with the manual engine. Keep exact nanometre coordinates. Never move a pad to fit the search grid.
+- [x] Use a single permitted layer when required. On two-layer boards prefer fewer vias and bends, reuse valid plated connections and honour a no-new-vias setting. Reject unsupported hard constraints or explicitly exclude the affected scope before starting. Never silently relax a width, clearance, keepout or lock.
 
 ### B · Deliver one safe suggestion
 

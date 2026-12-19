@@ -43,7 +43,7 @@ function requireTrackWidth(widthNm: number, rules: RouteRules) {
       : 'Track width is above the board maximum.');
 }
 
-function existingLayerConnection(
+export function existingLayerConnection(
   existing: ReturnType<typeof boardCopperGeometry>,
   position: BoardPoint,
   netId: string,
@@ -72,7 +72,7 @@ function existingLayerConnection(
   ).some((region) => contains(region) && regionsTouch(region, opening)));
 }
 
-function routeClearance(
+export function routeClearance(
   board: BoardDocument,
   netId: string,
   kernel: PolygonKernel,

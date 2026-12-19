@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { layoutRuntime } from '../lib/layout-runtime.mjs';
+
+const api = await layoutRuntime();
+const binary = await readFile('node_modules/clipper2-wasm/dist/umd/clipper2z.wasm');
+const kernel = await api.loadPolygonKernel(binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength));
+const sample = await api.decodeBoard(await readFile('examples/pcb/led-classroom/Reference/LED.dpn'));
+const led = { ...sample, tracks: [], vias: [] };
+
+function endpoints(board, name, endLayer = 'top') {
+  const net = board.nets.find(n => n.name === name);
+  const contacts = api.boardCopperGeometry(board).features.filter(f => f.netId === net.id && f.terminalId);
+  const sorted = contacts.filter(f => f.layerId === 'top').sort((a,b) => a.anchor.x - b.anchor.x);
+  const end = contacts.find(f => f.terminalId === sorted[1].terminalId && f.layerId === endLayer);
+  const point = f => ({ featureId: f.id, position: f.anchor });
+  return [net.id, point(sorted[0]), point(end)];
+}
+
+test('all three classroom joins reach exact pads on one layer, survive reload and retain artwork findings', async () => {
+  let board = led;
+  for (const [i, name] of ['5V', 'LED_A', '0'].entries()) {
+    const pair = endpoints(board, name);
+    assert.notEqual((pair[2].position.x - pair[1].position.x) % 250000, 0);
+    const result = api.searchConnection(board, kernel, ...pair, { layers: ['top'], widthNm: 500000 });
+    assert.equal(result.status, 'routed');
+    assert.deepEqual(result.path[0].position, pair[1].position);
+    assert.deepEqual(result.path.at(-1).position, pair[2].position);
+    assert.ok(result.path.every(node => node.layer === 'top'));
+    board = result.board;
+    assert.equal(api.boardAirwires(board, kernel).length, 2 - i);
+  }
+  assert.equal(led.tracks.length, 0);
+  const reopened = await api.decodeBoard(await api.encodeBoard(board));
+  assert.equal(api.boardAirwires(reopened, kernel).length, 0);
+  assert.equal(reopened.vias.length, 0);
+  const report = await api.checkBoard(reopened, kernel);
+  assert.equal(report.issues.filter(issue => issue.code === 'silk-mask').length, 4);
+  assert.deepEqual(report.issues.map(f => f.code).sort(), (await api.checkBoard(sample, kernel)).issues.map(f => f.code).sort());
+});
+
+test('flipped, turned and translated devices connect by identity, independent of reference and net order', () => {
+  const board = { ...led, nets: [...led.nets].reverse(),
+    components: led.components.map((part, i) => ({ ...part, reference: 'P' + (10 + i) })),
+    footprints: led.footprints.map((part, i) => ({ ...part, side: 'bottom', rotationMicrodegree: 90e6,
+      positionNm: { x: part.positionNm.x + 123456 + i, y: part.positionNm.y + 1000001 } })) };
+  const pair = endpoints(board, '5V');
+  const result = api.searchConnection(board, kernel, ...pair);
+  assert.equal(result.status, 'routed');
+  assert.deepEqual(result.path[0].position, pair[1].position);
+  assert.deepEqual(result.path.at(-1).position, pair[2].position);
+  assert.equal(api.boardAirwires(result.board, kernel).length, 2);
+});
+
+function wall(x, side) {
+  const at = (dx,y) => ({ x: (x + dx) * 1e6, y: y * 1e6 });
+  return { id: crypto.randomUUID(), name: 'Keep out', side, exclusions: ['track','via'],
+    outline: [at(0,0),at(1,0),at(1,22),at(0,22)] };
+}
+const barrier = { ...led, requiredFeatures: [...led.requiredFeatures, 'routing-regions'],
+  routingRegions: [wall(8.5,'bottom'),wall(12,'top')] };
+test('opposite restrictions force a legal via, and no-new-vias and visit limits are honoured', () => {
+  const pair = endpoints(barrier, '5V', 'bottom');
+  const result = api.searchConnection(barrier, kernel, ...pair);
+  assert.equal(result.status, 'routed');
+  assert.equal(result.board.vias.length, 1);
+  assert.equal(api.boardAirwires(result.board, kernel).length, 2);
+  const via = result.board.vias[0];
+  assert.ok(via.positionNm.x > 9.5e6 && via.positionNm.x < 12e6);
+  const blocked = api.searchConnection(barrier, kernel, ...pair, { allowVias: false });
+  assert.equal(blocked.status, 'blocked');
+  assert.equal(blocked.board, undefined);
+  assert.equal(api.searchConnection(barrier, kernel, ...pair, { maxVisits: 1 }).status, 'budget');
+  assert.equal(barrier.vias.length, 0);
+});
+
+test('refuse narrowed tracks, unavailable layers, moved endpoints and wrong-net pads', () => {
+  const [net, a, b] = endpoints(led, '5V');
+  assert.throws(() => api.searchConnection(led, kernel, net, a, b, { widthNm: 1 }), /minimum/);
+  assert.throws(() => api.searchConnection(led, kernel, net, a, b, { layers: ['inner'] }), /layer/);
+  assert.throws(() => api.searchConnection(led, kernel, net, a, { ...b, position: a.position }), /contacts/);
+  assert.throws(() => api.searchConnection(led, kernel, net, a, endpoints(led, '0')[2]), /contacts/);
+});
+
+test('a locked existing via can bridge the same barrier without drilling', () => {
+  const pair = endpoints(barrier, '5V', 'bottom');
+  const via = { id: crypto.randomUUID(), netId: pair[0], locked: true,
+    positionNm: { x: 10500000, y: 7750000 }, diameterNm: 800000, drillNm: 400000 };
+  const board = { ...barrier, vias: [via] };
+  const result = api.searchConnection(board, kernel, ...pair, { allowVias: false });
+  assert.equal(result.status, 'routed');
+  assert.deepEqual(result.board.vias, [via]);
+  assert.equal(api.boardAirwires(result.board, kernel).length, 2);
+  const unknown = { ...board, requiredFeatures: [...board.requiredFeatures, 'unknown-constraint'] };
+  assert.throws(() => api.searchConnection(unknown, kernel, ...pair), /Unsupported/);
+});

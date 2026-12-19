@@ -51,3 +51,9 @@ Start a new file with `?workspace=pcb&pcb=drawing` or enable **Drawing-first pre
 Five focused Chromium cases passed. The [standalone tests](../../scripts/tests/layout-browser/pcb-drawing.spec.mjs) check Escape and right-click cancellation, reference reuse, a single embedded model, click and drag placement, arrows and Enter, rotation and flip, body dragging, holes, unsafe shrink rejection, resize and decoded file contents. The [project tests](../../scripts/tests/layout-browser/project-hierarchy.spec.mjs) pick J1 directly from the circuit strip, check V1 is absent and compare the board's screen bounds before and after Track. Neither case wrote to the original file. Type checking and all 177 PCB tests passed. The catalogue rebuild produced identical bytes on rerun. The two extra device mappings are checked against the classroom example including LED polarity.
 
 The standard editor remains available. Typed placement and independent locks use the existing Details controls. Slot and Text use Draw. These specialist controls still need the broader preview pass in milestone 5.
+
+## Milestone A · Local path search
+
+[Five search cases](../../scripts/tests/pcb-autoroute.test.mjs) passed, along with type checking and all 182 PCB tests. The three classroom connections reached exact pad centres at 0.50 mm on top copper. The reopened drawing had zero opens and retained the four original silk-mask findings. Rotating, flipping, translating and renaming parts and reordering nets preserved endpoint identity in the transformed test.
+
+Two offset keepouts forced a layer change. The search added one via, reported blocked with new vias disabled, and used a locked existing via without changing it. A one-visit limit returned budget. Unsupported features, incorrect endpoints, an unavailable layer and an illegal width were rejected. This is a local search test. Whole-board refill, check comparison and editor acceptance belong to B and C.

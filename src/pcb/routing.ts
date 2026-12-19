@@ -69,6 +69,9 @@ export interface RouteRequest {
   readonly rules: RouteRules;
   readonly maxVisits?: number;
   readonly signal?: AbortSignal;
+  /** Anchor the grid at the exact source and check short exits to the exact goal. */
+  readonly exactEndpoints?: boolean;
+  readonly changeLayer?: (position: BoardPoint) => 'existing' | 'via' | false;
 }
 
 interface StraightTrackObstacle {
@@ -380,8 +383,8 @@ export function routeBoard(
     (widthNm < 2 || trackWidthViolation(widthNm, rules)) ||
     viaDrillNm < 2 ||
     viaDiameterNm < viaDrillNm + 2 * Math.max(1, rules.minViaAnnulusNm) ||
-    (goal.position.x - start.position.x) % gridNm ||
-    (goal.position.y - start.position.y) % gridNm ||
+    (!request.exactEndpoints && ((goal.position.x - start.position.x) % gridNm ||
+      (goal.position.y - start.position.y) % gridNm)) ||
     !Number.isSafeInteger(maxVisits) ||
     maxVisits < 1 ||
     maxVisits > 100_000
@@ -396,8 +399,9 @@ export function routeBoard(
   const prepare = (radius: number) =>
     centrelineClearance(kernel, request, radius);
   const clear = prepare(Math.ceil(widthNm / 2));
-  const viaClear =
-    layers.length === 2 ? prepare(Math.ceil(viaDiameterNm / 2)) : null;
+  const viaClear = !request.changeLayer && layers.length === 2 ? prepare(Math.ceil(viaDiameterNm / 2)) : null;
+  const changeLayer = request.changeLayer ?? ((point: BoardPoint) =>
+    viaClear && layers.every(layer => viaClear(point, point, layer)) ? 'via' : false);
   if (
     !clear(start.position, start.position, start.layer) ||
     !clear(goal.position, goal.position, goal.layer)
@@ -408,7 +412,15 @@ export function routeBoard(
   const best = new Map<string, number>();
   const key = ({ position, layer }: LayerPoint) =>
     `${position.x},${position.y}:${layer}`;
-  const viaCost = 4 * gridNm;
+  const viaCost = (request.exactEndpoints ? 12 : 4) * gridNm;
+  function legCost(node: SearchNode, to: BoardPoint) {
+    const dx = to.x - node.position.x, dy = to.y - node.position.y;
+    const previous = node.parent;
+    const turn = request.exactEndpoints && previous?.layer === node.layer &&
+      (Math.sign(node.position.x - previous.position.x) !== Math.sign(dx) ||
+       Math.sign(node.position.y - previous.position.y) !== Math.sign(dy));
+    return node.cost + Math.hypot(dx, dy) + (turn ? gridNm : 0);
+  }
   const offer = (point: LayerPoint, cost: number, parent?: SearchNode) => {
     const id = key(point);
     if (cost >= (best.get(id) ?? Infinity)) return;
@@ -455,6 +467,8 @@ export function routeBoard(
                 'track',
               ),
             );
+          begin = after;
+          if (changeLayer(after.position) === 'existing') continue;
           for (const layer of layers)
             vias.push(
               sideFeature(
@@ -473,7 +487,6 @@ export function routeBoard(
             widthNm: viaDrillNm,
             plated: true,
           });
-          begin = after;
           continue;
         }
         const next = path[i + 1];
@@ -501,6 +514,20 @@ export function routeBoard(
       return { status: 'routed', visited, tracks, vias, drills,
         path: path.map(({ position, layer }) => ({ position, layer })) };
     }
+    // Regular neighbours stay on the source grid. A checked one- or two-segment
+    // exit reaches a destination with an arbitrary nanometre offset.
+    if (request.exactEndpoints && node.layer === goal.layer &&
+        Math.max(Math.abs(node.position.x - goal.position.x), Math.abs(node.position.y - goal.position.y)) <= 2 * gridNm) {
+      for (const bend of ['straight-first', 'diagonal-first'] as const) {
+        let from = node;
+        for (const position of manualRouteLeg(node.position, goal.position, bend)) {
+          if (!clear(from.position, position, node.layer)) break;
+          const cost = legCost(from, position);
+          if (samePoint(position, goal.position)) offer(goal, cost, from);
+          else from = { position, layer: node.layer, cost, priority: cost, parent: from };
+        }
+      }
+    }
     for (const [dx, dy] of directions) {
       const position = {
         x: node.position.x + dx * gridNm,
@@ -512,21 +539,19 @@ export function routeBoard(
       ) {
         offer(
           { position, layer: node.layer },
-          node.cost + gridNm * Math.hypot(dx, dy),
+          legCost(node, position),
           node,
         );
       }
     }
-    if (
-      viaClear &&
-      layers.every((layer) => viaClear(node.position, node.position, layer))
-    ) {
+    const transition = layers.length === 2 && changeLayer(node.position);
+    if (transition) {
       offer(
         {
           position: node.position,
           layer: layers.find((layer) => layer !== node.layer),
         },
-        node.cost + viaCost,
+        node.cost + (transition === 'existing' ? gridNm : viaCost),
         node,
       );
     }
