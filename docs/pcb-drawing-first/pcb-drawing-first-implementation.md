@@ -16,7 +16,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 - [x] **1** · Standalone and project entry. [Save, conflict and focus checks](verification.md#milestone-1--file-entry-and-history)
 - [x] **2** · Drawing and placement. [Screenshots and five interaction checks](verification.md#milestone-2--drawing-and-placement)
 - [x] **3** · Checked manual routing
-- [ ] **4** · Circuit integration
+- [x] **4** · Circuit integration
 - [x] **A** · Local routing engine
 - [x] **B** · Single connection review
 - [ ] **C** · Selected and remaining connections
@@ -70,10 +70,10 @@ Each row is a reviewable increment. Land tests with the change. Use one developm
 
 ### 4 · Make the circuit a placement surface
 
-- [ ] Add **PCB** and **Place on PCB** on the schematic. Resolve by document ID, source root and project association. Choose a target only where several boards match. Compile current in-memory sheets and child instances, including unsaved changes, through the [hierarchical snapshot](../../src/pcb/hierarchicalSnapshot.ts). Retain both editors' dirty state and view.
-- [ ] Build the strip from [pin and pad identities](../../src/pcb/boardPadSources.ts). Show parts to place, placed parts, unresolved packages and open connections. Selecting a placed part locates it. Clicking a wire starts a manual track. **Auto-route** is a separate visible action for that connection. Exclude simulation-only parts and resolve uncertain pin mappings in place.
-- [ ] For large designs show the selected sheet, neighbourhood or net, with search and a complete list available. Implement [signal focus](images/concept-sensor.png) and restore the camera and layers on exit. Offer full comparison on demand.
-- [ ] Save the applied snapshot with the board. If its source is unavailable, label it **Snapshot** and offer **Reconnect**. Use [project link checks](../../src/io/projectBoardWorkspace.ts) and [circuit change previews](../../src/pcb/circuitEco.ts) for updates. Separate background detection from automatic writes and back-annotation. Review affected copper and mappings, recheck both revisions and apply explicitly.
+- [x] Add **PCB** and **Place on PCB** on the schematic. Resolve by document ID, source root and project association. Choose a target only where several boards match. Compile current in-memory sheets and child instances, including unsaved changes, through the [hierarchical snapshot](../../src/pcb/hierarchicalSnapshot.ts). Retain both editors' dirty state and view.
+- [x] Build the strip from [pin and pad identities](../../src/pcb/boardPadSources.ts). Show parts to place, placed parts, unresolved packages and open connections. Selecting a placed part locates it. Clicking a wire starts a manual track. **Auto-route** is a separate visible action for that connection. Exclude simulation-only parts and resolve uncertain pin mappings in place.
+- [x] For large designs show the selected sheet, neighbourhood or net, with search and a complete list available. Implement [signal focus](images/concept-sensor.png) and restore the camera and layers on exit. Offer full comparison on demand.
+- [x] Save the applied snapshot with the board. If its source is unavailable, label it **Snapshot** and offer **Reconnect**. Use [project link checks](../../src/io/projectBoardWorkspace.ts) and [circuit change previews](../../src/pcb/circuitEco.ts) for updates. Separate background detection from automatic writes and back-annotation. Review affected copper and mappings, recheck both revisions and apply explicitly.
 
 ## Auto-routing
 

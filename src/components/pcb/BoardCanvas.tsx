@@ -75,6 +75,7 @@ export interface PlacementPreview {
 export interface BoardCanvasHandle {
   zoom: SvgViewportHandle['zoom'];
   focus(): void;
+  remember(): () => void;
   clearPointer(): void;
   fit(points?: readonly BoardPoint[]): void;
 }
@@ -226,7 +227,7 @@ const RoutedCopper = React.memo(function RoutedCopper({
         ({ id, positionNm, diameterNm, drillNm, reviewRequired, netId, locked }) => (
           <g
             key={id}
-            data-via={id}
+            data-via={id} data-net-highlighted={netId === selectedNet || undefined}
             {...pickingAttributes?.({
               kind: 'via', id, layer: 'both', locked,
               label: netNames.get(netId) ?? 'Unassigned',
@@ -404,6 +405,8 @@ export default function BoardCanvas({
   route,
   airwires,
   proposal,
+  signalFocus,
+  cameraKey,
   zoneFills,
   checkMarker,
   visibleCopper,
@@ -463,6 +466,8 @@ export default function BoardCanvas({
   selectedRoutes: ReadonlySet<string>;
   route: ManualRoute['path'];
   airwires?: readonly BoardAirwire[];
+  signalFocus?: string;
+  cameraKey?: object;
   proposal?: import('../../pcb/autoRouteCandidate').RoutingEdit;
   zoneFills?: readonly CopperFeature[];
   checkMarker?: BoardPoint;
@@ -554,6 +559,10 @@ export default function BoardCanvas({
       const extent = Math.max(right - left, bottom - top);
       const padding = Math.max(extent * 0.12, margin * 0.75, 1_000_000);
       viewport.current?.fit([left - padding, top - padding, right - left + 2 * padding, bottom - top + 2 * padding]);
+    },
+    remember() {
+      const camera = viewport.current?.camera();
+      return () => viewport.current?.fit(camera);
     },
     clearPointer() { viewport.current?.clearPointer(); },
     focus() {
@@ -901,7 +910,7 @@ export default function BoardCanvas({
     target.componentId === selected && !placement.locked && canPickOnLayers(pickableLayers, target));
 
   return (
-    <div ref={drawing} className="circuit-drawing pcb-svg" data-routing-side={routingSnap?.layer}
+    <div ref={drawing} className="circuit-drawing pcb-svg" data-signal-focus={signalFocus} data-routing-side={routingSnap?.layer}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         suppressClick.current = false;
@@ -1219,6 +1228,7 @@ export default function BoardCanvas({
         scrollbars
         gridSpacing={gridSpacing}
         gridOverBoard={drawingFirst}
+        cameraKey={cameraKey}
         rulerUnits={showRulers ? { unitsPerMillimeter: 1_000_000, yUp: true } : undefined}
         viewportRef={viewport}
         fit={[

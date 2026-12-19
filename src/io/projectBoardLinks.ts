@@ -6,7 +6,7 @@ import type { ProjectItem } from './projectStorage';
 
 export type ProjectBoardLink = { boardId: string; source: string | undefined };
 export type ProjectTreeEntry = { item: ProjectItem; parent: string; ancestors: string[] };
-type SavedBoard = { version: string; source?: string };
+type SavedBoard = { version: string; source?: string; documentId?: string; sourcePath?: string };
 type ProjectMarker = { version: string; boards: Map<string, string> };
 export type ProjectBoardLinkIndex = {
   entries: Map<string, ProjectTreeEntry>;
@@ -38,7 +38,10 @@ export async function scanProjectBoardLinks(root: string, previous?: ProjectBoar
           // The link is XML metadata. Geometry and embedded assets are decoded when opening the board.
           const xml = new DOMParser().parseFromString(new TextDecoder().decode(saved.data), 'application/xml');
           const source = xml.documentElement.querySelector(':scope > CIRCUITLINK')?.textContent;
-          boards.set(item.id, { version: saved.version, source });
+          const documentId = xml.documentElement.querySelector(':scope > SOURCECIRCUIT')?.getAttribute('document_id');
+          const sourcePath = Array.from(xml.getElementsByTagName('SOURCE'))
+            .find(s => s.getAttribute('document_id') === documentId)?.getAttribute('document_path');
+          boards.set(item.id, { version: saved.version, source, documentId, sourcePath });
         } catch {
           // A board that is temporarily unavailable can still appear as a regular file.
         }

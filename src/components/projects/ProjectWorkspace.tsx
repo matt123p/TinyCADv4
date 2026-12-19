@@ -1,3 +1,5 @@
+import { drawingFirstEnabled } from '../../io/boardDrawingMode';
+import type { BoardWorkspaceDocument } from '../../io/boardWorkspace';
 import { isBoardFile } from '../../../shared/drawingFiles';
 import type { useOpenBoards } from '../../io/useOpenBoards';
 import { workspaceGit } from '../../io/workspace/capabilities';
@@ -198,6 +200,13 @@ export default function ProjectWorkspace({
   );
   const activeKey = activeSchematicTabKey(state);
   const activeFile = state.altStore.file;
+  const [targets, setTargets] = useState<{ name: string; choose(): void }[]>([]);
+  const selectedUnit = useSelector((current: docDrawing) => {
+    const { drawing, view } = current.docStore.present;
+    if (view._selected_array?.length !== 1) return;
+    const item = drawing.sheets[view.selected_sheet]?.items.find(i => i._id === view._selected_array[0]);
+    return item?.NodeName === DocItemTypes.Symbol ? item.unitId : undefined;
+  });
   const [root, setRoot] = useState<ProjectLocation>();
   const projectRoot = useRef<ProjectLocation>();
   const [restoring, setRestoring] = useState(false);
@@ -271,6 +280,7 @@ export default function ProjectWorkspace({
 
   useEffect(() => {
     if (!root) return;
+    if (drawingFirstEnabled()) return;
     // The visible editor handles its own refresh status. Keep other open PCBs in sync too.
     const refresh = () => {
       const { tabs, activeId } = boards.get();
@@ -449,6 +459,12 @@ export default function ProjectWorkspace({
       active: () => projectRoot.current?.id === project &&
         !transition.current && !saveLock.current &&
         boards.get().tabs.some(({ document }) => document.fileId === boardId),
+      live(id: string) {
+        const entry = openSchematicTabs(store.getState()).find(e => e.tab.file.id === id);
+        if (!entry) return;
+        const { drawing, drawingVersion } = entry.tab.history.present;
+        return { drawing, revision: drawingVersion, dirty: schematicTabDirty(entry.tab) };
+      },
       canWriteSchematic: (id: string) => {
         const state = store.getState();
         return !state.altStore.saveInProgress && !openSchematicTabs(state).some(({ tab }) =>
@@ -460,6 +476,104 @@ export default function ProjectWorkspace({
         void reloadOpenSchematic(id, project).catch(report);
       },
     };
+  }
+
+  const probeSchematic: BoardWorkspaceDocument['onProbe'] = pin => {
+    async function show() {
+      const project = projectRoot.current;
+      if (!project || !pin.documentPath) return;
+      const separator = pathSeparator(project.id);
+      const parts = pin.documentPath.split('/');
+      if (parts.some(p => !p || p === '..' || p === '.' || p.includes('\\')))
+        throw new Error('The source must be in this project.');
+      const id = [project.id, ...parts].join(separator);
+      const existing = openSchematicTabs(store.getState()).find(e => e.tab.file.id === id);
+      if (existing) activate(existing.key);
+      else await open({ id, name: parts.at(-1), folder: id.slice(0, id.lastIndexOf(separator)), ancestors: [] }, 'keep');
+      const { drawing } = store.getState().docStore.present;
+      const sheet = drawing.sheets.find(s => s.id === pin.sheetId);
+      const symbol = sheet?.items.find(i => i.NodeName === DocItemTypes.Symbol && i.unitId === pin.unitId);
+      if (projectRoot.current !== project || drawing.documentId !== pin.documentId || symbol?.NodeName !== DocItemTypes.Symbol)
+        throw new Error('This circuit has changed. Review the link before locating the pin.');
+      const center = () => {
+        if (store.getState().altStore.file.id === id)
+          dispatch(actionFindSelection(2, { id: symbol._id, sheet: sheet.name, a: symbol.point, text: pin.unitId }));
+      };
+      center();
+      requestAnimationFrame(center);
+    }
+    void show().catch(report);
+  };
+
+  async function showCircuitBoard(unit?: string) {
+    const project = projectRoot.current;
+    const state = store.getState();
+    const source = state.altStore.file.id;
+    if (!project || typeof source !== 'string' || !isInside(project.id, source)) return;
+    const relative = source.slice(project.id.length + 1).split(pathSeparator(project.id)).join('/');
+    const { scanProjectBoardLinks, projectTreeLinks } = await import('../../io/projectBoardLinks');
+    const index = await scanProjectBoardLinks(project.id);
+    if (projectRoot.current !== project || store.getState().altStore.file.id !== source) return;
+    const openDocs = boards.get().tabs.filter(t => t.document.projectRootId === project.id);
+    const links = projectTreeLinks(project.id, index, openDocs.flatMap(({ document: d }) => d.fileId ?
+      [{ boardId: d.fileId, source: d.session.projectCircuit?.source(d.session.board) }] : []));
+    const choices: typeof targets = [];
+    function aim(id: string) {
+      if (projectRoot.current !== project) return;
+      const tab = boards.get().tabs.find(t => t.id === id);
+      if (!tab) return;
+      const { board } = tab.document.session;
+      const circuit = board.appliedCircuit;
+      const matches = board.components?.filter(c => {
+        const logical = circuit?.components.find(p => p.id === (c.logicalId ?? c.id));
+        return unit && logical?.units.some(u => {
+          const pin = circuit.sources?.[u.id.toLowerCase()];
+          return pin ? pin.unitId === unit && pin.documentPath === relative : u.id === unit;
+        });
+      }) ?? [];
+      function select(componentId?: string) {
+        setTargets([]);
+        boards.replace(id, { ...tab.document, onProbe: probeSchematic,
+          probe: componentId ? { componentId, placementQueue: [componentId] } : undefined }, tab.document);
+        selectBoard(id);
+        if (unit && !componentId) setError('This symbol has no physical part in the applied circuit. Review circuit changes.');
+      }
+      if (matches.length > 1) setTargets(matches.map(c => ({ name: c.reference, choose: () => select(c.id) })));
+      else select(matches[0]?.id);
+    }
+    for (const tab of openDocs) {
+      const { session } = tab.document;
+      const applied = session.board.appliedCircuit;
+      if (session.projectCircuit?.source(session.board) === relative ||
+          applied?.documentId === state.docStore.present.drawing.documentId ||
+          Object.values(applied?.sources ?? {}).some(s => s.documentPath === relative && s.documentId === state.docStore.present.drawing.documentId))
+        choices.push({ name: session.path, choose: () => aim(tab.id) });
+    }
+    const matches = new Map(links.children.get(source)?.map(({ entry }) => [entry.item.id, entry]));
+    for (const [id, saved] of index.boards) {
+      if (!saved.source && saved.documentId && saved.documentId === state.docStore.present.drawing.documentId &&
+          (!saved.sourcePath || saved.sourcePath === relative)) matches.set(id, index.entries.get(id));
+    }
+    for (const entry of matches.values()) {
+      const item = entry.item;
+      if (openDocs.some(t => t.document.fileId === item.id)) continue;
+      choices.push({ name: item.name, choose: () => {
+        void open({ id: item.id, name: item.name, folder: entry.parent, ancestors: entry.ancestors }, 'keep').then(() => {
+          const tab = boards.get().tabs.find(t => t.document.fileId === item.id);
+          if (tab) aim(tab.id);
+        }).catch(report);
+      } });
+    }
+    if (choices.length > 1) return setTargets(choices);
+    if (choices.length) return choices[0].choose();
+    const { openProjectBoardFile } = await import('../../io/projectBoardWorkspace');
+    const name = 'Untitled.dpn';
+    const file = { id: project.id + pathSeparator(project.id) + name, name, folder: project.id, path: name };
+    const session = await openProjectBoardFile(file, project.id, circuitSyncContext(project.id, undefined), relative);
+    if (projectRoot.current !== project || store.getState().altStore.file.id !== source) return;
+    const id = boards.openOrActivate({ session, projectRootId: project.id, onProbe: probeSchematic });
+    keepOpen('board:' + id);
+    aim(id);
   }
 
   async function reloadOpenSchematic(id: string, project: string) {
@@ -514,7 +628,7 @@ export default function ProjectWorkspace({
         if (!canOpen()) return;
         documents.select();
         setBoardFocus(true);
-        const id = boards.openOrActivate({ session, fileId: file.id, folderId: file.folder, projectRootId: project.id });
+        const id = boards.openOrActivate({ session, fileId: file.id, folderId: file.folder, projectRootId: project.id, onProbe: probeSchematic });
         keepOpen('board:' + id);
       }
       return;
@@ -1691,6 +1805,11 @@ export default function ProjectWorkspace({
       <>
       <ProjectFileTabs
         projectName={root.name}
+        circuitActions={drawingFirstEnabled() && !activeBoard && activeKey && !openDocument && !reviewActive && <>
+          <Button size="small" onClick={() => { void showCircuitBoard().catch(report); }}>PCB</Button>
+          {selectedUnit && <Button size="small" style={{ whiteSpace: 'nowrap' }}
+            onClick={() => { void showCircuitBoard(selectedUnit).catch(report); }}>Place on PCB</Button>}
+        </>}
         showFiles={() => { selectPanel('files'); setShowSidebar(true); }}
         tabs={tabs}
         selection={selection}
@@ -1703,6 +1822,10 @@ export default function ProjectWorkspace({
         keepOpen={keepOpen}
         togglePin={togglePin}
       />
+      {targets.length > 0 && <div role="group" aria-label="Choose PCB or instance">
+        {targets.map(({ name, choose }, index) => <Button key={index} onClick={choose}>{name}</Button>)}
+        <Button onClick={() => setTargets([])}>Cancel</Button>
+      </div>}
       {activeBoard && activeKey && (
         <Button size="small" aria-pressed={splitBoard} onClick={() => setSideBySide(!sideBySide)}>
           Side by side

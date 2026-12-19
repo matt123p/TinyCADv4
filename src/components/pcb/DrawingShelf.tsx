@@ -5,6 +5,11 @@ import { starterReviewedDevices } from '../../io/starterReviewedDevices';
 import type { BoardDocument } from '../../pcb/board';
 import type { DeviceRevision } from '../../pcb/deviceLibrary';
 import { DeviceFootprintPreview } from '../projects/DeviceFootprintPreview';
+import type { OpenConnection } from '../../pcb/autoRoutePlan';
+import { connectionName } from './RouteReview';
+import type { BoardWorkspaceDocument } from '../../io/boardWorkspace';
+import { boardPadSources } from '../../pcb/boardPadSources';
+import { boardNetSources } from '../../pcb/hierarchicalSnapshot';
 import { boardPlacementDragType } from './BoardCanvas';
 
 const quick = [
@@ -21,7 +26,15 @@ export function starterCard(revision: DeviceRevision) {
     description: description ?? definition.packageNames.join(' · '), rank: index < 0 ? quick.length : index };
 }
 
-export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, onMatch, disabled }: {
+export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, onMatch, disabled,
+  wires, onDraw, onAuto, onProbe, focus, onFocusNet, onCompare }: {
+  wires?: OpenConnection[];
+  onDraw(wire: OpenConnection): void;
+  onAuto(wire: OpenConnection): void;
+  onProbe?: BoardWorkspaceDocument['onProbe'];
+  focus?: string;
+  onFocusNet(net?: string): void;
+  onCompare(): void;
   board: BoardDocument;
   collapsed: boolean;
   onCollapse(value: boolean): void;
@@ -57,7 +70,18 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
     }
     return parts.sort((a, b) => a.rank - b.rank);
   }, [board, catalogue, linked]);
-  const filtered = cards.filter(card =>
+  const [sheet, setSheet] = useState('');
+  const snapshot = board.appliedCircuit;
+  const sheets = useMemo(() => Array.from(new Set(Object.values(snapshot?.sources ?? {})
+    .map(s => s.documentPath))), [snapshot]);
+  const match = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const matchingNets = (board.nets ?? []).filter(n => match([n.name, ...n.aliases ?? []].join(' ')));
+  const onSheet = (id: string) => !sheet || board.components?.find(c => c.id === id)?.units
+    ?.some(u => snapshot?.sources?.[u.id.toLowerCase()]?.documentPath === sheet);
+  const pads = useMemo(() => snapshot && focus ? boardPadSources(board, snapshot) : [], [board, snapshot, focus]);
+  const focused = board.nets?.find(n => n.id === focus);
+  const pins = snapshot && focused ? boardNetSources(snapshot, focus) : [];
+  const filtered = cards.filter(card => onSheet(card.id) &&
     [card.name, card.description, card.footprint?.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="pcb-shelf" aria-label={linked ? 'Circuit' : 'Parts'} data-collapsed={collapsed}>
     <div className="pcb-shelf-heading">
@@ -65,10 +89,39 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
         icon={collapsed ? <ChevronUpRegular /> : <ChevronDownRegular />} onClick={() => onCollapse(!collapsed)}>
         {linked ? 'Circuit' : 'Add a part'}
       </Button>
-      {!collapsed && <Input size="small" value={query} placeholder="Find a part…" aria-label="Find a part"
-        onChange={(_, { value }) => setQuery(value)} />}
+      {!collapsed && (focused ? <Button size="small" onClick={() => onFocusNet()}>Exit focus</Button> : <>
+        <Input size="small" value={query} placeholder={linked ? 'Find a part or signal…' : 'Find a part…'} aria-label="Find a part"
+          onChange={(_, { value }) => setQuery(value)} />
+        {sheets.length > 1 && <select aria-label="Circuit source" value={sheet} onChange={e => setSheet(e.target.value)}>
+          <option value="">All sheets</option>{sheets.map(path => <option key={path}>{path}</option>)}
+        </select>}
+      </>)}
     </div>
-    {!collapsed && <div className="pcb-part-cards">
+    {!collapsed && linked && <div className="pcb-circuit-wires">
+      {focused ? <>
+        <strong>{focused.name} · {board.vias?.filter(v => v.netId === focus).length ?? 0} vias</strong>
+        <Button size="small" onClick={onCompare}>Compare circuit</Button>
+      </> : <>
+        {wires?.filter(w => match(connectionName(board, w))).map(wire => <div key={wire.id}>
+          <Button size="small" appearance="subtle" onClick={() => onDraw(wire)}>{connectionName(board, wire)}</Button>
+          <Button size="small" onClick={() => onAuto(wire)}>Auto-route</Button>
+        </div>)}
+        <div>{matchingNets.map(n => <Button key={n.id} size="small" appearance="subtle"
+          aria-label={'Focus ' + n.name} onClick={() => onFocusNet(n.id)}>{n.name}</Button>)}</div>
+      </>}
+    </div>}
+    {!collapsed && focused && <div className="pcb-part-cards">
+      {pins.map(pin => {
+        const mapped = pads.filter(p => p.source.unitId === pin.source.unitId && p.source.pinId === pin.source.pinId &&
+          p.source.instancePath.join('/') === pin.source.instancePath.join('/'));
+        return <button key={pin.id} disabled={!onProbe} onClick={() => onProbe(pin.source)}>
+          <strong>{pin.reference}.{pin.number}</strong>
+          <span>{mapped.length ? 'Pad ' + mapped.map(p => p.padLabel).join(', ') : 'Unplaced'}</span>
+          <small>{pin.source.documentPath} · Show in circuit</small>
+        </button>;
+      })}
+    </div>}
+    {!collapsed && !focused && <div className="pcb-part-cards">
       {filtered.map(({ id, name, description, footprint, done }) => <button key={id}
         type="button" draggable={!!footprint && !done} disabled={disabled}
         aria-label={(done ? 'Locate ' : footprint ? 'Place ' : 'Match ') + name}

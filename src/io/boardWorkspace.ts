@@ -229,13 +229,19 @@ export function editableBoardWorkspace(
 }
 
 export function newBoard() {
-  const [width, height] = drawingFirstEnabled() ? [40e6, 22e6] : [100e6, 80e6];
-  return createBoard('Untitled PCB', 2, [
+  const preview = drawingFirstEnabled();
+  const [width, height] = preview ? [40e6, 22e6] : [100e6, 80e6];
+  const board = createBoard('Untitled PCB', 2, [
     { x: 0, y: 0 },
     { x: width, y: 0 },
     { x: width, y: height },
     { x: 0, y: height },
   ]);
+  if (!preview) return board;
+  return {
+    ...board, requiredFeatures: [...board.requiredFeatures, 'fabrication-settings' as const],
+    fabrication: { profileId: 'classroom-v1' as const, thicknessNm: 1_600_000 },
+  };
 }
 
 export function newBoardFile() {

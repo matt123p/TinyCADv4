@@ -1,3 +1,4 @@
+import { drawingFirstEnabled } from '../../io/boardDrawingMode';
 import type { ProjectBoardCircuit } from '../../io/projectBoardWorkspace';
 import React, { useEffect, useState } from 'react';
 import {
@@ -7,7 +8,51 @@ import { projectPcbKernel } from '../../io/projectPcbKernel';
 import type { BoardDocument } from '../../pcb/board';
 import { applyCircuitEco, previewCircuitEco } from '../../pcb/circuitEco';
 import type { CircuitDeviceSelection, CircuitEco } from '../../pcb/circuitEco';
+import { starterReviewedDevices } from '../../io/starterReviewedDevices';
+import type { DeviceRevision } from '../../pcb/deviceLibrary';
+import type { CircuitComponent } from '../../pcb/circuitSnapshot';
 import { maxDeviceLibraryBytes, readLibraryDevice } from '../../pcb/deviceLibrary';
+
+function PinMapping({ part, disabled, onChoose }: {
+  part: CircuitComponent;
+  disabled: boolean;
+  onChoose(value: CircuitDeviceSelection): void;
+}) {
+  const [catalogue, setCatalogue] = useState<DeviceRevision[]>([]);
+  const [device, setDevice] = useState<DeviceRevision>();
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    void starterReviewedDevices().then(items => { if (live) setCatalogue(items); }, () => {});
+    return () => { live = false; };
+  }, []);
+  const terminals = device?.definition.terminals ?? [];
+  const bindings = terminals.map(t => ({ terminalId: t.id, signalId: mapping[t.id] }));
+  return <fieldset disabled={disabled}>
+    <legend>Match {part.reference}</legend>
+    <label>Package
+      <select value={device?.digest ?? ''} onChange={e => {
+        setDevice(catalogue.find(d => d.digest === e.target.value));
+        setMapping({});
+      }}>
+        <option value="">Choose a package</option>
+        {catalogue.filter(d => d.definition.terminals.length === part.signals.length)
+          .map(d => <option key={d.digest} value={d.digest}>{d.definition.name}</option>)}
+      </select>
+    </label>
+    {terminals.map(t => <label key={t.id}>
+      {t.name} · Pad {device.definition.assignments.filter(a => a.kind === 'signal' && a.signalId === t.id)
+        .map(a => device.definition.footprint.pads.find(p => p.id === a.padId)?.label).join(', ')}
+      <select value={mapping[t.id] ?? ''} onChange={e => setMapping({ ...mapping, [t.id]: e.target.value })}>
+        <option value="">Choose a pin</option>
+        {part.signals.map(s => <option key={s.id} value={s.id}>{s.number} · {s.name}</option>)}
+      </select>
+    </label>)}
+    {device && <Button size="small" disabled={bindings.some(b => !b.signalId) ||
+      new Set(bindings.map(b => b.signalId)).size !== bindings.length}
+      onClick={() => onChoose({ revision: device, bindings })}>Use mapping</Button>}
+  </fieldset>;
+}
 
 export default function BoardCircuitSourceDialog({ board, projectCircuit, onApply, onClose }: {
   board: BoardDocument;
@@ -15,6 +60,7 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
   onApply(board: BoardDocument): void;
   onClose(): void;
 }) {
+  const previewMode = drawingFirstEnabled();
   const linked = projectCircuit.source(board);
   const [paths, setPaths] = useState<string[]>();
   const [path, setPath] = useState(linked ?? '');
@@ -50,7 +96,7 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
       loadKernel: projectPcbKernel,
       selectedDevices,
       replaceSource: !!previous && previous.documentId !== proposed.snapshot.documentId,
-      allowBackAnnotation: !!proposed.schematic && previous?.documentId === proposed.snapshot.documentId,
+      allowBackAnnotation: !previewMode && !!proposed.schematic && previous?.documentId === proposed.snapshot.documentId,
     });
   }
 
@@ -93,12 +139,12 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
               </Select>
             </label>
             {paths?.length === 0 && <p>This project has no schematics or Protel netlists.</p>}
-            {path && <p>{/\.net$/i.test(path)
+            {path && <p>{previewMode ? 'Review the open drawing, including unsaved changes. Apply edits the board. Save writes the file.' : /\.net$/i.test(path)
               ? 'Saved netlist changes update the PCB.'
               : 'Saved schematic changes update the PCB. PCB reference edits update the schematic.'}</p>}
           </>}
           {review && <section aria-label="Circuit review">
-            <p className="pcb-review-source">{path}</p>
+            <p className="pcb-review-source">{path}{circuit.files.some(f => f.live?.dirty) && ' · Unsaved drawing'}</p>
             <p>{circuit.snapshot.components.length} components, {circuit.snapshot.nets.length} nets</p>
             {review.unchanged && <p>The PCB already has this connectivity.</p>}
             {review.changes.length > 0 && <ul>{review.changes.map(({ id, reference, kind }) =>
@@ -111,6 +157,12 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
             {review.unresolved.length > 0 && <>
               <p>Choose reviewed device files for footprints. Components without devices stay unplaced.</p>
               <ul>{review.unresolved.map(({ id, reference }) => <li key={id}>
+                {previewMode && <PinMapping part={circuit.snapshot.components.find(p => p.id === id)} disabled={busy}
+                  onChoose={value => { void run(async () => {
+                    const selected = new Map(devices).set(id, value);
+                    setReview(await preview(circuit, selected));
+                    setDevices(selected);
+                  }); }} />}
                 <label>{reference} device <input type="file" accept=".tcdevice.json" disabled={busy}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -129,7 +181,7 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
           }}>Back</Button>}
           <Button disabled={busy} onClick={onClose}>Cancel</Button>
           {review ? <Button appearance="primary" disabled={busy ||
-            (review.unchanged && board.circuitLink === path) ||
+            (review.unchanged && board.circuitLink === path && !devices.size) ||
             !!review.conflicts.length || !!review.duplicateReferences.length || unresolvedMappings}
             onClick={() => { void run(async () => {
               if (!await projectCircuit.verify(circuit))

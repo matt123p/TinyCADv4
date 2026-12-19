@@ -29,6 +29,7 @@ export default function ProjectFileTabs({
   pinned,
   disabled,
   saveAll,
+  circuitActions,
   closeTabs,
   moveTab,
   keepOpen,
@@ -42,6 +43,7 @@ export default function ProjectFileTabs({
   pinned: string[];
   disabled: boolean;
   saveAll(): void;
+  circuitActions?: React.ReactNode;
   closeTabs(keys: string[]): void;
   moveTab(index: number, offset: -1 | 1): void;
   keepOpen(key: string): void;
@@ -230,6 +232,7 @@ export default function ProjectFileTabs({
           />
         </div>
       )}
+      {circuitActions}
       <Button
         size="small"
         appearance="subtle"

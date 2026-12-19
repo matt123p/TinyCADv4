@@ -6,6 +6,7 @@ import { DrawingViewportFrame } from './DrawingViewportFrame';
 export type SvgViewBox = readonly [number, number, number, number];
 export interface SvgViewportHandle {
   fit(view?: SvgViewBox): void;
+  camera(): SvgViewBox;
   hold(): void;
   clearPointer(): void;
   zoom(direction: 'in' | 'out', point?: { x: number; y: number }): void;
@@ -20,6 +21,8 @@ function localPoint(scene: SVGGElement | null, clientX: number, clientY: number)
   return matrix && new DOMPoint(clientX, clientY).matrixTransform(matrix);
 }
 
+const cameras = new WeakMap<object, SvgViewBox>();
+
 /** An SVG sheet viewport with independent display coordinates and pointer transforms. */
 export function SvgViewport({
   label,
@@ -30,6 +33,7 @@ export function SvgViewport({
   scrollbars = false,
   gridSpacing,
   gridOverBoard,
+  cameraKey,
   viewportRef,
   children,
   onLocation,
@@ -44,6 +48,7 @@ export function SvgViewport({
   scrollbars?: boolean;
   gridSpacing?: number;
   gridOverBoard?: boolean;
+  cameraKey?: object;
   rulerUnits?: { unitsPerMillimeter: number; yUp: boolean };
   viewportRef?: React.Ref<SvgViewportHandle>;
   children: React.ReactNode;
@@ -55,7 +60,12 @@ export function SvgViewport({
   const svg = useRef<SVGSVGElement>(null);
   const scene = useRef<SVGGElement>(null);
   const drag = useRef<{ x: number; y: number; pointer: number }>();
-  const [view, setView] = useState<SvgViewBox>();
+  const [view, setView] = useState<SvgViewBox>(() => cameraKey && cameras.get(cameraKey));
+  useLayoutEffect(() => {
+    if (!cameraKey) return;
+    if (view) cameras.set(cameraKey, view);
+    else cameras.delete(cameraKey);
+  }, [cameraKey, view]);
   const [pointer, setPointer] = useState<readonly [number, number, number]>();
   const [fitX, fitY, fitWidth, fitHeight] = fit;
   const current = view ?? fit;
@@ -131,6 +141,7 @@ export function SvgViewport({
   }
 
   useImperativeHandle(viewportRef, () => ({
+    camera() { return view; },
     hold() { setView(last => last ?? current); },
     clearPointer() { setPointer(undefined); },
     fit(next) {

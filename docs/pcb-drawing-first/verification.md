@@ -69,3 +69,13 @@ Seven focused browser cases passed including the placement regression set. The f
 [Preview at 900 × 700](images/implemented-proposal.png) · [Browser tests](../../scripts/tests/layout-browser/pcb-autoroute.spec.mjs)
 
 Run **Connections → Auto-route connection**. A disposable worker sends progress, validates a private edit with refill and native checks, and returns additions. Patterned copper is display-only. Show original, Discard and Keep routes were exercised on the LED file. Before Keep, the title stayed clean and Undo was disabled. One Undo removed the accepted route and Redo and reopen preserved its exact ID. Injected progress, cancellation, late messages and worker failure left manual routing usable. The headless suite rejected altered output, wrong session, changed settings, revision and input. Type checking, 184 PCB tests and six focused browser tests passed. The circuit strip entry remains part of milestone 4.
+
+## Milestone 4 · Circuit integration
+
+[Circuit strip](images/implemented-strip.png) · [Project browser cases](../../scripts/tests/layout-browser/project-hierarchy.spec.mjs)
+
+Eleven focused browser cases passed. With the preview enabled in a project, PCB resolves the existing LED board from its applied source even without a current project marker. A project containing only the schematic produced an unsaved board with three mapped parts and no V1. New preview boards use the generic classroom profile at 1.6 mm so native outline and hole checks are available. Existing profiles are unchanged.
+
+The strip returns to a source symbol, carries that selection into placement, searches signals, restores the camera on Exit focus and starts manual and automatic routes. A renamed but unsaved sheet was read without saving. An external R1 change from 330 to 470 triggered review. Changing it again to 680 invalidated the pending review. Explicit Apply changed the board in memory and Undo restored 330 with zero writes. Type checking and 25 project tests passed.
+
+The previous editor keeps its existing project synchronization during qualification. In the drawing preview, background refresh only reports changes. Repeated-instance selection, manual package matching and full comparison on larger projects need further interaction coverage.

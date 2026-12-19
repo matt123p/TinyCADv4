@@ -1,4 +1,5 @@
 import { RouteReview } from './RouteReview';
+import type { OpenConnection } from '../../pcb/autoRoutePlan';
 import type { RoutingEdit } from '../../pcb/autoRouteCandidate';
 import type { BoardAirwire } from '../../pcb/boardAirwires';
 import { DrawingShelf, starterCard } from './DrawingShelf';
@@ -159,6 +160,8 @@ type TrackEditDraft = {
   x: string;
   y: string;
 };
+const handledProbes = new WeakSet<object>();
+
 export default function BoardWorkspace({
   session,
   onClose,
@@ -202,6 +205,7 @@ export default function BoardWorkspace({
   const canEditReferences = linkSchematic && !!board.appliedCircuit?.sources &&
     !!board.components?.some(({ role }) => role !== 'pcb-only');
   const [circuitStatus, setCircuitStatus] = useState('');
+  const [circuitStamp, setCircuitStamp] = useState('');
   const [referencesOpen, setReferencesOpen] = useState(false);
   const [referenceError, setReferenceError] = useState('');
   const [selected, setSelected] = useState(probe?.componentId ?? '');
@@ -225,6 +229,9 @@ export default function BoardWorkspace({
   const [details, setDetails] = useState(false);
   const [showConnections, setShowConnections] = useState(false);
   const [proposal, setProposal] = useState<RoutingEdit>();
+  const [initialWire, setInitialWire] = useState<OpenConnection>();
+  const [focusNet, setFocusNet] = useState<string>();
+  const restoreFocus = React.useRef<() => void>();
   const [layersOpen, setLayersOpen] = useState(false);
   const [loadPart, setLoadPart] = useState(false);
   const pickNumber = React.useRef(0);
@@ -391,7 +398,18 @@ export default function BoardWorkspace({
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   React.useEffect(() => {
-    if (!probe) return;
+    if (!probe || handledProbes.has(probe)) return;
+    if (drawingFirst) handledProbes.add(probe);
+    if (drawingFirst && probe.placementQueue?.length) {
+      const id = probe.placementQueue[0];
+      const part = session.board.components?.find(c => c.id === id);
+      if (session.board.footprints?.some(f => f.componentId === id)) {
+        selectComponent(id);
+        boardCanvas.current?.fit(geometry?.features.find(f => f.id === id)?.pads.map(p => p.position));
+      } else if (part?.deviceId) void pickPart(id);
+      else setError('Choose a package with Match pins.');
+      return;
+    }
     if (probe.placementQueue?.length) {
       startSequentialPlacement(probe.placementQueue);
       return;
@@ -474,6 +492,30 @@ export default function BoardWorkspace({
         : [],
     [appliedCircuit, selectedNet],
   );
+
+  function focusSignal(net?: string) {
+    if (!net) {
+      restoreFocus.current?.();
+      restoreFocus.current = undefined;
+      setFocusNet(undefined);
+      return;
+    }
+    const restore = boardCanvas.current?.remember();
+    restoreFocus.current = () => {
+      restore?.();
+      setHiddenLayers(hiddenLayers);
+      setSelectedNet(selectedNet);
+    };
+    setLayerVisible('F.Cu', true);
+    if (hasBottomCopper) setLayerVisible('B.Cu', true);
+    setSelectedNet(net);
+    setFocusNet(net);
+    boardCanvas.current?.fit([
+      ...geometry.features.flatMap(f => f.pads.filter(p => p.netId === net).map(p => p.position)),
+      ...board.tracks?.flatMap(t => t.netId === net ? [t.start, t.end] : []) ?? [],
+      ...board.vias?.filter(v => v.netId === net).map(v => v.positionNm) ?? [],
+    ]);
+  }
 
   function measureAt(point: BoardPoint) {
     setMeasurement((points) =>
@@ -1731,7 +1773,10 @@ export default function BoardWorkspace({
     let mounted = true;
     const refresh = () => {
       void projectCircuit.refresh().then((status) => {
-        if (mounted && status) setCircuitStatus(status.message);
+        if (mounted && status) {
+          setCircuitStatus(status.message);
+          setCircuitStamp(status.stamp ?? status.message);
+        }
       });
     };
     refresh();
@@ -2769,6 +2814,7 @@ export default function BoardWorkspace({
           <ToolbarButton aria-pressed={showConnections && !details && !routing} disabled={busy} onClick={() => {
             finishDrawingAction();
             setDetails(false);
+            setInitialWire(undefined);
             setShowConnections(details || !showConnections);
           }}>Connections</ToolbarButton>
         </>}
@@ -2875,8 +2921,10 @@ export default function BoardWorkspace({
         }} />}
       {circuitSourceOpen && projectCircuit && <BoardCircuitSourceDialog board={board} projectCircuit={projectCircuit}
         onApply={(candidate) => {
+          if (session.board !== board) throw new Error('The board changed. Review the circuit again.');
           setBoard(session.commit({ ...candidate, revision: board.revision }));
-          openBoardList('netlist');
+          if (!drawingFirst) openBoardList('netlist');
+          else { setCircuitStatus('Circuit applied · Save to keep changes'); setDetails(false); }
         }}
         onClose={() => setCircuitSourceOpen(false)} />}
       {referencesOpen && <Dialog open onOpenChange={(_, { open }) => setReferencesOpen(open)}>
@@ -3089,6 +3137,11 @@ export default function BoardWorkspace({
                   copperDrawing?.shape === 'round-hole' ? 'Click for a 3 mm hole or drag to set the diameter' :
                   textDrawing ? 'Click to add text' :
                   target ? target.value : circuitStatus || (circuitSource ?? (appliedCircuit ? 'Snapshot' : 'Standalone board'))}</span>}
+              {projectCircuit && !routing && !placementTool && <Button size="small" disabled={busy}
+                onClick={() => setCircuitSourceOpen(true)}>{circuitStatus.startsWith('Snapshot') ? 'Reconnect' :
+                  circuitSource ? 'Review circuit' : 'Link circuit'}</Button>}
+              {onProbe && sourcePads.length > 0 && !routing && !placementTool && <Button size="small"
+                onClick={() => onProbe(sourcePads.find(p => p.padId === selectedPad)?.source ?? sourcePads[0].source)}>Show in circuit</Button>}
               {(placementTool || selectedPlacement) && <>
                 <Button size="small" disabled={!!rotationLocked || busy} onClick={() => {
                   const rotationMicrodegree = ((Number(rotation) + 90) % 360) * 1e6;
@@ -3155,9 +3208,11 @@ export default function BoardWorkspace({
               selected={selected}
               group={groupSelection}
               selectedPad={selectedPad}
-              selectedNet={hoveredNet || selectedNet}
+              selectedNet={focusNet || hoveredNet || selectedNet}
               selectedRoutes={new Set([...routeGroup, ...(selectedRouteId ? [selectedRouteId] : [])])}
               route={route}
+              signalFocus={focusNet}
+              cameraKey={drawingFirst ? session : undefined}
               proposal={drawingFirst && showConnections ? proposal : undefined}
               airwires={derivedResult?.airwires}
               zoneFills={derivedResult?.zones.fills}
@@ -3645,13 +3700,17 @@ export default function BoardWorkspace({
           </EditorDrawingStack>
           {drawingFirst && !details && !objectPick && (routing ? <div className="pcb-track-shelf">{routeControls}</div> :
             showConnections && activeCommands && !placementTool && !copperDrawing && !textDrawing ?
-              <RouteReview board={board} session={session} source={circuitStatus}
+              <RouteReview initialWire={initialWire} board={board} session={session} source={circuitStamp}
                 wires={derivedResult?.airwires ?? (fillPending ? undefined : [])}
                 onPreview={setProposal} onDraw={drawWire}
                 onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
                 onList={() => openBoardList('netlist')} onCheck={showBoardChecks} onClose={() => setShowConnections(false)} /> :
             <DrawingShelf board={board} collapsed={shelfClosed} onCollapse={setShelfClosed}
               disabled={busy || !!trackEdit || !!deletionDraft || !!cleanup || !!textEditor}
+              focus={focusNet} onFocusNet={focusSignal} onProbe={onProbe}
+              wires={derivedResult?.airwires} onDraw={drawWire}
+              onAuto={wire => { setInitialWire(wire); setShowConnections(true); }}
+              onCompare={() => openBoardList('netlist')}
               onPick={key => void pickPart(key)}
               onLocate={id => { selectComponent(id); boardCanvas.current?.fit(geometry.features.find(f => f.id === id)?.pads.map(p => p.position)); }}
               onMatch={() => projectCircuit ? setCircuitSourceOpen(true) : setConnectionsOpen(true)} />)}

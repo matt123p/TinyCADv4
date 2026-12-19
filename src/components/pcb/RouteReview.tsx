@@ -21,7 +21,8 @@ export function connectionName(board: BoardDocument, wire: OpenConnection) {
   return [board.nets?.find(n => n.id === wire.netId)?.name, label(wire.from) + ' → ' + label(wire.to)].join(' · ');
 }
 
-export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onClose, source }: {
+export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onClose, source, initialWire }: {
+  initialWire?: OpenConnection;
   board: BoardDocument;
   session: BoardWorkspaceSession;
   wires?: OpenConnection[];
@@ -88,6 +89,10 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
       }
     }
   }
+
+  React.useEffect(() => {
+    if (initialWire) void suggest({ kind: 'connection', id: initialWire.id }, connectionName(board, initialWire));
+  }, [initialWire]);
 
   async function keep() {
     const request = active.current;
