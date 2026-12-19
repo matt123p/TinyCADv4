@@ -8,6 +8,7 @@ The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md), [p
 
 - [x] Check the drawing preview at both sizes, one-click J1 placement, stable camera on Track, removable placement previews, body dragging, drilling and outline resize. [Test evidence](pcb-drawing-first/verification.md#milestone-2--drawing-and-placement)
 - [x] Verify [local automatic routing](../scripts/tests/pcb-autoroute.test.mjs) on off-grid LED pads, opposite-side keepouts, a required via and a reusable locked via.
+- [x] Verify [manual drawing](pcb-drawing-first/verification.md#milestone-3--manual-connections), free-pad intent, linked-net rejection and deletion reopening a connection.
 - [x] Verify offline New and Open at both test sizes, cancelled Save As, explicit save and reopen, conflict detection and project board activation after naming. See the [browser cases](../scripts/tests/layout-browser/pcb-workspace.spec.mjs) and [workspace case](../scripts/tests/layout-browser/project-pcb-sync.spec.mjs).
 
 **WP3 first · PCB editor recovery.** This checklist gates every remaining WP3–WP6 work item. Complete open fixes and rerun the affected acceptance tests before resuming those items. Reopen the affected checks if shared controls, command routing, placement or saving regress. Use the v4.1.0 [audit and shared contract](tinycad-ui-design.md).

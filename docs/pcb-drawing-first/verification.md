@@ -57,3 +57,9 @@ The standard editor remains available. Typed placement and independent locks use
 [Five search cases](../../scripts/tests/pcb-autoroute.test.mjs) passed, along with type checking and all 182 PCB tests. The three classroom connections reached exact pad centres at 0.50 mm on top copper. The reopened drawing had zero opens and retained the four original silk-mask findings. Rotating, flipping, translating and renaming parts and reordering nets preserved endpoint identity in the transformed test.
 
 Two offset keepouts forced a layer change. The search added one via, reported blocked with new vias disabled, and used a locked existing via without changing it. A one-visit limit returned budget. Unsupported features, incorrect endpoints, an unavailable layer and an illegal width were rejected. This is a local search test. Whole-board refill, check comparison and editor acceptance belong to B and C.
+
+## Milestone 3 · Manual connections
+
+[N1 at 900 × 700](images/implemented-manual.png) · [Browser cases](../../scripts/tests/layout-browser/pcb-drawing.spec.mjs) · [Signal assignment test](../../scripts/tests/pcb-pad-connection.test.mjs)
+
+Seven focused browser cases passed including the placement regression set. The free-pad case starts with a hole and two resistors, cancels a bend, uses keyboard focus and Enter, checks clearance on the second free pad, undoes N1 and its copper together, redoes, decodes the saved file and deletes copper to reopen the airwire. The linked LED case rejects a mismatched destination, keeps the original start, finishes 5V and verifies Undo, Redo and saved geometry. Both open their saved data with the board decoder. The assignment test checks that targeting an existing net drops the provisional one. Type checking passed. The preview uses the existing manual worker for the full candidate and physical airwires for the committed board.

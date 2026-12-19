@@ -5076,3 +5076,35 @@ for (const width of [1440, 900]) {
     expect(await readFile(file)).toEqual(original);
   });
 }
+
+test('PCB preview rejects mismatched pads, routes 5V and restores linked intent', async ({ page }, info) => {
+  const { file, original } = await openLedProject(page, info, true);
+  const action = name => page.getByRole('button', { name, exact: true });
+  await action('LED.dpn').dblclick();
+  const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
+  for (const [ref,x,y] of [['J1',7,9],['R1',18,7.75],['D1',30,7.75]]) {
+    await action('Place ' + ref).click();
+    await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+    if (ref === 'J1') await page.keyboard.press('r');
+    if (ref === 'D1') {
+      await page.keyboard.press('r');
+      await page.keyboard.press('r');
+    }
+    await clickPcbPoint(canvas, x, y);
+    await expect(action('Locate ' + ref)).toBeVisible();
+  }
+  await action('J1 pad 1 bottom').click();
+  await action('R1 pad 2 bottom').click();
+  await expect(page.getByRole('alert')).toContainText('different nets');
+  await action('R1 pad 1 bottom').click();
+  const tracks = canvas.locator('[data-track]');
+  await expect(tracks).toHaveCount(1);
+  await action('Undo').click();
+  await expect(tracks).toHaveCount(0);
+  await action('Redo').click();
+  await expect(tracks).toHaveCount(1);
+  expect(await readFile(file)).toEqual(original);
+  await action('Save').click();
+  const api = await layoutRuntime();
+  await expect.poll(async () => (await api.decodeBoard(await readFile(file))).tracks?.length).toBe(1);
+});

@@ -130,3 +130,53 @@ test('shelf drag and keyboard placement each create exactly one part', async ({ 
   expect(board.footprints[0].positionNm).toEqual({ x: 7e6, y: 9e6 });
   expect(board.footprints[1].positionNm.x).toBeGreaterThan(20e6);
 });
+
+test('draw N1 between two free pads in one undoable edit', async ({ page }, info) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const { canvas, file } = await draft(page);
+  await button(page, 'Hole').click();
+  await clickPcbPoint(canvas, 4, 5);
+  for (const x of [13,27]) {
+    await button(page, 'Place Resistor').click();
+    await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+    await clickPcbPoint(canvas, x, 10);
+    await expect(canvas.locator('[data-placement-preview]')).toHaveCount(0);
+  }
+  const a = button(page, 'R1 pad 2 bottom');
+  const b = button(page, 'R2 pad 1 bottom');
+  const track = canvas.locator('[data-track]');
+  const line = page.locator('.pcb-action-line');
+  await a.hover();
+  await expect(line).toContainText('R1.2');
+  await a.click();
+  await expect(button(page, 'Cancel track')).toBeVisible();
+  await clickPcbPoint(canvas, 20, 13);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await expect(track).toHaveCount(0);
+  await a.focus();
+  await page.keyboard.press('Enter');
+  await b.hover();
+  await expect(canvas.locator('[data-route-preview="clear"]')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('route.png') });
+  await b.click();
+  await expect(track).toHaveCount(1, { timeout: 5000 });
+  await button(page, 'Undo').click();
+  await expect(track).toHaveCount(0);
+  await b.hover();
+  await expect(line).toContainText('Free pad');
+  await button(page, 'Redo').click();
+  await expect(track).toHaveCount(1);
+  expect(file()).toBeUndefined();
+  await button(page, 'Save').click();
+  await expect(page).toHaveTitle('TinyCAD - Test.dpn');
+  const api = await layoutRuntime();
+  const board = await api.decodeBoard(file());
+  expect(board.nets.map(n => n.name)).toEqual(['N1']);
+  expect(board.components.flatMap(c => c.signals.map(s => s.netId))).toEqual([board.nets[0].id, board.nets[0].id]);
+  expect(board.tracks[0].netId).toBe(board.nets[0].id);
+  await clickPcbPoint(canvas, 20, 10);
+  await page.keyboard.press('Delete');
+  await expect(track).toHaveCount(0);
+  await expect(canvas.locator('[data-airwire]')).toHaveCount(1);
+});

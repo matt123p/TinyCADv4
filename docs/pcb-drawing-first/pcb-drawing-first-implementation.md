@@ -15,7 +15,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 - [x] **0** · Reproduced the blocked New and Open, the lost J1 click and the camera movement at both viewport sizes. [Command inventory and test evidence](verification.md)
 - [x] **1** · Standalone and project entry. [Save, conflict and focus checks](verification.md#milestone-1--file-entry-and-history)
 - [x] **2** · Drawing and placement. [Screenshots and five interaction checks](verification.md#milestone-2--drawing-and-placement)
-- [ ] **3** · Checked manual routing
+- [x] **3** · Checked manual routing
 - [ ] **4** · Circuit integration
 - [x] **A** · Local routing engine
 - [ ] **B** · Single connection review
@@ -64,9 +64,9 @@ Each row is a reviewable increment. Land tests with the change. Use one developm
 
 ### 3 · Make manual routing the foundation
 
-- [ ] Give pads, bodies, text and edges distinct hit targets. Show the exact pin, signal and legal destinations on hover or keyboard focus. Start from a pad or named connection. Support a bend, backspace, a legal layer change, finish, cancel and branch. Keep the failure reason outside the drawing and preserve legal bends.
-- [ ] On an unlinked board let a pair of free electrical signals create a named connection. Stage [signal assignments](../../src/pcb/standaloneCircuit.ts) and the route on a private copy. Validate and commit them once. A free signal may join an explicitly targeted net. Reject unintended mergers, mechanical holes and declared no-connects. Linked intent changes go through the schematic.
-- [ ] Use [manual route validation](../../src/pcb/manualBoardRouting.ts) for commit and [physical connectivity](../../src/pcb/copper.ts) to recalculate what remains open. Deleting a track reopens its connection. Removing intent is separate. Expose the same projected connection data to manual drawing, auto-routing and the circuit strip.
+- [x] Give pads, bodies, text and edges distinct hit targets. Show the exact pin, signal and legal destinations on hover or keyboard focus. Start from a pad or named connection. Support a bend, backspace, a legal layer change, finish, cancel and branch. Keep the failure reason outside the drawing and preserve legal bends.
+- [x] On an unlinked board let a pair of free electrical signals create a named connection. Stage [signal assignments](../../src/pcb/standaloneCircuit.ts) and the route on a private copy. Validate and commit them once. A free signal may join an explicitly targeted net. Reject unintended mergers, mechanical holes and declared no-connects. Linked intent changes go through the schematic.
+- [x] Use [manual route validation](../../src/pcb/manualBoardRouting.ts) for commit and [physical connectivity](../../src/pcb/copper.ts) to recalculate what remains open. Deleting a track reopens its connection. Removing intent is separate. Expose the same projected connection data to manual drawing, auto-routing and the circuit strip.
 
 ### 4 · Make the circuit a placement surface
 

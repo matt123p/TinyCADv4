@@ -1,5 +1,7 @@
 import { DrawingShelf, starterCard } from './DrawingShelf';
 import { starterReviewedDevices } from '../../io/starterReviewedDevices';
+import { completePadConnection, padSignal, startPadConnection } from '../../pcb/padConnection';
+import type { PadSignal } from '../../pcb/padConnection';
 import { addStandaloneDevice } from '../../pcb/standaloneCircuit';
 import { validatedBoardPlacement } from '../../io/boardWorkspace';
 import { boardRectangle, resizeBoardRectangle } from '../../pcb/boardRectangle';
@@ -271,6 +273,10 @@ export default function BoardWorkspace({
   const dimensions = board.annotations?.dimensions ?? [];
   const datum = board.annotations?.datum;
   const [routing, setRouting] = useState(false);
+  const [padStart, setPadStart] = useState<{ source: PadSignal; draft: BoardDocument; original: BoardDocument }>();
+  const [padHint, setPadHint] = useState('');
+  const [hoverPad, setHoverPad] = useState<{ component: string; pad: string }>();
+  const routeBoard = padStart?.original === board ? padStart.draft : board;
   const [routeSource, setRouteSource] = useState<string>();
   const routeToggle = React.useRef<HTMLButtonElement>(null);
   const routeLayerControl = React.useRef<HTMLSelectElement>(null);
@@ -558,7 +564,12 @@ export default function BoardWorkspace({
   const viaPresets = routeViaPresets(board, routeRules);
 
   function setRoutingMode(active: boolean, start?: BoardContextTarget['routeStart']) {
-    if (!active) cancelCopperJob();
+    setPadStart(undefined);
+    setPadHint('');
+    if (!active) {
+      cancelCopperJob();
+      if (padStart && !padStart.source.netId) setSelectedNet('');
+    }
     else {
       cancelPlacement();
       const startLayer = start?.layerId ?? layer;
@@ -577,6 +588,32 @@ export default function BoardWorkspace({
     setMeasuring(false);
     setMeasurement([]);
     setRouting(active);
+  }
+
+  function drawFromPad(componentId: string, padId: string, position: BoardPoint) {
+    if (busy || activeCopperJob.current) return;
+    try {
+      const signal = padSignal(board, componentId, padId);
+      const component = geometry.features.find(f => f.id === componentId);
+      const pad = component.pads.find(p => p.id === padId);
+      const sides = component.copper.filter(land => land.padId === padId).map(land => land.layerId);
+      const side = sides.includes(layer) ? layer : sides[0];
+      if (!side) throw new Error('This pad has no physical copper.');
+      if (!routing || !route.length) {
+        const start = startPadConnection(board, signal);
+        selectArea([], [], false);
+        setRoutingMode(true, { netId: start.netId, label: component.label + '.' + pad.label, layerId: side, position });
+        setPadStart({ source: signal, draft: start.board, original: board });
+        setDetails(false);
+        return;
+      }
+      if (side !== layer) throw new Error('Change the track layer before joining this pad.');
+      const connection = completePadConnection(board, routeBoard, selectedNet, padStart?.source, signal);
+      const points = manualRouteLeg(route.at(-1).position, position, routeBend);
+      void finishRoute([...route, ...points.map(position => ({ position, layer }))], connection);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
   }
 
   async function routePoint(
@@ -610,6 +647,13 @@ export default function BoardWorkspace({
       const next = [...route, ...points.map((position) => ({ position, layer }))];
       setRoute(next);
       if (!reroute && targetNet && targetNet === selectedNet) completed = next;
+    }
+    if (drawingFirst && targetNet && !reroute) {
+      try {
+        const connection = completePadConnection(board, routeBoard, selectedNet, padStart?.source, undefined, targetNet);
+        await finishRoute([...route, ...points.map(position => ({ position, layer }))], connection);
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      return;
     }
     if (routeClearance) addPoints(routeClearance);
     else await runCopperJob(() => loadRouteClearance(), (geometry) => {
@@ -645,7 +689,21 @@ export default function BoardWorkspace({
   const worker = React.useRef<ReturnType<typeof createBoardWorker>>();
   const activeCopperJob = React.useRef<NonNullable<typeof worker.current>>();
   type RouteClearance = Awaited<ReturnType<ReturnType<typeof createBoardWorker>['routeClearance']>>;
-  const clearanceInput = useMemo(() => ({ board, selectedNet, routeWidth, reroute }), [board, selectedNet, routeWidth, reroute]);
+  const destination = useMemo(() => {
+    if (!hoverPad || !drawingFirst || !routing || !route.length || reroute) return;
+    const { component, pad } = hoverPad;
+    const position = geometry.features.find(f => f.id === component)?.pads.find(p => p.id === pad)?.position;
+    try {
+      const signal = padSignal(board, component, pad);
+      const proposed = completePadConnection(board, routeBoard, selectedNet, padStart?.source, signal);
+      return { ...proposed, position };
+    } catch {
+      return undefined;
+    }
+  }, [hoverPad, drawingFirst, routing, route.length, reroute, geometry, board, routeBoard, selectedNet, padStart]);
+  const previewBoard = destination?.board ?? routeBoard;
+  const previewNet = destination?.netId ?? selectedNet;
+  const clearanceInput = useMemo(() => ({ previewBoard, previewNet, routeWidth, reroute }), [previewBoard, previewNet, routeWidth, reroute]);
   const clearanceRequest = React.useRef<{
     input: typeof clearanceInput;
     result: Promise<RouteClearance>;
@@ -670,8 +728,8 @@ export default function BoardWorkspace({
     if (clearanceRequest.current?.input === clearanceInput) return clearanceRequest.current.result;
     async function request() {
       const widthNm = nm(routeWidth);
-      return copperWorker().routeClearance(board, {
-        netId: selectedNet, widthNm, ...(reroute ? { replaceTrack: reroute } : {}),
+      return copperWorker().routeClearance(previewBoard, {
+        netId: previewNet, widthNm, ...(reroute ? { replaceTrack: reroute } : {}),
       });
     }
     const result = request();
@@ -817,7 +875,11 @@ export default function BoardWorkspace({
     refillWorker.current = { job, finished };
   }, [board, fillPending, fillPaused]);
 
-  async function finishRoute(waypoints = route) {
+  async function finishRoute(waypoints = route, connection?: { board: BoardDocument; netId: string }) {
+    if (!connection && padStart && !padStart.source.netId) {
+      setError('Choose a second pad to create this connection.');
+      return;
+    }
     await runCopperJob(async (job) => {
       const path = reroute && selectedTrack
         ? [
@@ -831,15 +893,19 @@ export default function BoardWorkspace({
       const via = viaStyle !== 'custom' ? viaPresets[viaStyle]
         : crossesLayers ? { viaDiameterNm: nm(viaDiameter), viaDrillNm: nm(viaDrill) }
         : viaPresets.compact;
-      return job.route(board, {
-        netId: selectedNet,
+      return job.route(connection?.board ?? board, {
+        netId: connection?.netId ?? selectedNet,
         widthNm: nm(routeWidth),
         path,
         ...via,
         ...(reroute ? { replaceTrack: reroute } : {}),
       });
     }, (candidate) => {
+      if (session.board !== board) throw new Error('The board changed. Start the connection again.');
       setBoard(session.commit(candidate));
+      setPadStart(undefined);
+      setPadHint('');
+      if (connection) setSelectedNet(connection.netId);
       stopCopperWorker();
       setRoute([]);
       setRouting(false);
@@ -1680,6 +1746,7 @@ export default function BoardWorkspace({
   function edit(change: () => typeof board) {
     setError('');
     try {
+      if (routing) setRoutingMode(false);
       setBoard(change());
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -1706,7 +1773,7 @@ export default function BoardWorkspace({
     if (session.dirty) setConfirmDiscard(true);
     else onClose();
   }
-  const routeDisabled = !routing && (busy || !!copperDrawing || !board.nets?.length);
+  const routeDisabled = !routing && (busy || !!copperDrawing || (!board.nets?.length && !drawingFirst));
   const checksDisabled = busy || routing || !geometry;
   const textDisabled = !textDrawing && (!canPickObjects || !textLayers.some((id) => pickableLayers.has(id)));
   const boardCommands: { title: string; items: (MenuAction | null | false)[] }[] = [
@@ -1975,7 +2042,7 @@ export default function BoardWorkspace({
     </div>
   </>;
 
-  const routeNetName = board.nets?.find(({ id }) => id === selectedNet)?.name;
+  const routeNetName = routeBoard.nets?.find(({ id }) => id === selectedNet)?.name;
   const canStartOnCopper = (board.tracks?.length || board.vias?.length ||
     geometry?.features.some(({ pads }) => pads.some(({ netId }) => !!netId)));
   const routeControls = routing && (
@@ -1984,7 +2051,9 @@ export default function BoardWorkspace({
         <div className="pcb-route-instruction" role="status">
           <strong>{route.length && routeNetName ? [routeSource, routeNetName].filter(Boolean).join(' · ') : 'Route track'}</strong>
           <span>{route.length
-            ? 'Click same-net copper to finish, or click the board to add a corner.'
+            ? drawingFirst ? 'Click a pad to finish · Click the board to bend · Backspace removes a bend' :
+              'Click same-net copper to finish, or click the board to add a corner.'
+            : drawingFirst ? 'Choose the first pad.'
             : canStartOnCopper ? 'Click a pad, via, or track to start.'
               : 'Place a component with connected pads to start on copper.'}</span>
         </div>
@@ -2021,7 +2090,7 @@ export default function BoardWorkspace({
             <Input size="small" value={trackWidth} onChange={(event) => setTrackWidth(event.target.value)} />
           </label>}
           {routeRules.maxWidthNm !== undefined && <p>Maximum track width {mm(routeRules.maxWidthNm)} mm</p>}
-          <Button size="small" disabled={route.length < 2 && !reroute}
+          <Button size="small" disabled={route.length < 2 && !reroute || !!padStart && !padStart.source.netId}
             title="Finish route (End)" onClick={() => { void finishRoute(); }}>Finish route</Button>
         </div>
       </div>
@@ -2468,6 +2537,13 @@ export default function BoardWorkspace({
             (!event.currentTarget.contains(target) && !footprintsHost?.contains(target))) return;
         if (drawingFirst && !busy && !event.ctrlKey && !event.metaKey && !event.altKey &&
             !target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')) {
+          if (event.key === 'Backspace' && routing && route.length > 1) {
+            event.preventDefault();
+            setRoute(route.slice(0, -1));
+            setLayer(route.at(-2).layer);
+            setError('');
+            return;
+          }
           if (event.key === 'Escape' && loadPart) { cancelPlacement(); return; }
           if (placementTool) {
             const key = event.key.toLowerCase();
@@ -2990,7 +3066,9 @@ export default function BoardWorkspace({
                 routing ? 'Track' : copperDrawing?.kind === 'hole' ? (copperDrawing.shape === 'slot' ? 'Slot' : 'Hole') :
                 textDrawing ? 'Text' : target?.reference ?? (layer === 'top' ? 'Top copper' : 'Bottom copper')}</strong>
               {error ? <span role="alert">{error}</span> :
-                <span role="status">{placementTool ? 'Click to place · R rotates · F flips · Esc cancels' :
+                <span role="status">{padHint && (canPickObjects || routing) ? padHint :
+                  routing ? [routeSource, routeNetName, layer === 'top' ? 'Top copper' : 'Bottom copper'].filter(Boolean).join(' · ') :
+                  placementTool ? 'Click to place · R rotates · F flips · Esc cancels' :
                   copperDrawing?.shape === 'round-hole' ? 'Click for a 3 mm hole or drag to set the diameter' :
                   textDrawing ? 'Click to add text' :
                   target ? target.value : circuitStatus || (circuitSource ?? (appliedCircuit ? 'Snapshot' : 'Standalone board'))}</span>}
@@ -3113,7 +3191,7 @@ export default function BoardWorkspace({
                 layer,
                 activeNet: route.length ? selectedNet : undefined,
                 connect: ({ position, netId }, label) => { void routePoint(position, netId, label); },
-                preview: (x, y, target) => previewRouteLeg(target ?? canvasPosition(x, y)),
+                preview: (x, y, target) => previewRouteLeg(destination?.position ?? target ?? canvasPosition(x, y)),
               } : undefined}
               onComponent={(id) => { if (!deletionDraft && !cleanup) selectComponent(id); }}
               onGroupComponent={
@@ -3121,10 +3199,21 @@ export default function BoardWorkspace({
                   ? undefined
                   : (id) => toggleGroupComponent(id, true)
               }
+              onPadHint={drawingFirst ? (hint, component, pad) => {
+                setPadHint(hint);
+                setHoverPad(old => old?.component === component && old?.pad === pad ? old :
+                  component && pad ? { component, pad } : undefined);
+              } : undefined}
+              onAirwire={drawingFirst && canPickObjects ? ({ start, netId }) => {
+                const part = geometry.features.find(f => f.pads.some(p => p.netId === netId && samePoint(p.position, start)));
+                const pad = part?.pads.find(p => p.netId === netId && samePoint(p.position, start));
+                if (pad) drawFromPad(part.id, pad.id, pad.position);
+              } : undefined}
               onPad={(componentId, id, position) => {
                 if (deletionDraft || cleanup) return;
                 if (measuring) measureAt(position);
                 else if (trackEdit) moveTrackHandle(position);
+                else if (drawingFirst && !reroute) drawFromPad(componentId, id, position);
                 else selectComponent(componentId, id);
               }}
               onRouteObject={(id, netId, point, wholeRoute) => {

@@ -163,3 +163,4 @@ export { vectorUnit } from '../../src/simulation/resultStore';
 export { searchConnection } from '../../src/pcb/autoRouteSearch';
 export { boardAirwires } from '../../src/pcb/boardAirwires';
 export { checkBoard } from '../../src/pcb/boardChecks';
+export { padSignal, startPadConnection, completePadConnection } from '../../src/pcb/padConnection';

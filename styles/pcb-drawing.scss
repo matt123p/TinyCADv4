@@ -83,3 +83,8 @@
     button { flex: none; }
   }
 }
+.pcb-workspace[data-drawing-first] {
+  [data-board-pad][role=button] { cursor: crosshair; }
+  [data-board-pad]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  [data-part-body] { cursor: grab; }
+}
