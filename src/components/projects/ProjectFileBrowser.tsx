@@ -362,7 +362,9 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
       return next;
     });
 
-  function startRename(entry: Entry) {
+  const createdBoard = useRef<string>();
+  function startRename(entry: Entry, created = false) {
+    createdBoard.current = created && isBoardFile(entry.item.name) ? entry.item.id : undefined;
     if (entry.item.unsupported) return;
     setSelected(entry);
     setRenameError('');
@@ -387,7 +389,7 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
       };
       ensureExpanded(folder);
       putItem(entry);
-      startRename(entry);
+      startRename(entry, true);
     });
   }
 
@@ -432,7 +434,10 @@ export default forwardRef<ProjectFileBrowserHandle, Props>(function ProjectFileB
         const unchanged = name === renaming.item.name;
         const next = await relocate(renaming, renaming.parent, name);
         setRenaming(undefined);
-        focusRow(next.item.id);
+        if (createdBoard.current === renaming.item.id && isBoardFile(next.item.name)) {
+          createdBoard.current = undefined;
+          await open({ ...next.item, folder: next.parent, ancestors: [] }, true).catch(report);
+        } else focusRow(next.item.id);
         if (unchanged) return false;
       },
       (error) =>

@@ -15,7 +15,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => app?.close?.());
 
-test('requires a project for PCB editing and synchronizes its linked project files', async ({ page }, testInfo) => {
+test('opens standalone files and synchronizes its linked project files', async ({ page }, testInfo) => {
   test.setTimeout(120000);
   page.setDefaultTimeout(15000);
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-project-pcb-sync-'));
@@ -43,12 +43,11 @@ test('requires a project for PCB editing and synchronizes its linked project fil
     });
     await page.addInitScript(() => localStorage.setItem('tinycad.showWelcomeOnStartup', 'false'));
     await page.goto(new URL('?workspace=pcb', app.baseURL).href);
-    await expect(page.getByText('Open a project first to create or edit a PCB.')).toBeVisible();
-    await expect(page.getByRole('region', { name: 'PCB layout' })).toHaveCount(0);
-
+    await expect(page.getByRole('img', { name: 'Board layout' })).toBeVisible();
+    await expect(page).toHaveTitle('TinyCAD - Untitled.dpn*');
     await page.goto(new URL('?file=/Other/Outside.dpn', app.baseURL).href);
-    await expect(page.getByText(/Open a project first to create or edit a PCB/)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'PCB layout' })).toHaveCount(0);
+    await expect(page.getByRole('img', { name: 'Board layout' })).toBeVisible();
+    await expect(page).toHaveTitle('TinyCAD - Outside.dpn');
 
     await page.goto(app.baseURL);
     await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -66,7 +65,6 @@ test('requires a project for PCB editing and synchronizes its linked project fil
       const input = explorer.getByRole('textbox', { name: 'Rename New File.dpn' });
       await input.fill(name);
       await input.press('Enter');
-      await explorer.getByRole('button', { name, exact: true }).dblclick();
       await expect(page.getByRole('button', { name, exact: true, pressed: true })).toBeVisible();
       await expect(editor.getByRole('img', { name: 'Board layout' })).toBeVisible();
     }

@@ -33,3 +33,11 @@ Run the same file operations against each supported provider before release. Clo
 Chromium headless shell 1234, fresh contexts at 1440 × 900 and 900 × 700. Both entry cases reproduced the rejection on New and Open, with zero pickers on New and one on Open. Both project cases reproduced the ignored placement click and movement of the board profile when starting Track. Cancel left Undo disabled and the LED file clean. The subsequent placement required the extra action and left the bytes unchanged on disk.
 
 Baseline typecheck passed. The project tests passed 25/25 with a resolved temporary directory. With the default macOS temporary directory, the PCB suite passed 170/177. The seven Git tests compared paths under /var and /private/var. Use a canonical TMPDIR for the suite.
+
+## Milestone 1 · File entry and history
+
+New PCB and Open File work in fresh Chromium contexts at both sizes. The offline test draws a hole, undoes and redoes it with no picker calls, cancels Save As, saves, decodes and reopens the result. A two-window case verifies conflict detection and saving a separate copy. Reopening recovers the last explicit save. Unsaved edits stay in memory and closing a dirty board requires confirmation. This follows the [PCB lifecycle](../project-specification.md#document-lifecycle-and-recovery).
+
+The workspace server test opens a direct file and creates boards in a temporary project. Naming a board activates it. The LED case opens a temporary directory via the Electron folder picker bridge, switches focus between panes and checks the title, Undo target and disk contents. Undo to the original edit clears the dirty flag while retaining a newer revision for invalidating stale work.
+
+Typecheck, 177 PCB tests and 25 project tests passed. Portable board tests passed in web and Electron renderer builds with the test bridge. Installed cloud accounts and a packaged Electron binary remain separate qualification tasks.

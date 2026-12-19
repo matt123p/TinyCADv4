@@ -20,7 +20,7 @@ import type { FileIdType, UserManager } from '../files';
 import { normalizeUserConfig } from '../libraryConfig';
 import { projectRequest, readProjectDrawing } from '../projects';
 import { openProjectDrawing, projectFilesChanged } from '../projectStorage';
-import { openProjectBeforePCB, pcbOutsideProject } from '../boardWorkspaceEvents';
+import { showOpenedBoard, pcbOutsideProject } from '../boardWorkspaceEvents';
 import { isBoardFile, isDrawingFile } from '../../../shared/drawingFiles';
 import type { tclib } from '../../model/tclib';
 import { pickWorkspace } from './browserWorkspace';
@@ -54,8 +54,17 @@ export async function openWorkspaceFile(
         });
   if (!selected) return;
   if (isBoardFile(selected.name)) {
-    if (!project) throw new Error(openProjectBeforePCB);
-    if (!isFileInProject(project, selected.id)) throw new Error(pcbOutsideProject);
+    if (project && !isFileInProject(project, selected.id)) throw new Error(pcbOutsideProject);
+    if (!project) {
+      const { openStandaloneBoard } = await import('../boardWorkspace');
+      const { data, version } = await projectRequest({ operation: 'read', id: selected.id });
+      const file = { id: selected.id, name: selected.name, folderId: selected.folder, projectVersion: version };
+      const session = await openStandaloneBoard(data, file);
+      if (!beforeOpen()) return;
+      showOpenedBoard(session, selected.id);
+      dispatch(rememberBrowserDrawing(file) as any);
+      return;
+    }
   }
   if (project && !isFileInProject(project, selected.id)) {
     openCurrentAppUrl(new URLSearchParams({ [libraryName(selected.name) ? 'library' : 'file']: selected.id }));
@@ -110,7 +119,7 @@ export async function openWorkspaceFile(
     )
   )
     return;
-  if (isBoardFile(selected.name)) throw new Error(openProjectBeforePCB);
+  if (isBoardFile(selected.name)) throw new Error(pcbOutsideProject);
   dispatch(await readProjectDrawing(selected));
   dispatch(ActionCreators.clearHistory());
   dispatch(rememberBrowserDrawing({ ...selected, folderId: selected.folder }, !!project) as any);

@@ -314,11 +314,15 @@ test('applies a batch atomically and restores geometry with monotonic revisions'
     () => history.apply({ ...command, operations: [rename] }),
     BoardRevisionConflict,
   );
+  const edited = history.editId;
   assert.deepEqual(history.undo(1), { ...board, revision: 2 });
+  assert.equal(history.editId, board.revision);
   assert.throws(() => history.redo(1), BoardRevisionConflict);
   assert.deepEqual(history.redo(2).outline, triangle);
+  assert.equal(history.editId, edited);
   history.undo(3);
   history.apply({ ...command, expectedRevision: 4, operations: [rename] });
+  assert.notEqual(history.editId, edited);
   assert.equal(history.redo(5).revision, 5);
   assert.deepEqual(history.board.outline, rectangle);
 });

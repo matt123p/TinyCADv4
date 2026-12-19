@@ -99,7 +99,7 @@ import { isBoardPoint, samePoint } from '../../pcb/geometry';
 import { boardInputLength, canonicalBoardDecimal } from './boardNumberInput';
 import type { FootprintPlacement } from '../../pcb/footprint';
 import type { BoardPoint } from '../../pcb/geometry';
-import type { BoardWorkspaceSession } from '../../io/boardWorkspace';
+import type { BoardWorkspaceDocument } from '../../io/boardWorkspace';
 import {
   boardHistoryCommand,
   boardMenuCommand,
@@ -108,7 +108,6 @@ import {
   saveActiveBoard,
 } from '../../io/boardWorkspaceEvents';
 import type { BoardMenuItemState } from '../../io/boardWorkspaceEvents';
-import type { BoardWorkspaceProbe } from '../../io/projectPcbProbe';
 
 const defaultHiddenLayers = () => new Set<BoardLayerId>([
   'F.Mask', 'B.Mask', 'F.Paste', 'B.Paste', 'F.Fab', 'B.Fab', 'F.CrtYd', 'B.CrtYd',
@@ -150,19 +149,6 @@ type TrackEditDraft = {
   x: string;
   y: string;
 };
-export interface BoardWorkspaceDocument {
-  session: BoardWorkspaceSession;
-  projectRootId?: string;
-  fileId?: string;
-  folderId?: string;
-  ancestorIds?: readonly string[];
-  reloadProjectBoard?(): Promise<BoardWorkspaceDocument>;
-  probe?: BoardWorkspaceProbe;
-  onProbe?: (
-    source: ReturnType<typeof boardPadSources>[number]['source'],
-  ) => void;
-}
-
 export default function BoardWorkspace({
   session,
   onClose,

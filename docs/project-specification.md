@@ -12,7 +12,7 @@ In Electron and Google Drive mode, use **Settings → Open in…** as the startu
 
 From Single File mode, opening a `.tcproject` or choosing **File → Open Project Folder…** switches the existing TinyCAD window to Project mode. Keep the current document and its edits available during the switch. If the project cannot use that open document, let the user resolve unsaved changes before replacing its view. If opening is cancelled or fails, keep the existing mode and document. **Close Project** returns to Single File mode after the user resolves pending project edits. These commands change the current session mode.
 
-PCB files require Project mode. Open a project containing the `.dpn`, or create a PCB from that project’s **New File** menu. The PCB opens with its embedded nets and pad assignments. On a board without a linked circuit, use **Board connections…** to create nets and assign electrical pads, or **Link project circuit…** to select a schematic or Protel netlist from the project.
+Use **New PCB** or open a `.dpn` directly in Single File mode. In Project mode, creating a board opens it after naming. The project checks still apply when opening or linking files within that project. The PCB opens with its embedded nets and pad assignments. On a board without a linked circuit, use **Board connections…** to create nets and assign electrical pads, or **Link project circuit…** to select a schematic or Protel netlist from the project.
 
 ## Choosing the root folder
 

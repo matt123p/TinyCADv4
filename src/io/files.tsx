@@ -1,4 +1,4 @@
-import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, openProjectBeforePCB } from './boardWorkspaceEvents';
+import { boardHistoryCommand, boardMenuCommand, boardZoomCommand, canOpenCircuit, circuitOpened, editFootprintLibrary, saveActiveBoard, showOpenedBoard } from './boardWorkspaceEvents';
 import { bomCsv } from './bomCsv';
 import { BomColumn, normalizeBomColumns } from '../model/dsnBomEntry';
 import { uiText } from "../i18n/uiText";
@@ -1327,7 +1327,10 @@ export function handleMenuCommand(command: string) {
         break;
       case 'file-new-pcb':
         if (state.schematicTabs?.projectRoot && !window.dispatchEvent(new Event(newProjectBoard, { cancelable: true }))) break;
-        dispatch(actionSelectDialog('io_failure', { message: openProjectBeforePCB }));
+        if (editLibrary) openCurrentAppUrl(new URLSearchParams({ workspace: 'pcb' }));
+        else void import('./boardWorkspace').then(({ newStandaloneBoard }) =>
+          showOpenedBoard(newStandaloneBoard()),
+        ).catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
         break;
       case 'file-new-footprint-library':
         window.dispatchEvent(new Event(editFootprintLibrary));

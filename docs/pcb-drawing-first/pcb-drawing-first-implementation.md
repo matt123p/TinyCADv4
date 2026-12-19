@@ -13,7 +13,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 ## Milestone log
 
 - [x] **0** · Reproduced the blocked New and Open, the lost J1 click and the camera movement at both viewport sizes. [Command inventory and test evidence](verification.md)
-- [ ] **1** · Standalone and project entry
+- [x] **1** · Standalone and project entry. [Save, conflict and focus checks](verification.md#milestone-1--file-entry-and-history)
 - [ ] **2** · Drawing and placement
 - [ ] **3** · Checked manual routing
 - [ ] **4** · Circuit integration
@@ -50,10 +50,10 @@ Each row is a reviewable increment. Land tests with the change. Use one developm
 
 ### 1 · Remove the project prerequisite
 
-- [ ] [DesignApp](../../src/components/pages/designApp.tsx) already owns [useOpenBoards](../../src/io/useOpenBoards.ts). Extend that registry. Extract its document type from [BoardWorkspace](../../src/components/pcb/BoardWorkspace.tsx) and expose one open-or-activate operation for untitled, direct-file and project sessions.
-- [ ] Route [New PCB](../../src/io/files.tsx), welcome, browser picker, desktop launch, recent files, drag-and-drop and project tree through that operation. Remove the project-only rejection from [filesystem](../../src/io/filesystem/filesystemUserManager.ts), [Electron](../../src/io/electron/electronUserManager.ts) and [workspace storage](../../src/io/workspace/workspaceFiles.ts) where direct board files are supported. Keep project path and permission checks for project operations.
-- [ ] Expose an in-memory board factory in [boardWorkspace.ts](../../src/io/boardWorkspace.ts). Use the existing editable session with storage adapters for Save, Save As and Save All. Preserve file version checks. Keep the old drawing active if loading fails. A cancelled save leaves the draft and dirty state intact. Close and recovery must include loose boards.
-- [ ] Keep schematic startup independent of PCB loading. Mount the replacement only when a PCB opens. Verify file name, dirty indicator and command target after switching tabs and split-view focus.
+- [x] [DesignApp](../../src/components/pages/designApp.tsx) already owns [useOpenBoards](../../src/io/useOpenBoards.ts). Extend that registry. Extract its document type from [BoardWorkspace](../../src/components/pcb/BoardWorkspace.tsx) and expose one open-or-activate operation for untitled, direct-file and project sessions.
+- [x] Route [New PCB](../../src/io/files.tsx), welcome, browser picker, desktop launch, recent files, drag-and-drop and project tree through that operation. Remove the project-only rejection from [filesystem](../../src/io/filesystem/filesystemUserManager.ts), [Electron](../../src/io/electron/electronUserManager.ts) and [workspace storage](../../src/io/workspace/workspaceFiles.ts) where direct board files are supported. Keep project path and permission checks for project operations.
+- [x] Expose an in-memory board factory in [boardWorkspace.ts](../../src/io/boardWorkspace.ts). Use the existing editable session with storage adapters for Save, Save As and Save All. Preserve file version checks. Keep the old drawing active if loading fails. A cancelled save leaves the draft and dirty state intact. Close and recovery must include loose boards.
+- [x] Keep schematic startup independent of PCB loading. Mount the replacement only when a PCB opens. Verify file name, dirty indicator and command target after switching tabs and split-view focus.
 
 ### 2 · Make every visible part placeable
 

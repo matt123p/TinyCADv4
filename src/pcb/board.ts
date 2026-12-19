@@ -345,13 +345,22 @@ export class BoardRevisionConflict extends Error {
   }
 }
 
+type BoardHistoryEntry = { board: BoardDocument; edit: number };
+
 export class BoardHistory {
   private current: BoardDocument;
-  private readonly past: BoardDocument[] = [];
-  private readonly future: BoardDocument[] = [];
+  private edit: number;
+  private readonly past: BoardHistoryEntry[] = [];
+  private readonly future: BoardHistoryEntry[] = [];
 
   constructor(board: BoardDocument) {
     this.current = validateBoard(board);
+    this.edit = board.revision;
+  }
+
+  // Undo restores the saved edit, while the monotonic revision still rejects stale workers.
+  get editId(): number {
+    return this.edit;
   }
 
   get board(): BoardDocument {
@@ -674,7 +683,8 @@ export class BoardHistory {
     });
     if (next.boardId !== this.current.boardId)
       throw new Error('Cannot edit a different PCB document.');
-    this.past.push(this.current);
+    this.past.push({ board: this.current, edit: this.edit });
+    this.edit = next.revision;
     this.future.length = 0;
     this.current = next;
     return next;
@@ -690,8 +700,8 @@ export class BoardHistory {
 
   private restore(
     expectedRevision: number,
-    from: BoardDocument[],
-    to: BoardDocument[],
+    from: BoardHistoryEntry[],
+    to: BoardHistoryEntry[],
   ): BoardDocument {
     if (expectedRevision !== this.current.revision) {
       throw new BoardRevisionConflict(expectedRevision, this.current.revision);
@@ -699,11 +709,12 @@ export class BoardHistory {
     const previous = from[from.length - 1];
     if (!previous) return this.current;
     const next = validateBoard({
-      ...previous,
+      ...previous.board,
       revision: this.current.revision + 1,
     });
     from.pop();
-    to.push(this.current);
+    to.push({ board: this.current, edit: this.edit });
+    this.edit = previous.edit;
     this.current = next;
     return next;
   }

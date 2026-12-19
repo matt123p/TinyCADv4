@@ -39,7 +39,7 @@ import {
   SUPPORTED_LANGUAGES,
 } from '../../i18n/languages';
 import { exampleResources, ExampleImage, openExample } from '../../io/examples';
-import { fileNew, fileOpen, openRecentDrawing } from '../../io/files';
+import { handleMenuCommand, fileNew, fileOpen, openRecentDrawing } from '../../io/files';
 import { openProjectFolder, supportsProjects } from '../../io/projects';
 import { useRecentProjects } from '../../io/useRecentProjects';
 import type { ProjectLocation } from '../../io/projectStorage';
@@ -501,6 +501,7 @@ function HelpLink({
 
 function WelcomeHero({
   onNew,
+  onNewBoard,
   onOpen,
   onOpenProject,
   recentFiles,
@@ -511,6 +512,7 @@ function WelcomeHero({
   startupCheckbox,
 }: {
   onNew: () => void;
+  onNewBoard: () => void;
   onOpen: () => void;
   onOpenProject: () => void;
   recentFiles: CurrentFile[];
@@ -545,6 +547,9 @@ function WelcomeHero({
             onClick={onNew}
           >
             {t('examples.newDrawing')}
+          </Button>
+          <Button className={styles.heroButton} icon={<DocumentRegular />} onClick={onNewBoard}>
+            {t('toolbar.newPcb')}
           </Button>
         </div>
         <p className={styles.firstDrawingHelp}>
@@ -887,6 +892,7 @@ export default function WelcomeDialog(props: WelcomeDialogProps) {
                 <>
                   <WelcomeHero
                     onNew={() => runFileAction(fileNew())}
+                    onNewBoard={() => { close(); dispatch(handleMenuCommand('file-new-pcb') as any); }}
                     onOpen={() => runFileAction(fileOpen())}
                     onOpenProject={() => runProjectAction()}
                     recentFiles={recentFiles}

@@ -1,6 +1,6 @@
 import { uiText } from "../../i18n/uiText";
 import { digest } from '../../util/sha256';
-import { canOpenCircuit, circuitOpened, openProjectBeforePCB, pcbOutsideProject } from '../boardWorkspaceEvents';
+import { canOpenCircuit, circuitOpened, showOpenedBoard, pcbOutsideProject } from '../boardWorkspaceEvents';
 import { boardFileName, isBoardFile, drawingFileName, isCompressedDrawing, isDrawingFile, drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
 import { Dispatch } from 'redux';
@@ -36,14 +36,20 @@ export class FileSystemUserManager implements UserManager {
   }
 
   public async openLocalFile(file: File, handle: FileSystemFileHandle | null, dispatch: Dispatch, beforeOpen: () => boolean, project?: string) {
-    if (isBoardFile(file.name)) throw new Error(project ? pcbOutsideProject : openProjectBeforePCB);
+    if (project && isBoardFile(file.name)) throw new Error(pcbOutsideProject);
     if (project) {
       const { openLocalFileWindow } = await import('./localFileWindow');
       await openLocalFileWindow(file, handle);
       return;
     }
     const bytes = await file.arrayBuffer();
-    if (isDrawingFile(file.name)) {
+    if (isBoardFile(file.name)) {
+      const { openStandaloneBoard } = await import('../boardWorkspace');
+      const session = await openStandaloneBoard(bytes, { name: file.name, id: handle });
+      if (!beforeOpen()) return;
+      showOpenedBoard(session);
+      this.rememberDrawing(handle);
+    } else if (isDrawingFile(file.name)) {
       const drawing = await decodeDrawing(bytes);
       if (!canOpenCircuit() || !beforeOpen()) return;
       dispatch(actionSetDocument(drawing, file.name, handle, null));

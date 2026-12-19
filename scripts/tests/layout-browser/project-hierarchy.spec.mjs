@@ -4973,25 +4973,29 @@ test('keeps independent schematic tabs and saves a dirty inactive drawing', asyn
   }
 });
 
+async function openLedProject(page, info) {
+  const folder = info.outputPath('LED');
+  await cp('examples/pcb/led-classroom/Exercise', folder, { recursive: true });
+  const file = path.join(folder, 'LED.dpn');
+  const original = await readFile(file);
+  const writes = [];
+  await installProjectBridge(page, folder, request => {
+    if (request.data) writes.push(request.operation);
+  }, () => undefined, {
+    showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }),
+  });
+  await page.goto(app.baseURL);
+  page.setDefaultTimeout(8000);
+  await page.waitForFunction(() => !!window.hierarchyTestMenu);
+  await page.evaluate(() => window.hierarchyTestMenu('file-open-project-folder'));
+  await expect(page.locator('button[data-project-entry][aria-label="LED.dpn"]')).toBeVisible();
+  return { file, original, writes };
+}
+
 for (const width of [1440, 900]) {
   test('drawing-first LED placement and camera at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
-    const folder = info.outputPath('LED');
-    await cp('examples/pcb/led-classroom/Exercise', folder, { recursive: true });
-    const file = path.join(folder, 'LED.dpn');
-    const original = await readFile(file);
-    const writes = [];
-    let launch = path.join(folder, '.tcproject');
-    await rename(path.join(folder, 'LED.tcproject'), launch);
-    await installProjectBridge(page, folder, request => {
-      if (request.data) writes.push(request.operation);
-    }, () => {
-      const marker = launch;
-      launch = undefined;
-      return marker;
-    });
-    await page.goto(app.baseURL + '?project=1');
-    page.setDefaultTimeout(6000);
+    const { file, original, writes } = await openLedProject(page, info);
     await page.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
     const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
     await expect(canvas).toBeVisible();
@@ -5021,3 +5025,29 @@ for (const width of [1440, 900]) {
     expect(await readFile(file)).toEqual(original);
   });
 }
+
+test('drawing-first focus keeps the two LED documents independent', async ({ page }, info) => {
+  const { file, original } = await openLedProject(page, info);
+  await page.evaluate(() => { window.electronAPI.setTitle = title => { document.title = title; }; });
+  const tree = page.locator('.project-files-panel');
+  await tree.getByRole('button', { name: 'LED.dzn', exact: true }).dblclick();
+  await expect(page).toHaveTitle(/LED\.dzn$/);
+  await tree.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
+  await expect(page).toHaveTitle(/LED\.dpn$/);
+  const editor = page.getByRole('region', { name: 'PCB layout' });
+  await clickPcbCommand(editor, 'Fabrication settings…');
+  const settings = page.getByRole('dialog', { name: 'Fabrication settings', exact: true });
+  await settings.getByLabel('Board thickness (mm)').fill('1.2');
+  await settings.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page).toHaveTitle(/LED\.dpn\*$/);
+  await page.getByRole('button', { name: 'Side by side' }).click();
+  await page.getByRole('group', { name: 'Schematic pane' }).locator('.sheet-heading').first().click();
+  await expect(page).toHaveTitle(/LED\.dzn$/);
+  await page.evaluate(() => window.hierarchyTestMenu('edit-undo'));
+  await expect(editor.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  await editor.getByRole('button', { name: 'Fit board' }).click();
+  await expect(page).toHaveTitle(/LED\.dpn\*$/);
+  await page.evaluate(() => window.hierarchyTestMenu('edit-undo'));
+  await expect(page).toHaveTitle(/LED\.dpn$/);
+  expect(await readFile(file)).toEqual(original);
+});

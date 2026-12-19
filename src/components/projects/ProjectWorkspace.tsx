@@ -3,6 +3,7 @@ import type { useOpenBoards } from '../../io/useOpenBoards';
 import { workspaceGit } from '../../io/workspace/capabilities';
 import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
+import { editorHeaderDocument, saveActiveBoard } from '../../io/boardWorkspaceEvents';
 import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useSelector, useStore } from 'react-redux';
@@ -238,6 +239,21 @@ export default function ProjectWorkspace({
   const splitBoard = !!(root && activeBoard && activeKey && !documents.active && sideBySide &&
     state.docStore.present.view.selected_sheet >= 0 &&
     state.docStore.present.drawing.sheets[state.docStore.present.view.selected_sheet]?.kind !== 'simulation');
+
+  const focusedBoard = !splitBoard || boardFocus ? activeBoard?.document.session : undefined;
+  const boardName = focusedBoard?.path;
+  const boardDirty = focusedBoard?.dirty;
+  const drawingDirty = state.docStore.present.drawingVersion !== state.altStore.savedVersion;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(editorHeaderDocument, {
+      detail: boardName ? { name: boardName, dirty: boardDirty } : undefined,
+    }));
+    if (process.env.TARGET_SYSTEM !== 'electron') {
+      const name = boardName ?? activeFile?.name;
+      const dirty = boardName ? boardDirty : drawingDirty;
+      window.document.title = name ? 'TinyCAD - ' + name + (dirty ? '*' : '') : 'TinyCAD';
+    }
+  }, [boardName, boardDirty, activeFile?.name, drawingDirty]);
 
   function showReview() {
     boards.deactivate();
@@ -498,7 +514,7 @@ export default function ProjectWorkspace({
         if (!canOpen()) return;
         documents.select();
         setBoardFocus(true);
-        const id = boards.add({ session, fileId: file.id, folderId: file.folder, projectRootId: project.id }, false);
+        const id = boards.openOrActivate({ session, fileId: file.id, folderId: file.folder, projectRootId: project.id });
         keepOpen('board:' + id);
       }
       return;
@@ -1012,6 +1028,7 @@ export default function ProjectWorkspace({
     };
     const onSaveAll = () => {
       if (root) void saveAll().catch(report);
+      else if (boards.get().activeId) window.dispatchEvent(new CustomEvent(saveActiveBoard, { detail: false }));
     };
     const onSave = (event: Event) => {
       if (saveLock.current || transition.current) {

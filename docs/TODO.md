@@ -4,6 +4,10 @@ The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md), [p
 
 ## Editor interface redesign
 
+**[Drawing-first implementation](pcb-drawing-first/pcb-drawing-first-implementation.md)**
+
+- [x] Verify offline New and Open at both test sizes, cancelled Save As, explicit save and reopen, conflict detection and project board activation after naming. See the [browser cases](../scripts/tests/layout-browser/pcb-workspace.spec.mjs) and [workspace case](../scripts/tests/layout-browser/project-pcb-sync.spec.mjs).
+
 **WP3 first · PCB editor recovery.** This checklist gates every remaining WP3–WP6 work item. Complete open fixes and rerun the affected acceptance tests before resuming those items. Reopen the affected checks if shared controls, command routing, placement or saving regress. Use the v4.1.0 [audit and shared contract](tinycad-ui-design.md).
 
 - [x] Extend the existing window-top toolbar and command routing for PCB Design. Reuse icons and controls for Open, Save, Undo, Redo, Text, Zoom and Rulers where applicable. Verify browser dropdowns, Electron native menus, the active document name and dirty state, keyboard actions and focus in side-by-side view.

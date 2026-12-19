@@ -3221,7 +3221,7 @@ test('persists standalone PCB edits only through Save and Save As', async ({ con
   async function open(target) {
     await target.goto(app.baseURL);
     await target.getByRole('button', { name: 'File', exact: true }).click();
-    await target.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await target.getByRole('menuitem', { name: 'Open File', exact: true }).click();
     const editor = target.getByRole('region', { name: 'PCB layout' });
     await expect(editor.getByRole('img', { name: 'Board layout' })).toBeVisible();
     await clickPcbCommand(editor, 'View board tools');
@@ -3231,20 +3231,20 @@ test('persists standalone PCB edits only through Save and Save As', async ({ con
   const editor = await open(page);
   const original = disk.slice();
   await page.clock.install();
-  await editor.getByLabel('Copper layers').selectOption('1');
+  await page.getByLabel('Copper layers').selectOption('1');
   await expect(page).toHaveTitle('TinyCAD - Save only.dpn*');
   await page.clock.runFor(1000);
   expect(disk).toEqual(original);
   const reopened = await context.newPage();
   const opened = await open(reopened);
-  await expect(opened.getByLabel('Copper layers')).toHaveValue('2');
+  await expect(reopened.getByLabel('Copper layers')).toHaveValue('2');
   await expect(reopened.getByRole('dialog', { name: 'Recover PCB edits' })).toHaveCount(0);
 
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveTitle('TinyCAD - Save only.dpn');
   expect((await api.decodeBoard(Uint8Array.from(disk))).copperLayers).toHaveLength(1);
 
-  await opened.getByLabel('Copper layers').selectOption('1');
+  await reopened.getByLabel('Copper layers').selectOption('1');
   await opened.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(opened.getByText('This PCB changed on disk. Reopen it or use Save As.')).toBeVisible();
   const current = disk.slice();
@@ -3879,9 +3879,66 @@ for (const width of [1440, 900]) {
       await page.getByRole('button', { name: 'File', exact: true }).click();
       if (command === 'New PCB') await page.getByRole('menuitem', { name: 'New', exact: true }).click();
       await page.getByRole('menuitem', { name: command, exact: true }).click();
-      await expect(page.getByText(/Open a project first to create or edit a PCB/)).toBeVisible();
-      await expect(page.getByRole('region', { name: 'PCB layout' })).toHaveCount(0);
+      await expect(page.getByRole('img', { name: 'Board layout' })).toBeVisible();
+      await expect(page).toHaveTitle(command === 'New PCB' ? 'TinyCAD - Untitled.dpn*' : 'TinyCAD - LED.dpn');
       expect(await page.evaluate(() => window.fileCalls)).toEqual(command === 'New PCB' ? [] : ['open']);
     }
   });
 }
+
+test('drawing-first offline draft survives cancelled Save As and reopens', async ({ page }) => {
+  const api = await layoutRuntime();
+  let bytes;
+  await page.exposeFunction('writeDraft', data => { bytes = Uint8Array.from(data); });
+  await page.exposeFunction('readDraft', () => [...bytes]);
+  await page.addInitScript(() => {
+    window.calls = [];
+    const handle = {
+      name: 'Draft.dpn',
+      getFile: async () => new File([Uint8Array.from(await window.readDraft())], 'Draft.dpn'),
+      createWritable: async () => ({
+        write: data => window.writeDraft([...data]), close: async () => {}, abort: async () => {},
+      }),
+    };
+    window.showOpenFilePicker = async () => [handle];
+    window.showSaveFilePicker = async () => {
+      window.calls.push('save');
+      if (window.calls.length === 1) throw new DOMException('Cancelled', 'AbortError');
+      return handle;
+    };
+  });
+  await page.route('**/*', route => route.request().url().startsWith(app.baseURL) ? route.continue() : route.abort());
+  await page.goto(app.baseURL + '?workspace=pcb');
+  const editor = page.getByRole('region', { name: 'PCB layout' });
+  const canvas = editor.getByRole('img', { name: 'Board layout' });
+  await expect(canvas).toBeVisible();
+  await clickPcbCommand(editor, 'Draw round hole');
+  const points = await canvas.evaluate(svg => [10, 12].map(x => {
+    const p = new DOMPoint(x * 1e6, -10e6).matrixTransform(svg.querySelector('[data-svg-drawing]').getScreenCTM());
+    return [p.x, p.y];
+  }));
+  await page.mouse.move(...points[0]);
+  await page.mouse.down();
+  await page.mouse.move(...points[1], { steps: 4 });
+  await page.mouse.up();
+  const hole = canvas.locator('ellipse[data-board-opening]');
+  await expect(hole).toBeVisible();
+  await editor.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(hole).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(hole).toBeVisible();
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+  await editor.getByRole('button', { name: 'Save As…', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.calls)).toEqual(['save']);
+  await expect(page).toHaveTitle('TinyCAD - Untitled.dpn*');
+  await expect(hole).toBeVisible();
+  expect(bytes).toBeUndefined();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveTitle('TinyCAD - Draft.dpn');
+  expect((await api.decodeBoard(bytes)).mechanicalHoles).toHaveLength(1);
+  await page.goto(app.baseURL);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open File', exact: true }).click();
+  await expect(hole).toBeVisible();
+  await expect(page).toHaveTitle('TinyCAD - Draft.dpn');
+});

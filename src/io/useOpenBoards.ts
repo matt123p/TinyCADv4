@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { BoardWorkspaceDocument } from '../components/pcb/BoardWorkspace';
+import type { BoardWorkspaceDocument } from './boardWorkspace';
 
 type BoardTab = { id: string; document: BoardWorkspaceDocument; mount: number };
 type OpenBoards = { tabs: BoardTab[]; activeId?: string };
@@ -23,8 +23,17 @@ export function useOpenBoards() {
     return () => unsubscribe.forEach((dispose) => dispose());
   }, [state.tabs]);
 
-  const add = useCallback(
-    (document: BoardWorkspaceDocument, single: boolean) => {
+  const openOrActivate = useCallback(
+    (document: BoardWorkspaceDocument, canReplace?: () => boolean) => {
+      const fileId = document.session.file?.id ?? document.fileId;
+      const existing = fileId && current.current.tabs.find(({ document: other }) =>
+        other.projectRootId === document.projectRootId && (other.session.file?.id ?? other.fileId) === fileId);
+      if (existing) {
+        update(state => ({ ...state, activeId: existing.id }));
+        return existing.id;
+      }
+      const single = !document.projectRootId;
+      if (single && canReplace && !canReplace()) return;
       const id = crypto.randomUUID();
       update(({ tabs }) => ({
         tabs: [...(single ? [] : tabs), { id, document, mount: 0 }],
@@ -88,5 +97,5 @@ export function useOpenBoards() {
     [update],
   );
 
-  return { ...state, get, add, select, deactivate, replace, remove };
+  return { ...state, get, openOrActivate, select, deactivate, replace, remove };
 }

@@ -1,4 +1,4 @@
-import { canOpenCircuit, circuitOpened, openProjectBeforePCB } from '../boardWorkspaceEvents';
+import { canOpenCircuit, circuitOpened, showOpenedBoard, pcbOutsideProject } from '../boardWorkspaceEvents';
 import { openProjectDrawing } from '../projectStorage';
 import { isBoardFile } from '../../../shared/drawingFiles.js';
 import { activateSchematicTab, openSchematicTabs, schematicFileTabKey } from '../../state/schematicTabs';
@@ -80,8 +80,16 @@ export class ElectronUserManager implements UserManager {
           try {
             if (isBoardFile(data.name)) {
               const project = getState().schematicTabs?.projectRoot;
-              if (!project || !isProjectSchematicPath(project, data.id))
-                throw new Error(openProjectBeforePCB);
+              if (!project) {
+                const { openStandaloneBoard } = await import('../boardWorkspace');
+                const session = await openStandaloneBoard(
+                  typeof data.content === 'string' ? new TextEncoder().encode(data.content) : data.content,
+                  { name: data.name, id: data.id, folderId: data.folderId },
+                );
+                if (!getState().schematicTabs?.projectRoot) showOpenedBoard(session, data.id);
+                return;
+              }
+              if (!isProjectSchematicPath(project, data.id)) throw new Error(pcbOutsideProject);
               window.dispatchEvent(new CustomEvent(openProjectDrawing, {
                 cancelable: true,
                 detail: { id: data.id, name: data.name, folder: data.folderId },

@@ -1,4 +1,4 @@
-import { editorHeaderDocument } from '../../io/boardWorkspaceEvents';
+import { confirmBoardClose, editorHeaderDocument } from '../../io/boardWorkspaceEvents';
 import { useUiTextLanguage } from '../../i18n/useUiTextLanguage';
 import { uiText } from "../../i18n/uiText";
 import { closeProjectMode, confirmProjectClose, editProjectHistory, saveActiveProjectFile, saveProjectTabs } from '../../io/projectMode';
@@ -115,6 +115,10 @@ export const MainAppElectron: FunctionComponent<MainAppElectronProps> = (
   useEffect(() => {
     if (window.electronAPI?.onAppClosing) {
       const unsubscribe = window.electronAPI.onAppClosing(() => {
+        if (!window.dispatchEvent(new Event(confirmBoardClose, { cancelable: true }))) {
+          window.electronAPI.sendAppClosingResponse(false);
+          return;
+        }
         if (store.getState().schematicTabs?.enabled) {
           window.electronAPI.sendAppClosingResponse(
             window.dispatchEvent(new Event(confirmProjectClose, { cancelable: true })),

@@ -1,5 +1,5 @@
 import { useOpenBoards } from '../../io/useOpenBoards';
-import { editFootprintLibrary, editorHeaderDocument, openProjectBeforePCB } from '../../io/boardWorkspaceEvents';
+import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
 import { actionSelectDialog } from '../../state/dispatcher/AppDispatcher';
 import { uiText } from "../../i18n/uiText";
@@ -13,7 +13,8 @@ import React, {
   lazy,
   Suspense,
 } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useStore } from 'react-redux';
+import type { docDrawing } from '../../state/undo/undo';
 import { makeStyles } from '@fluentui/react-components';
 import ToolbarContainer from '../../state/containers/toolbarContainer';
 import { EditorToolbarFrame } from '../toolbar/toolbar';
@@ -133,31 +134,58 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   useUiTextLanguage();
   const dispatch = useDispatch();
   const boards = useOpenBoards();
-  const { remove } = boards;
+  const store = useStore<docDrawing>();
+  const { openOrActivate, get, remove, deactivate } = boards;
   const activeBoard = boards.tabs.find(({ id }) => id === boards.activeId);
   const [footprintsHost, setFootprintsHost] = useState<HTMLDivElement>(null);
   const [pcbRightPanelHost, setPcbRightPanelHost] = useState<HTMLElement>(null);
   const [footprintEditorOpen, setFootprintEditorOpen] = useState(false);
   useEffect(() => {
+    const canReplaceStandalone = () => {
+      const active = get().tabs.find(({ id }) => id === get().activeId);
+      return !active?.document.session.busy && (!active?.document.session.dirty || window.confirm('Discard unsaved edits to the current PCB?'));
+    };
+    const warn = (event: BeforeUnloadEvent) => {
+      if (get().tabs.some(({ document }) => document.session.busy || document.session.dirty)) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    const open = (event: WindowEventMap[typeof boardOpened]) => {
+      if (store.getState().schematicTabs?.projectRoot) return;
+      const { fileId, session } = event.detail;
+      openOrActivate({ fileId, session }, canReplaceStandalone);
+    };
+    const confirmCircuit = (event: Event) => {
+      if (!store.getState().schematicTabs?.projectRoot && !canReplaceStandalone()) event.preventDefault();
+    };
+    const circuit = () => {
+      if (store.getState().schematicTabs?.projectRoot) deactivate();
+      else remove(get().tabs.map(({ id }) => id));
+    };
     const editFootprints = () => setFootprintEditorOpen(true);
+    window.addEventListener(boardOpened, open);
+    window.addEventListener(confirmCircuitOpen, confirmCircuit);
+    window.addEventListener(confirmBoardClose, confirmCircuit);
+    window.addEventListener(circuitOpened, circuit);
     window.addEventListener(editFootprintLibrary, editFootprints);
-    return () => window.removeEventListener(editFootprintLibrary, editFootprints);
-  }, []);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener(boardOpened, open);
+      window.removeEventListener(confirmCircuitOpen, confirmCircuit);
+      window.removeEventListener(confirmBoardClose, confirmCircuit);
+      window.removeEventListener(circuitOpened, circuit);
+      window.removeEventListener(editFootprintLibrary, editFootprints);
+    };
+  }, [openOrActivate, deactivate, get, remove, store]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('workspace') === 'pcb')
-      dispatch(actionSelectDialog('io_failure', { message: openProjectBeforePCB }));
-  }, [dispatch]);
+    if (new URLSearchParams(window.location.search).get('workspace') === 'pcb' && !get().activeId)
+      void import('../../io/boardWorkspace').then(({ newStandaloneBoard }) => showOpenedBoard(newStandaloneBoard()))
+        .catch((error) => dispatch(actionSelectDialog('io_failure', { message: String(error) })));
+  }, [dispatch, get]);
 
-  const boardName = activeBoard?.document.session.path;
-  const boardDirty = activeBoard?.document.session.dirty;
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent(editorHeaderDocument, {
-      detail: boardName && { name: boardName, dirty: boardDirty },
-    }));
-    if (process.env.TARGET_SYSTEM !== 'electron' && boardName)
-      window.document.title = `TinyCAD - ${boardName}${boardDirty ? '*' : ''}`;
-  }, [boardName, boardDirty]);
   useEffect(() => {
     const show = () => dispatch({ type: 'simulation/panel', visible: true });
     window.addEventListener('tinycad:show-charts', show);
@@ -307,6 +335,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           {document}
           <div className={splitBoard ? 'project-design-split' : undefined} style={splitBoard ? undefined : { display: 'contents' }}>
           {(!activeBoard || splitBoard) && <div style={splitBoard ? undefined : { display: 'contents' }} className={splitBoard ? 'project-design-pane' : undefined}
+            role={splitBoard ? 'group' : undefined} aria-label={splitBoard ? 'Schematic pane' : undefined}
             data-active-pane={splitBoard && !boardActive || undefined} onFocusCapture={splitBoard ? focusCircuit : undefined}
             onPointerDownCapture={splitBoard ? focusCircuit : undefined}>
           <div
@@ -344,7 +373,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           </div>
           </div>}
           {activeBoard && (
-            <div className="project-design-pane" aria-label={splitBoard ? 'PCB pane' : undefined} data-active-pane={splitBoard && boardActive || undefined}
+            <div className="project-design-pane" role={splitBoard ? 'group' : undefined} aria-label={splitBoard ? 'PCB pane' : undefined} data-active-pane={splitBoard && boardActive || undefined}
               onFocusCapture={splitBoard ? focusBoard : undefined}
               onPointerDownCapture={splitBoard ? focusBoard : undefined}>
               <Suspense fallback={<div role="status">Loading PCB Design…</div>}>

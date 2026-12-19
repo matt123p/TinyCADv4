@@ -10,6 +10,22 @@ import {
 } from '../pcb/boardPlacement';
 import type { PlacementGroupOperation } from '../pcb/boardPlacement';
 import type { CurrentFile } from '../state/stores/altStoreReducer';
+import type { BoardWorkspaceProbe } from './projectPcbProbe';
+import type { boardPadSources } from '../pcb/boardPadSources';
+import { digest } from '../util/sha256';
+
+export interface BoardWorkspaceDocument {
+  session: BoardWorkspaceSession;
+  projectRootId?: string;
+  fileId?: string;
+  folderId?: string;
+  ancestorIds?: readonly string[];
+  reloadProjectBoard?(): Promise<BoardWorkspaceDocument>;
+  probe?: BoardWorkspaceProbe;
+  onProbe?: (
+    source: ReturnType<typeof boardPadSources>[number]['source'],
+  ) => void;
+}
 
 export type BoardPlacementInput = Parameters<typeof placeUnplacedComponent>[2];
 export interface BoardWorkspaceSession {
@@ -87,7 +103,7 @@ export function editableBoardWorkspace(
   storage: BoardWorkspaceStorage,
 ): BoardWorkspaceSession {
   const history = new BoardHistory(initial);
-  let savedRevision = storage.saved ? initial.revision : undefined;
+  let savedEdit = storage.saved ? history.editId : undefined;
   let writing = false;
   const changeListeners = new Set<() => void>();
   const notifyChange = () => changeListeners.forEach((listener) => listener());
@@ -129,7 +145,7 @@ export function editableBoardWorkspace(
       return history.board.appliedCircuit ?? storage.circuit;
     },
     get dirty() {
-      return savedRevision !== history.board.revision;
+      return savedEdit !== history.editId;
     },
     get canUndo() {
       return history.canUndo;
@@ -202,7 +218,7 @@ export function editableBoardWorkspace(
       try {
         const board = history.board;
         await storage.write(board, saveAs);
-        savedRevision = board.revision;
+        savedEdit = history.editId;
       } finally {
         writing = false;
         notifyChange();
@@ -211,7 +227,7 @@ export function editableBoardWorkspace(
   };
 }
 
-function newBoard() {
+export function newBoard() {
   return createBoard('Untitled PCB', 2, [
     { x: 0, y: 0 },
     { x: 100_000_000, y: 0 },
@@ -222,4 +238,47 @@ function newBoard() {
 
 export function newBoardFile() {
   return encodeBoard(newBoard());
+}
+
+// Keep the desktop file digest distinct from the opaque version supplied by a workspace provider.
+function standaloneBoard(board: BoardDocument, initialFile: CurrentFile, initialVersion?: string) {
+  let file = initialFile;
+  let version = initialVersion;
+  return editableBoardWorkspace(board, {
+    path: () => file.name,
+    file: () => file,
+    version: () => version,
+    get key() {
+      return file.id ? JSON.stringify(['pcb-file', typeof file.id === 'string' ? file.id : file.name, board.boardId]) : undefined;
+    },
+    saved: initialVersion !== undefined,
+    canSaveAs: true,
+    async write(next, saveAs) {
+      const bytes = await encodeBoard(next);
+      const hash = await digest(bytes);
+      const target = saveAs ? { ...file, id: null, projectVersion: undefined } : file;
+      if (process.env.TARGET_SYSTEM === 'workspace' ||
+          (process.env.TARGET_SYSTEM === 'web' && typeof file.id === 'string')) {
+        const { saveWorkspaceFile } = await import('./workspace/workspaceFiles');
+        const result = await saveWorkspaceFile(bytes, target);
+        file = { ...result, projectVersion: result.version };
+        version = result.version;
+      } else {
+        const { userManager } = await import('./files');
+        const saved = await userManager.saveFile(bytes, target, target.id ? version : undefined);
+        file = { ...target, ...saved };
+        version = hash;
+      }
+    },
+  });
+}
+
+export async function openStandaloneBoard(bytes: ArrayBuffer | Uint8Array, file: CurrentFile) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const [board, version] = await Promise.all([decodeBoard(data), file.projectVersion ?? digest(data)]);
+  return standaloneBoard(board, file, version);
+}
+
+export function newStandaloneBoard(board = newBoard()) {
+  return standaloneBoard(board, { name: 'Untitled.dpn', id: null });
 }
