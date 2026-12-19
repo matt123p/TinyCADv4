@@ -41,7 +41,7 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
   onCollapse(value: boolean): void;
   onPick(id: string): void;
   onLocate(id: string): void;
-  onMatch(): void;
+  onMatch(id: string): void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -129,7 +129,7 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
       {filtered.map(({ id, name, description, footprint, done }) => <button key={id}
         type="button" draggable={!!footprint && !done} disabled={disabled}
         aria-label={(done ? 'Locate ' : footprint ? 'Place ' : 'Match ') + name}
-        onClick={() => done ? onLocate(id) : footprint ? onPick(id) : onMatch()}
+        onClick={() => done ? onLocate(id) : footprint ? onPick(id) : onMatch(id)}
         onDragStart={event => {
           event.dataTransfer.effectAllowed = 'copy';
           event.dataTransfer.setData(boardPlacementDragType, id);

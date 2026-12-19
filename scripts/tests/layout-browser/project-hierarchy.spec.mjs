@@ -2706,7 +2706,8 @@ test('checks and exports the adversarial geometry reference offline', async ({ p
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
     const canvas = layout.getByRole('img', { name: 'Board layout' });
     await expect(canvas.locator('[data-track]')).toHaveCount(10);
-    await expect(layout.getByText('Zones filled.', { exact: true })).toBeVisible();
+    await clickPcbCommand(layout, 'View board tools');
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
     await expect(canvas.locator('[data-zone-fill]')).toHaveCount(1);
     await clickPcbCommand(layout, 'Run design checks…');
     const checks = page.getByRole('region', { name: 'PCB design checks' });
@@ -2869,10 +2870,11 @@ test('checks both regulator packages and exports bottom thermal changes offline'
       '27.7, 8.58\n28.3, 8.58\n28.3, 8.72\n27.7, 8.72',
     );
     await zone.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(layout.getByText('Zones filled.', { exact: true })).toBeVisible();
+    await clickPcbCommand(layout, 'View board tools');
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
     await clickPcbCommand(layout, 'Run design checks…');
     const findings = checks.getByRole('table', { name: 'PCB findings' });
-    await expect(findings.locator('tbody > tr')).toHaveCount(2);
+    await expect(findings.locator('tbody > tr:not(.pcb-finding-object)')).toHaveCount(2);
     await expect(findings).toContainText('North · Thermal spoke does not bridge the land and pour.');
     await expect(findings).toContainText('East · Filled thermal spoke is below the required bridge width.');
     await checks.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2916,12 +2918,21 @@ test('checks the copied MCU and sensor schematic, board, and antenna keepout off
     await expect(canvas.locator('[data-component]')).toHaveCount(15);
     await expect(canvas.locator('[data-placement-area]')).toHaveCount(4);
     await expect(canvas.locator('[data-routing-region]')).toHaveCount(1);
-    await expect(layout.getByText('Zones filled.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await clickPcbCommand(layout, 'View board tools');
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible({ timeout: 30_000 });
     const checks = page.getByRole('region', { name: 'PCB design checks' });
+    // The supplied artwork now includes all reference labels. Confirm
+    // every existing issue and keep the antenna test independent of them.
+    const expectOriginalFindings = async () => {
+      const findings = checks.getByRole('table', { name: 'PCB findings' });
+      await expect(checks.getByRole('status')).toContainText('11 findings', { timeout: 30_000 });
+      await expect(findings.getByRole('button', { name: /Silkscreen touches or is too close/ })).toHaveCount(10);
+      await expect(findings.getByRole('button', { name: /Silkscreen crosses the required board edge/ })).toHaveCount(1);
+    };
     const openChecks = () => clickPcbCommand(layout, 'Run design checks…');
     const closeChecks = () => checks.getByRole('button', { name: 'Close', exact: true }).click();
     await openChecks();
-    await expect(checks.getByRole('status')).toContainText('found no issues', { timeout: 30_000 });
+    await expectOriginalFindings();
     await closeChecks();
     const cam = page.getByRole('dialog', { name: 'Manufacturing preview' });
     await clickPcbCommand(layout, 'Manufacturing preview…');
@@ -2931,18 +2942,17 @@ test('checks the copied MCU and sensor schematic, board, and antenna keepout off
     await (await event).saveAs(info.outputPath('mcu-sensor-cam.zip'));
     await cam.getByRole('button', { name: 'Close', exact: true }).click();
 
-    await layout.getByRole('button', { name: 'Edit Antenna edge keepout…' }).click();
-    const region = page.getByRole('dialog', { name: 'Edit routing region' });
+    await selectCopperRow(layout, /Routing region · Antenna edge keepout/);
+    const region = layout.getByRole('form', { name: 'Routing region properties' });
     await region.getByLabel('Outline (X, Y in mm)').fill('12,30\n42,30\n42,37\n12,37');
     await region.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(region).toBeHidden();
     await openChecks();
     await expect(checks.getByRole('table', { name: 'PCB findings' }))
       .toContainText('The routing region excludes this track.', { timeout: 30_000 });
     await closeChecks();
     await layout.getByRole('button', { name: 'Undo', exact: true }).click();
     await openChecks();
-    await expect(checks.getByRole('status')).toContainText('found no issues', { timeout: 30_000 });
+    await expectOriginalFindings();
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -2957,6 +2967,16 @@ test('rebuilds zone copper for release after clearance and outline edits', async
     await cp(new URL('../../../examples/pcb/led-classroom/Reference', import.meta.url), directory, {
       recursive: true,
     });
+    // The release case needs clear artwork. Correct only the temporary
+    // copy, leaving the four findings in the classroom reference intact.
+    const api = await layoutRuntime();
+    const file = path.join(directory, 'LED.dpn');
+    const original = await api.decodeBoard(await readFile(file));
+    await writeFile(file, await api.encodeBoard({
+      ...original, circuitLink: 'LED.dzn',
+      requiredFeatures: [...original.requiredFeatures, 'footprint-reference-position'],
+      footprints: original.footprints.map(f => ({ ...f, referencePositionNm: { x: 0, y: 4e6 } })),
+    }));
     await installProjectBridge(page, directory);
     await page.route('**/*', (route) => {
       const url = route.request().url();
@@ -2972,13 +2992,13 @@ test('rebuilds zone copper for release after clearance and outline edits', async
     const canvas = layout.getByRole('img', { name: 'Board layout' });
     const fill = canvas.locator('[data-zone-fill]');
     await clickPcbCommand(layout, 'Add copper zone');
-    await drawPcbOutline(canvas, [[3, 3], [8, 3], [8, 8], [3, 8]]);
+    await drawPcbOutline(canvas, [[-1, -1], [41, -1], [41, 23], [-1, 23]]);
     const zone = layout.getByRole('form', { name: 'Copper zone properties' });
     await zone.getByLabel('Net', { exact: true }).selectOption({ label: '0' });
     await zone.getByLabel('Layer', { exact: true }).selectOption('bottom');
-    await zone.getByLabel('Outline (X, Y in mm)', { exact: true }).fill('-1, -1\n42, -1\n42, 23\n-1, 23');
     await zone.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(layout.getByText('Zones filled.', { exact: true })).toBeVisible();
+    await clickPcbCommand(layout, 'View board tools');
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
     await expect(fill).toHaveCount(1);
 
     const cam = page.getByRole('dialog', { name: 'Manufacturing preview' });
@@ -2995,7 +3015,7 @@ test('rebuilds zone copper for release after clearance and outline edits', async
     await reviewEveryCamLayer(cam);
     const prior = await download(cam.getByRole('button', { name: 'Download preview bundle…' }), 'zone-before.zip');
     await cam.getByRole('button', { name: 'Close', exact: true }).click();
-    await layout.getByRole('button', { name: 'Cancel zone fill', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel zone fill', exact: true }).click();
     await clickPcbCommand(layout, 'Fabrication settings…');
     const fabrication = page.getByRole('dialog', { name: 'Fabrication settings' });
     await fabrication.getByRole('textbox', { name: /^Copper clearance \(mm\)/ }).fill('0.65');
@@ -3004,11 +3024,10 @@ test('rebuilds zone copper for release after clearance and outline edits', async
     const outline = page.getByRole('dialog', { name: 'PCB Size & Shape' });
     await outline.getByLabel('Width (mm)', { exact: true }).fill('38');
     await outline.getByRole('button', { name: 'Apply outline', exact: true }).click();
-    await expect(layout.getByText('Zone fill is stale.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Zone fill is stale.', { exact: true })).toBeVisible();
     await expect(layout.getByText('Design checks are stale.', { exact: true })).toBeVisible();
     await expect(fill).toHaveCount(0);
     await layout.getByRole('button', { name: 'Save', exact: true }).click();
-    const api = await layoutRuntime();
     const readBoard = () => readFile(path.join(directory, 'LED.dpn')).then(api.decodeBoard);
     await expect.poll(async () => (await readBoard()).rules?.clearanceNm).toBe(650_000);
     const edited = await readBoard();
@@ -3017,7 +3036,7 @@ test('rebuilds zone copper for release after clearance and outline edits', async
     const released = await download(release, 'zone-after-release.zip');
     await cam.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(layout.getByText('Design checks are stale.', { exact: true })).toHaveCount(0);
-    await expect(layout.getByText('Zone fill is stale.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Zone fill is stale.', { exact: true })).toBeVisible();
 
     async function readZip(filename) {
       const zip = new ZipReader(new Uint8ArrayReader(await readFile(filename)));
@@ -3312,18 +3331,22 @@ test('reopens the saved linked PCB after a renderer crash', async ({ page, conte
   }));
   const open = async (target) => {
     await target.goto(app.baseURL);
+    await target.evaluate(() => { window.electronAPI.setTitle = title => { document.title = title; }; });
     await target.getByRole('button', { name: 'Files', exact: true }).click();
     const projects = target.getByRole('region', { name: 'Project Files', exact: true });
-    await projects.getByRole('button', { name: 'Project', exact: true }).click();
-    await projects.getByRole('button', { name: 'Board.dpn', exact: true }).click();
+    const folder = projects.getByRole('button', { name: 'Project', exact: true });
+    const entry = projects.getByRole('button', { name: 'Board.dpn', exact: true });
+    await expect(folder).toBeVisible();
+    if (!await entry.isVisible()) await folder.click();
+    await entry.dblclick();
   };
   const board = (target) => target.getByRole('region', { name: 'PCB layout' });
 
   try {
     await open(page);
     await clickPcbCommand(board(page), 'View board tools');
-    await board(page).getByLabel('Copper layers').selectOption('1');
-    await expect(page).toHaveTitle('TinyCAD - Board.dpn*');
+    await page.getByRole('region', { name: 'Board tools', exact: true }).getByLabel('Copper layers').selectOption('1');
+    await expect(page).toHaveTitle('TinyCAD - Project/Board.dpn*');
     const renderer = await context.newCDPSession(page);
     const crashed = page.waitForEvent('crash');
     // The renderer can terminate before replying to the crash command.
@@ -3333,12 +3356,12 @@ test('reopens the saved linked PCB after a renderer crash', async ({ page, conte
     const reopened = await context.newPage();
     await open(reopened);
     await clickPcbCommand(board(reopened), 'View board tools');
-    await expect(board(reopened).getByLabel('Copper layers')).toHaveValue('2');
+    await expect(reopened.getByRole('region', { name: 'Board tools', exact: true }).getByLabel('Copper layers')).toHaveValue('2');
     await expect(reopened.getByRole('dialog', { name: 'Recover PCB edits' })).toHaveCount(0);
     expect((await api.decodeBoard(await readFile(boardPath))).revision).toBe(original.revision);
-    await board(reopened).getByLabel('Copper layers').selectOption('1');
+    await reopened.getByRole('region', { name: 'Board tools', exact: true }).getByLabel('Copper layers').selectOption('1');
     await board(reopened).getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(reopened).toHaveTitle('TinyCAD - Board.dpn');
+    await expect(reopened).toHaveTitle('TinyCAD - Project/Board.dpn');
     expect((await api.decodeBoard(await readFile(boardPath))).copperLayers).toHaveLength(1);
     await reopened.close();
   } finally {

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createWorkspaceServer } from '../../../server/workspace.mjs';
+import { layoutRuntime } from '../../lib/layout-runtime.mjs';
 import { serveLayoutApp } from './serve-app.mjs';
 
 let app;
@@ -14,6 +15,70 @@ test.beforeAll(async () => {
     : await serveLayoutApp('layout-browser', 'workspace');
 });
 test.afterAll(async () => app?.close?.());
+
+async function useWorkspace(page, server) {
+  await page.route('**/workspace-api', async (route) => {
+    const url = 'http://127.0.0.1:' + server.address().port + '/workspace-api';
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
+}
+
+test('opens a loose board from the workspace picker and undoes only the automatic tracks', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const api = await layoutRuntime();
+  const led = await api.decodeBoard(await fs.readFile(new URL(
+    '../../../examples/pcb/led-classroom/Reference/LED.dpn', import.meta.url,
+  )));
+  const input = Buffer.from(await api.encodeBoard({ ...led, tracks: [], vias: [] }));
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tinycad-pcb-picker-'));
+  const file = path.join(workspace, 'LED.dpn');
+  const server = await createWorkspaceServer({ workspace, git: false });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    await fs.writeFile(file, input);
+    await useWorkspace(page, server);
+    await page.goto(new URL('?workspace=pcb&pcb=drawing', app.baseURL).href);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await expect(button('Place Resistor')).toBeVisible();
+    await button('More PCB commands').click();
+    await page.getByRole('menuitem', { name: 'Files and libraries', exact: true }).click();
+    await expect(button('First board guide')).toHaveCount(0);
+    const picker = page.getByRole('dialog', { name: 'Open File' });
+    async function openPicker() {
+      await button('File').click();
+      await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
+      await picker.getByText('LED.dpn', { exact: true }).click();
+    }
+    await openPicker();
+    await picker.getByRole('button', { name: 'Cancel' }).click();
+    await expect(button('File')).toBeFocused();
+    await openPicker();
+    page.once('dialog', prompt => prompt.message() === 'Discard unsaved edits to the current PCB?'
+      ? prompt.accept() : prompt.dismiss());
+    await picker.getByRole('button', { name: 'Open', exact: true }).click();
+    const missing = page.locator('[data-airwire]');
+    await expect(missing).toHaveCount(3);
+    await button('Connections').click();
+    await button('J1 pad 1 bottom').click();
+    await button('R1 pad 1 bottom').click();
+    await expect(missing).toHaveCount(2);
+    const tracks = page.locator('[data-track]');
+    const manual = await tracks.getAttribute('data-track');
+    await button('Auto-route remaining').click();
+    await button('Keep routes').click();
+    await expect(missing).toHaveCount(0);
+    await button('Undo').click();
+    await expect(missing).toHaveCount(2);
+    await expect(tracks).toHaveCount(1);
+    await expect(tracks).toHaveAttribute('data-track', manual);
+    expect(await fs.readFile(file)).toEqual(input);
+  } finally {
+    await page.close();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
 
 test('opens standalone files and synchronizes its linked project files', async ({ page }, testInfo) => {
   test.setTimeout(120000);
@@ -37,10 +102,7 @@ test('opens standalone files and synchronizes its linked project files', async (
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
-    await page.route('**/workspace-api', async (route) => {
-      const url = 'http://127.0.0.1:' + server.address().port + '/workspace-api';
-      await route.fulfill({ response: await route.fetch({ url }) });
-    });
+    await useWorkspace(page, server);
     await page.addInitScript(() => localStorage.setItem('tinycad.showWelcomeOnStartup', 'false'));
     await page.goto(new URL('?workspace=pcb', app.baseURL).href);
     await expect(page.getByRole('img', { name: 'Board layout' })).toBeVisible();

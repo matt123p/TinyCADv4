@@ -385,12 +385,18 @@ function WorkspacePicker({
 export function showWorkspaceDialog<T>(
   render: (finish: (value?: T) => void) => React.ReactNode,
 ) {
+  const opener = document.activeElement;
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
   return new Promise<T | undefined>((resolve) => {
     const finish = (value?: T) => {
       root.unmount();
       container.remove();
+      // This dialog lives outside the editor root. Restore focus before the
+      // caller can replace the active document and unmount its File button.
+      if (opener instanceof HTMLElement && opener.isConnected && document.activeElement === document.body) {
+        opener.focus({ preventScroll: true });
+      }
       resolve(value);
     };
     root.render(

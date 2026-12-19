@@ -102,6 +102,18 @@ export function SvgViewport({
       verticalScroll.current.scrollTop = vertical.offset;
   }, [horizontal?.offset, horizontal?.extent, vertical?.offset, vertical?.extent]);
 
+  // A native arrow-key animation can still deliver scroll events after
+  // Fit has reset the view. Move the focused scrollbar in one step.
+  function stepScroll(event: React.KeyboardEvent<HTMLDivElement>, axis: 'x' | 'y') {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const [back, forward] = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+    if (event.key !== back && event.key !== forward) return;
+    event.preventDefault();
+    const distance = event.key === forward ? 40 : -40;
+    if (axis === 'x') event.currentTarget.scrollLeft += distance;
+    else event.currentTarget.scrollTop += distance;
+  }
+
   function scrollCamera(axis: 'x' | 'y', position: number) {
     const range = axis === 'x' ? horizontal : vertical;
     if (!range || Math.abs(position - range.offset) <= 1) return;
@@ -285,11 +297,11 @@ export function SvgViewport({
         direction={yDirection} tickAlignment="start" containerSize={size.height}
         mousePosition={rulerPointer ? (rulerPointer.y - zeroY) / (yDirection * pixelsPerMillimeter) : null} />,
     }} scrollbars={scrollbars && <>
-        <div className="svg-viewport-scroll-x" ref={horizontalScroll} tabIndex={0}
+        <div className="svg-viewport-scroll-x" ref={horizontalScroll} tabIndex={0} onKeyDown={e => stepScroll(e, 'x')}
           aria-label={label + ' horizontal scroll'} onScroll={(event) => scrollCamera('x', event.currentTarget.scrollLeft)}>
           <div style={{ width: horizontal?.extent }} />
         </div>
-        <div className="svg-viewport-scroll-y" ref={verticalScroll} tabIndex={0}
+        <div className="svg-viewport-scroll-y" ref={verticalScroll} tabIndex={0} onKeyDown={e => stepScroll(e, 'y')}
           aria-label={label + ' vertical scroll'} onScroll={(event) => scrollCamera('y', event.currentTarget.scrollTop)}>
           <div style={{ height: vertical?.extent }} />
         </div>

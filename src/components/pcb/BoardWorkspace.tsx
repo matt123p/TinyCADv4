@@ -73,7 +73,7 @@ import { footprintTextStrokes } from '../../pcb/footprintText';
 import { boardTextLayers, BoardTextFields } from './BoardTextFields';
 import type { BoardText } from './BoardInlineTextEditor';
 import FootprintArtworkEditor from '../projects/FootprintArtworkEditor';
-import BoardCircuitSourceDialog from './BoardCircuitSourceDialog';
+import BoardCircuitSourceDialog, { MatchPartDialog } from './BoardCircuitSourceDialog';
 import type { RouteDeletionPlan } from '../../pcb/routeDeletion';
 import type { RouteCleanupResult } from '../../pcb/routeCleanup';
 import RouteDeletionPanel from './RouteDeletionPanel';
@@ -131,7 +131,7 @@ const routeBlockMessages: Record<RouteObstruction['kind'], string> = {
   edge: 'Too close to the board edge.',
   drill: 'Too close to a drill opening.',
   copper: 'Too close to copper on another net.',
-  region: 'A routing restriction blocks this segment.',
+  region: 'A routing region blocks this segment. Check the track width and clearance or draw around it.',
   track: 'Too close to an existing track.',
 };
 
@@ -339,6 +339,16 @@ export default function BoardWorkspace({
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [circuitSourceOpen, setCircuitSourceOpen] = useState(false);
+  const [matchId, setMatchId] = useState<string>();
+  const matchPart = matchId && board.appliedCircuit?.components.find(p => p.id === matchId);
+  function matchDevice(id: string) {
+    const part = board.components?.find(p => p.id === id);
+    const logical = part?.logicalId ?? id;
+    if (board.appliedCircuit?.components.some(p => p.id === logical)) setMatchId(logical);
+    else if (projectCircuit) setCircuitSourceOpen(true);
+    else if (!board.sourceCircuit && !session.circuit) setConnectionsOpen(true);
+    else setError('Open the source project to match this component.');
+  }
   const [camOpen, setCamOpen] = useState(false);
   const [lastCheck, setLastCheck] = useState<{ revision: number; findings: number }>();
   const recordCheck = React.useCallback((revision: number, findings: number) => {
@@ -643,6 +653,9 @@ export default function BoardWorkspace({
     }
     else {
       cancelPlacement();
+      // In the previous layout a route needs a visible net selector even
+      // when the bottom pane was showing the last object's properties.
+      if (!drawingFirst && !start && board.nets?.length) openBoardList('netlist');
       const startLayer = start?.layerId ?? layer;
       setLayer(startLayer);
       setLayerVisible(startLayer === 'top' ? 'F.Cu' : 'B.Cu', true);
@@ -1138,6 +1151,9 @@ export default function BoardWorkspace({
       setLayerVisible('Edge.Cuts', true);
     }
     const netId = board.nets?.some(({ id }) => id === selectedNet) ? selectedNet : board.nets?.[0]?.id ?? '';
+    // Keep the simple hole gesture on the canvas. Area and jumper tools
+    // need their net, layer or shape controls before the first click.
+    if (drawingFirst && kind !== 'hole') setDetails(true);
     setCopperDrawing({ kind, shape, points: [], layerId, netId });
     requestAnimationFrame(() => boardCanvas.current?.focus());
   }
@@ -1288,6 +1304,7 @@ export default function BoardWorkspace({
     selectArea([], [], false);
     setPickingObjects(false);
     setBottomView('selection');
+    if (drawingFirst) setDetails(true);
     setTextDrawing({
       kind: 'text', layer: textLayer, text: '', at: { x: 0, y: 0 }, sizeNm: { x: 650_000, y: 1_000_000 },
       strokeNm: 150_000, rotationMicrodegree: 0, visible: true, filled: false,
@@ -1790,7 +1807,7 @@ export default function BoardWorkspace({
   }
 
   const circuitRefreshBlocked = busy || routing || !!placementTool || !!copperDrawing ||
-    !!textDrawing || !!textEditor || !!trackEdit || circuitSourceOpen || referencesOpen;
+    !!textDrawing || !!textEditor || !!trackEdit || circuitSourceOpen || !!matchPart || referencesOpen;
   React.useEffect(() => {
     if (!projectCircuit || !circuitSource || circuitRefreshBlocked) return;
     let mounted = true;
@@ -1882,6 +1899,9 @@ export default function BoardWorkspace({
           requestAnimationFrame(() => boardCanvas.current?.focus());
         } },
         null,
+        !projectCircuit && !session.circuit && !board.circuitLink && {
+          id: 'import-circuit', label: 'Import schematic or netlist…',
+          disabled: circuitRefreshBlocked, run: () => setCircuitSourceOpen(true) },
         !!projectCircuit && { id: 'circuit-source', label: 'Link project circuit…',
           disabled: circuitRefreshBlocked, run: () => setCircuitSourceOpen(true) },
         !!circuitSource && { id: 'refresh-circuit', label: 'Refresh linked circuit',
@@ -2091,10 +2111,11 @@ export default function BoardWorkspace({
         sequential={sequentialPlacement}
         disabled={busy || routing || measuring}
         hasComponents={!!board.components?.length}
-        sourceAction={circuitSource ? 'Refresh linked circuit' : 'Link project circuit…'}
+        sourceAction={circuitSource ? 'Refresh linked circuit' : projectCircuit
+          ? 'Link project circuit…' : 'Import schematic or netlist…'}
         sourceDisabled={circuitRefreshBlocked}
         onSource={circuitSource ? () => { void refreshCircuit(); } : () => setCircuitSourceOpen(true)}
-        onGuide={(button) => {
+        onGuide={drawingFirst ? undefined : (button) => {
           guideReturnFocus.current = button;
           setGuideOpen(true);
           openBoardTools();
@@ -2620,7 +2641,8 @@ export default function BoardWorkspace({
       onKeyDown={(event) => {
         const target = event.target as Element;
         if (event.defaultPrevented ||
-            (!event.currentTarget.contains(target) && !footprintsHost?.contains(target))) return;
+            (!event.currentTarget.contains(target) && !footprintsHost?.contains(target) &&
+              !rightPanelHost?.contains(target))) return;
         if (drawingFirst && !busy && !event.ctrlKey && !event.metaKey && !event.altKey &&
             !target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')) {
           if (event.key === 'Backspace' && routing && route.length > 1) {
@@ -2750,7 +2772,7 @@ export default function BoardWorkspace({
         {process.env.TARGET_SYSTEM !== 'electron' && (
           <EditorFileMenu>
             <EditorNewMenu submenu />
-            {process.env.TARGET_SYSTEM === 'web' && onOpen && (
+            {onOpen && (
               <MenuItem icon={<FolderOpenRegular />} onClick={onOpen}>{t('toolbar.open')}</MenuItem>
             )}
             {onProjectFolder && <MenuItem icon={<FolderOpenRegular />} onClick={onProjectFolder}>
@@ -2976,12 +2998,18 @@ export default function BoardWorkspace({
             edit(() => session.commit({ ...session.board, viewSettings: settings }));
           setSettingsOpen(false);
         }} />}
-      {circuitSourceOpen && projectCircuit && <BoardCircuitSourceDialog board={board} projectCircuit={projectCircuit}
+      {matchPart && <MatchPartDialog board={board} part={matchPart}
+        onApply={candidate => setBoard(session.commit({ ...candidate, revision: board.revision }))}
+        onClose={() => setMatchId(undefined)} />}
+      {circuitSourceOpen && <BoardCircuitSourceDialog board={board} projectCircuit={projectCircuit}
         onApply={(candidate) => {
           if (session.board !== board) throw new Error('The board changed. Review the circuit again.');
           setBoard(session.commit({ ...candidate, revision: board.revision }));
           if (!drawingFirst) openBoardList('netlist');
-          else { setCircuitStatus('Circuit applied · Save to keep changes'); setDetails(false); }
+          else {
+            if (projectCircuit) setCircuitStatus('Circuit applied · Save to keep changes');
+            setDetails(false);
+          }
         }}
         onClose={() => setCircuitSourceOpen(false)} />}
       {referencesOpen && <Dialog open onOpenChange={(_, { open }) => setReferencesOpen(open)}>
@@ -3773,8 +3801,7 @@ export default function BoardWorkspace({
                 onPlace={id => {
                   setShowConnections(false);
                   if (placeable.has(id)) void pickPart(id);
-                  else if (projectCircuit) setCircuitSourceOpen(true);
-                  else setConnectionsOpen(true);
+                  else matchDevice(id);
                 }}
                 onPreview={setProposal} onDraw={drawWire}
                 onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
@@ -3787,7 +3814,7 @@ export default function BoardWorkspace({
               onCompare={() => openBoardList('netlist')}
               onPick={key => void pickPart(key)}
               onLocate={id => { selectComponent(id); boardCanvas.current?.fit(geometry.features.find(f => f.id === id)?.pads.map(p => p.position)); }}
-              onMatch={() => projectCircuit ? setCircuitSourceOpen(true) : setConnectionsOpen(true)} />)}
+              onMatch={matchDevice} />)}
 
           </div>
         </div>

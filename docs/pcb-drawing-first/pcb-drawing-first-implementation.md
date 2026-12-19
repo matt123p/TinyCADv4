@@ -10,6 +10,12 @@ The first end-to-end demonstration should take less than a minute. Open the LED 
 
 The [HTML study](prototype.html) illustrates manual interactions. The local router and the new workspace are available in the opt-in preview. See the [implementation evidence](verification.md). This plan brings the bounded routing work in [RTE-14 and §15.3](../TinyCAD_PCB_Layout_Complete_Specification.md#153-autorouter-adapter-contract) into the redesign. The initial target is local one- and two-layer routing in the browser and desktop app.
 
+## Try the opt-in build
+
+Open a PCB and choose **More PCB commands → Drawing-first preview**. To start with a blank preview in the web editor, append `?workspace=pcb&pcb=drawing` to the editor URL. A new preview board uses a 40 × 22 mm outline, two copper layers and the classroom profile at 1.6 mm. Switching layouts leaves an existing board’s dimensions and settings alone.
+
+Try the [LED exercise](../../examples/pcb/led-classroom/README.md) for a first mixed route. The [screenshots and evidence](verification.md) show placement, manual copper, a proposed route and the accepted result. [Startup and recovery](verification.md#milestone-6--opt-in-and-recovery) explains how to keep the preview or return to the previous layout.
+
 ## Milestone log
 
 - [x] **0** · Reproduced the blocked New and Open, the lost J1 click and the camera movement at both viewport sizes. [Command inventory and test evidence](verification.md)
@@ -150,9 +156,14 @@ The initial implementation runs locally with no external executable. Later adapt
 - [x] Compare the available Board, Copper and Fabrication commands on the placed LED sample at 900 × 700. Verify overlapping object selection, layer controls, placement areas, routing regions and zones in both layouts.
 - [x] Exercise mixed manual and automatic routing offline in the production Electron renderer through Undo, Redo, Save and reopen.
 - [x] Offer per-profile opt-in and previous-layout recovery for one launch. Verify loose and project files survive recovery with no writes. Update the worked LED example and shared editor contract.
-- [ ] Resolve remaining wider layout regressions and verify the rest of the specialist commands and project workflows.
+- [x] Import a standalone schematic or Protel netlist for review and match a missing device from the saved snapshot. Cancel without an edit, reject duplicate pins and undo import and matching separately.
+- [x] Verify clearance feedback, jumper connectivity, track and corner edits, locked routes, zone refill, check-panel keyboard navigation, dimensions and a linked board after renderer failure.
+- [x] Independently read back the [Sensor diagnostic CAM](verification.md#specialist-tools-and-sensor-verification) after routing SDA on a corrected temporary copy. Confirm unrelated copper and the antenna restriction are unchanged.
+- [x] Open a loose board in the production filesystem workspace. Check picker focus on Cancel, mixed routing, Undo and unchanged files. Keep the guide out of the expanded preview sidebar.
+- [ ] Resolve the remaining project-hierarchy cases from the wider layout run. See [outstanding checks](verification.md#outstanding-checks).
 
-- [ ] **Tools and precision.** Put width, routing side and active action near the drawing. Offer exact position, locks and properties on selection. Make layers, objects, project files and libraries available on demand and pinnable. Retain overlap picking, cutouts, zones, keepouts, jumpers, measurements, rule editing, footprint editing, imports and existing specialist operations from the inventory.
+- [x] **Tools and precision.** Provide width, routing side and active action near the drawing. Offer exact position, locks and properties on selection. Make layers, objects, project files and libraries available on demand and pinnable. Retain overlap picking, cutouts, zones, keepouts, jumpers, measurements, rule editing, footprint editing and standalone import.
+- [ ] Verify the rest of the specialist command inventory in project workflows, including library imports and multi-board updates.
 - [x] **Check and Make.** Group [findings](../../src/pcb/boardFindings.ts) by fixable object. Select a finding to locate the geometry, show measured and required values, act and recheck. Retain unknown, limited, waived and stale states. Keep diagnostic export separate. Confirm that unaccepted copper cannot reach files, reports, CAM, history or the schematic.
 - [ ] **Platform quality.** Exercise keyboard-only workflows, pointer and trackpad, translated labels, focus restoration, undo shortcuts in fields, native menus and active-pane command routing. Make preview, accepted, blocked and open states distinguishable without colour. Keep tool controls reachable at 900 × 700.
 - [ ] **Cutover.** Compare old and new command coverage and board round trips. Enable the new editor for internal projects first. During qualification, allow the next launch to use the previous renderer for project files. Keep direct-file recovery available for loose boards even during rollback. After acceptance, remove obsolete UI paths, update the example instructions, reconcile the written editor contract and record verified results in the [project checklist](../TODO.md#editor-interface-redesign). Keep pending tests open.

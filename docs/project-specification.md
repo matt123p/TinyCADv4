@@ -14,6 +14,8 @@ From Single File mode, opening a `.tcproject` or choosing **File → Open Projec
 
 Use **New PCB** or open a `.dpn` directly in Single File mode. In Project mode, creating a board opens it after naming. The project checks still apply when opening or linking files within that project. The PCB opens with its embedded nets and pad assignments. On a board without a linked circuit, use **Board connections…** to create nets and assign electrical pads, or **Link project circuit…** to select a schematic or Protel netlist from the project.
 
+In Single File mode, **Board → Import schematic or netlist…** copies a circuit into an unlinked board. Review the proposed changes and choose **Apply to PCB**. Save explicitly to keep the embedded snapshot. There is no project path to refresh. In the drawing preview, use **Match** on an unresolved part to assign each package terminal to a distinct pin. The assignment works from that saved snapshot.
+
 ## Choosing the root folder
 
 - Let the user choose a local root folder in Electron or a Drive root folder in Google Drive mode. Opening a `.tcproject` from the desktop or Electron’s **File → Open** uses its containing folder as the root and loads the settings. **File → Open Project Folder…** also accepts folders that have no settings file. Keep the current drawing and any unsaved edits when the project tree changes.
@@ -254,7 +256,9 @@ The [legacy fixture](../scripts/tests/fixtures/pcb-hierarchy/src/Circuit.dsn) pl
 
 Create or open a `.dpn` in the project browser, then choose **Board → Link project circuit…**. Select a schematic (`.dsn` or `.dzn`) or TinyCAD Protel netlist (`.net`) from the project, review the circuit and apply the link. Save the PCB to persist the project-relative source path and the applied circuit.
 
-TinyCAD checks the linked source while the board is open. Safe changes to saved source files update the PCB automatically. Use **Refresh linked circuit** to check immediately or review changes affecting copper or device mappings. A board with pending manual edits keeps those edits and the refreshed circuit together for the next save. Netlist links transfer changes from the netlist to the PCB. Schematic links also support back annotation of PCB component references.
+The [drawing preview](pcb-drawing-first/verification.md#milestone-6--opt-in-and-recovery) and one-launch recovery keep changes for explicit review. A changed circuit is flagged while drawing. **Review circuit** in the preview includes open, unsaved drawing edits. **Apply to PCB** changes the open board. **Save** writes it. A changed source invalidates an outstanding review. Automatic back annotation is suspended in these modes.
+
+In normal startup with the previous layout, TinyCAD checks the linked source while the board is open. Safe changes to saved source files update the PCB automatically. Use **Refresh linked circuit** to check immediately or review changes affecting copper or device mappings. A board with pending manual edits keeps those edits and the refreshed circuit together for the next save. Netlist links transfer changes from the netlist to the PCB. Schematic links also support back annotation of PCB component references.
 
 ### Reference and value annotation
 

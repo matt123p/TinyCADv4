@@ -149,3 +149,29 @@ npm run test:layout:browser -- pcb-autoroute.spec.mjs pcb-drawing.spec.mjs pcb-w
 ```
 
 The type check, 189 PCB tests, 25 project tests, translation checks and both independent CAM readbacks passed again. The [LED instructions](../../examples/pcb/led-classroom/README.md) describe how to repeat the mixed-routing exercise.
+
+## Specialist tools and Sensor verification
+
+**Import and matching.** On a standalone board with no project link, **Board → Import schematic or netlist…** reads a local circuit snapshot. The same review screen handles project links. The loose-file test rejected an incomplete Protel file, reviewed and cancelled a schematic import, then imported a two-net file. It rejected a malformed device file and a duplicate pin assignment. A valid assignment made R1 placeable. Two separate Undo operations removed the mapping and the import. The previous layout also showed the imported terminals in the net list.
+
+**Editing.** Area and text tools open the controls needed for the edit. Starting a track in the previous layout brings the net list back when properties occupy that pane. Escape from the right panel cancels a segment draft. Opening Check gives keyboard focus to the findings pane once. A recheck leaves the user's focus alone. Tests cover locked copper, region limits, jumpers, zone refill, text on both copper and silkscreen, ruler and dimension values and custom outline repair. The renderer crash case confirmed that only explicitly saved changes survive.
+
+**Camera.** Under parallel load the browser completed an arrow-key scroll after Fit, shifting the board by three screen pixels. Arrow keys on a focused scrollbar now move it immediately. Four consecutive runs checked the fit rectangle across twelve further animation frames each.
+
+**Sensor.** The supplied [Sensor board](../../examples/pcb/mcu-sensor/) has ten silkscreen-to-mask findings and one edge finding. The project test counted them, expanded the antenna restriction, found the additional blocked tracks and restored the exact baseline with Undo. The generator and CAM test use [seven reference offsets](../../scripts/pcb/sensor-reference-labels.mjs) on separate copies. The checked-in board is unchanged.
+
+The [routing CAM test](../../scripts/pcb/check-routing-cam.mjs) removed only SDA on a temporary copy. The local router closed two joins. After encode and decode the other tracks, vias and routing regions matched the original. Native checks found no issues on that corrected copy. Gerbonara 1.6.3 independently read the diagnostic bundle, including nine centre lands, six header holes and 33 plated vias. A separate run of the Sensor generator and readback confirmed 32 plated vias with the original routing. The Sensor output is a diagnostic preview. The two LED checks used release bundles from corrected copies.
+
+**File access at 900 × 700.** The production filesystem workspace was missing **File → Open**. Closing its separate picker could also leave the editor hidden from assistive technology. The picker now returns focus before the editor can replace the document. With external requests blocked, a fresh workspace accepted a resistor and Undo. Opening the sidebar revealed files and libraries without a guide. Opening a temporary LED board exposed three connections. After drawing one, accepting two and undoing once, the hand-drawn track remained. The [regression test](../../scripts/tests/layout-browser/project-pcb-sync.spec.mjs) also checks Cancel, keyboard focus and unchanged file bytes.
+
+**Regression run.** All 82 selected Chromium cases passed. These covered the entire PCB workspace, drawing and auto-routing suites, the web portable board, workspace synchronization and 18 project cases. After adding the picker regression, five focused cases passed, including that new case. Type checking, the workspace and Electron production builds and the offline Electron test passed again. The selection below includes the new case on subsequent runs.
+
+```sh
+npm run test:layout:browser -- pcb-workspace.spec.mjs pcb-drawing.spec.mjs pcb-autoroute.spec.mjs portable-pcb.spec.mjs project-pcb-sync.spec.mjs project-hierarchy.spec.mjs -g "pcb-workspace|pcb-drawing|pcb-autoroute|portable PCB offline in web|project-pcb-sync|drawing-first|PCB preview|PCB circuit|PCB layout recovery|restores project tabs|adversarial geometry reference|regulator packages|copied MCU|reopens the saved linked|rebuilds zone copper" --workers=3 --fully-parallel
+```
+
+## Outstanding checks
+
+The wider run included 25 other project tests that failed and have yet to pass again. They include older navigation and tab controls, repeated sheets, opening legacy project files, library import, LED guide and release workflows, simulation and DNP checks, saved outputs, Git and multi-board work. Some stopped at removed controls or an invalid project filename before reaching the PCB. Their results do not establish whether every underlying operation still works.
+
+The installed applications and a physical trackpad still need hands-on checks. The [five-person trial](acceptance.md) has no results yet. Keep the preview opt-in and the existing layout available.

@@ -47,6 +47,13 @@ export default function BoardChecksPanel({
   const findingsId = useId();
   const waiverButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  // Move focus into the opened pane once. Background rechecks must not
+  // take it back from a finding or from the drawing.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => panel.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [report, setReport] = useState<BoardCheckReport>();
   const [selected, setSelected] = useState<BoardIssue['advisory']>();
   const [reason, setReason] = useState('');
@@ -91,7 +98,7 @@ export default function BoardChecksPanel({
     ? report.issues.filter(({ advisory }) => advisory?.waiver).length
     : 0;
   return (
-    <section className="pcb-drc-panel pcb-panel-scroll" aria-label={t('pcbChecks.title')}>
+    <section ref={panel} tabIndex={-1} className="pcb-drc-panel pcb-panel-scroll" aria-label={t('pcbChecks.title')}>
       <h3>{t('pcbChecks.title')}</h3>
       {error && <p role="alert">{error}</p>}
       {!current && !error && (

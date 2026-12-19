@@ -28,6 +28,20 @@ async function expectTrackEndpoints(track, coordinates) {
   })).toEqual(coordinates);
 }
 
+// The outline is projected in display pixels. Compare vertices in board
+// coordinates so opening a tool pane cannot look like a geometry change.
+const drawingProfile = locator => locator.evaluate(path => {
+  const drawing = path.ownerSVGElement.querySelector('[data-svg-drawing]');
+  const matrix = drawing.getScreenCTM().inverse().multiply(path.getScreenCTM());
+  const vertices = path.getAttribute('d').matchAll(/[ML]([^, ]+),([^ ]+)/g);
+  return Array.from(vertices, ([, x, y]) => {
+    const point = new DOMPoint(Number(x), Number(y)).matrixTransform(matrix);
+    // Browser CTMs round to floats. The file check below also compares
+    // the original outline at full nanometre precision.
+    return [Math.round(point.x / 1000), Math.round(-point.y / 1000)];
+  });
+});
+
 const drawingCentre = (locator) => locator.evaluate((shape) => {
   const box = shape.getBBox();
   const drawing = shape.closest('[data-svg-drawing]') ?? shape.ownerSVGElement;
@@ -887,6 +901,7 @@ async function checkCopperObjects(page, preview) {
     ['Add routing region', 'Routing region', '[data-routing-region]'],
     ['Add copper zone', 'Copper zone', '[data-board-copper-object*="zone"]'],
   ]) {
+    if (preview) await board.getByRole('button', { name: 'Hide details', exact: true }).click();
     await clickPcbCommand(board, action);
     await expect(board.getByRole('region', { name: label + ' drawing' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -978,9 +993,11 @@ test('moves footprint references and places text on PCB silkscreen and copper', 
   for (const [layer, text, x] of [['B.SilkS', 'Board rev A', 18], ['F.Cu', 'Copper text', 27]]) {
     await textTool();
     const fields = board.locator('.pcb-text-fields');
-    await fields.getByRole('textbox', { name: 'Text' }).fill(text);
     await fields.getByRole('combobox', { name: 'Layer' }).selectOption(layer);
     await clickPcbPoint(canvas, x, 29);
+    const inline = board.locator('textarea[aria-label="Board text"]');
+    await inline.fill(text);
+    await inline.press('Control+Enter');
     await expect(canvas.locator(`[data-board-artwork-index][data-pcb-layer="${layer}"] title`)).toHaveText(text);
     await clickPcbPoint(canvas, 35, 5);
     await expect(grid.getByRole('button', { name: text, exact: true })).toBeEnabled();
@@ -997,9 +1014,10 @@ test('moves footprint references and places text on PCB silkscreen and copper', 
   await expect(canvas.locator('[data-board-artwork-index]')).toHaveCount(2);
   await clickPcbPoint(canvas, 35, 5);
   await grid.getByRole('button', { name: 'Copper text', exact: true }).click();
-  const editor = board.getByRole('form', { name: 'Board text properties' });
-  await editor.getByRole('textbox', { name: 'Text' }).fill('ETCH');
-  await editor.getByRole('button', { name: 'Apply' }).click();
+  await board.getByRole('button', { name: 'Edit on drawing' }).click();
+  const inline = board.locator('textarea[aria-label="Board text"]');
+  await inline.fill('ETCH');
+  await inline.press('Control+Enter');
   const copperText = canvas.locator('[data-board-artwork-index][data-pcb-layer="F.Cu"]');
   await expect(copperText.locator('title')).toHaveText('ETCH');
   await board.getByLabel('Board drawing', { exact: true }).press('Delete');
@@ -1371,7 +1389,18 @@ test('uses the Circuit Design panel switcher, PCB scrollbars and drawing selecti
       .not.toBe(before.split(' ')[axis === 'horizontal' ? 0 : 1]);
   }
   await workspace.getByRole('button', { name: 'Fit board', exact: true }).click();
-  await expect(canvas).toHaveAttribute('data-view-box', await canvas.getAttribute('data-fit-view-box'));
+  const fitted = await canvas.getAttribute('data-fit-view-box');
+  await expect(canvas).toHaveAttribute('data-view-box', fitted);
+  // Check subsequent paints too. Native smooth scrolling used to displace
+  // the camera again immediately after the first fitted frame.
+  expect(await canvas.evaluate(async svg => {
+    const views = new Set();
+    for (let frame = 0; frame < 12; frame++) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      views.add(svg.getAttribute('data-view-box'));
+    }
+    return [...views];
+  })).toEqual([fitted]);
   await components.getByRole('button', { name: 'U1', exact: true }).click();
   await expect(components).toHaveCount(0);
   await expect(properties.getByRole('group', { name: 'Position U1' })).toBeVisible();
@@ -1979,7 +2008,8 @@ test('adds a wire jumper and keeps bare-copper connectivity separate', async ({ 
   const land = canvas.locator('[data-jumper-end="A"]');
   await expect(land).toBeVisible();
   await workspace.getByRole('button', { name: 'Route track', exact: true }).click();
-  await land.click();
+  // The SVG root handles pointer events while drawing a route.
+  await clickPcbPoint(canvas, 8, 6);
   await expect(await pcbNetRow(workspace, netId)).toHaveAttribute('aria-current', 'true');
   await clickPcbCommand(workspace, 'View board tools');
   const second = await canvas.evaluate((svg) => {
@@ -2144,12 +2174,13 @@ test('inspects mask, paste and legend with the same limits as design checks', as
   await object.selectOption({ label: 'Paste aperture 2 · top' });
   await expect(inspector).toContainText('Paste land coverage measured 33.3%, required 50% (minPasteLandCoveragePermille).');
   await expect(inspector).toContainText('The minimum opening does not fit.');
-  const legend = object.getByRole('option', { name: /^Legend .* · top$/ }).first();
+  // Each package's reference is drawn before its explicit line and text.
+  const legend = object.getByRole('option', { name: /^Legend .* · top$/ }).nth(1);
   await object.selectOption(await legend.getAttribute('value'));
   await compare.selectOption({ label: 'Mask opening 1 · top' });
   await expect(inspector).toContainText('Legend stroke measured 0.1 mm, required 0.15 mm (minSilkStrokeNm).');
   await expect(inspector).toContainText('Legend to mask clearance measured 0 mm, required 0.15 mm (minSilkMaskGapNm).');
-  const text = object.getByRole('option', { name: /^Legend .* · top$/ }).nth(1);
+  const text = object.getByRole('option', { name: /^Legend .* · top$/ }).nth(2);
   await object.selectOption(await text.getAttribute('value'));
   await expect(inspector).toContainText('Legend text height measured 0.9 mm, required 1 mm (minSilkTextHeightNm).');
   const courtyard = object.getByRole('option', { name: /^Courtyard .* · top$/ }).first();
@@ -2432,12 +2463,13 @@ test('creates a routing region and enforces its width and clearance in the route
   await page.mouse.click(...await screen(16, 7));
   await expect(workspace.getByRole('alert')).toContainText('routing region');
   await page.evaluate(() => localStorage.setItem('tinycad.language', 'de'));
-  const tools = page.getByRole('region', { name: 'Board tools', exact: true });
-  await workspace.getByRole('group', { name: 'Route controls' }).getByLabel('Track width preset').selectOption('custom');
-  await tools.getByLabel('Track width (mm)').fill('0,45');
+  const controls = workspace.getByRole('group', { name: 'Route controls' });
+  await controls.getByLabel('Track width preset').selectOption('custom');
+  await controls.getByLabel('Track width (mm)').fill('0,45');
   await page.mouse.move(...await screen(15, 7));
   await expect(preview).toHaveAttribute('data-route-preview', 'clear');
-  await expect(preview).toHaveAttribute('stroke-width', '450000');
+  await expect(preview).toHaveAttribute('transform', 'scale(1000)');
+  await expect(preview).toHaveAttribute('stroke-width', '450');
   await expect(preview).toHaveCSS('stroke', palette.highlight);
   await expect(preview).toHaveCSS('stroke-dasharray', 'none');
   await expect(blockedMarker).toHaveCount(0);
@@ -2501,7 +2533,8 @@ decimalCommaBrowser('stops a manual route at foreign copper and saves horizontal
   }, point(x, y));
   const finish = workspace.getByRole('button', { name: 'Finish route', exact: true });
   const routeToggle = workspace.getByRole('button', { name: 'Route track', exact: true });
-  const clearance = workspace.getByRole('status', { name: 'Route clearance' });
+  // Ready state has no status text and is hidden from the accessibility tree.
+  const clearance = workspace.locator('[role="status"][aria-label="Route clearance"]');
   await routeToggle.press('Enter');
   await page.evaluate(() => { window.pcbReplies.hold = 'route-clearance'; });
   await selectPcbNet(workspace, signal);
@@ -2522,7 +2555,8 @@ decimalCommaBrowser('stops a manual route at foreign copper and saves horizontal
   await page.mouse.move(...await screen(16, 10));
   const preview = canvas.locator('[data-route-preview]');
   await expect(preview).toHaveAttribute('data-route-preview', 'blocked');
-  await expect(preview).toHaveAttribute('d', 'M4000000,-7000000 L13000000,-7000000 L16000000,-10000000');
+  await expect(preview).toHaveAttribute('transform', 'scale(1000)');
+  await expect(preview).toHaveAttribute('d', 'M4000,-7000 L13000,-7000 L16000,-10000');
   await page.mouse.click(...await screen(16, 10));
   await expect(workspace.getByRole('alert')).toContainText('Track blocked');
   await expect(finish).toBeDisabled();
@@ -2531,7 +2565,7 @@ decimalCommaBrowser('stops a manual route at foreign copper and saves horizontal
   await workspace.getByLabel('Route bend').selectOption('diagonal-first');
   await page.mouse.move(...await screen(7, 16));
   await expect(preview).toHaveAttribute('data-route-preview', 'clear');
-  await expect(preview).toHaveAttribute('d', 'M4000000,-7000000 L7000000,-10000000 L7000000,-16000000');
+  await expect(preview).toHaveAttribute('d', 'M4000,-7000 L7000,-10000 L7000,-16000');
   await page.mouse.click(...await screen(7, 16));
   await page.mouse.click(...await screen(16, 16));
   await page.evaluate(() => { window.pcbReplies.hold = 'route'; });
@@ -2543,7 +2577,8 @@ decimalCommaBrowser('stops a manual route at foreign copper and saves horizontal
   await expect(workspace.getByText('Checking copper edit…', { exact: true })).toHaveCount(0);
   await expect(canvas.locator('[data-track]')).toHaveCount(1);
   await expect(workspace.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-  await workspace.getByLabel('Copper layers').selectOption('2');
+  await clickPcbCommand(workspace, 'View board tools');
+  await page.getByRole('region', { name: 'Board tools', exact: true }).getByLabel('Copper layers').selectOption('2');
 
   await page.evaluate(() => { window.pcbReplies.hold = 'route-clearance'; });
   await routeToggle.press('Enter');
@@ -2768,7 +2803,7 @@ test('authors placement areas and locates their design check findings', async ({
   expect(width).toBeLessThan(fullBoard[2]);
   await fitBoard.click();
   await expect.poll(readView).toEqual(fullBoard);
-  await fitSelection.focus();
+  await (await fitSelection()).focus();
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await readView())[2]).toBeLessThan(fullBoard[2]);
   await workspace.getByRole('button', { name: 'Save', exact: true }).click();
@@ -2814,7 +2849,7 @@ test('finishes pending zone fills before design checks and CAM review', async ({
     const previousRequests = await fillRequests();
     const analysisRequests = () => page.evaluate((type) => window.pcbReplies.requests(type), kind);
     await clickPcbCommand(workspace, operation);
-    const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
+    const dialog = page.getByRole(kind === 'check' ? 'region' : 'dialog', { name: dialogName, exact: true });
     await expect(dialog).toBeVisible();
     await expect(page.getByText('Filling zones…', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.pcbReplies.cancelled())).toBe(false);
@@ -2831,12 +2866,12 @@ test('finishes pending zone fills before design checks and CAM review', async ({
     await expect(dialog.getByRole('button', { name: ready })).toBeEnabled();
     expect(await analysisRequests()).toBe(1);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(workspace.getByText('Zones filled.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
     expect(await fillRequests()).toBe(previousRequests);
     if (kind === 'check') {
-      await workspace.getByRole('button', { name: 'Cancel zone fill' }).click();
+      await page.getByRole('button', { name: 'Cancel zone fill' }).click();
       await holdFill();
-      await workspace.getByRole('button', { name: 'Refill zones' }).click();
+      await page.getByRole('button', { name: 'Refill zones' }).click();
     }
   }
 
@@ -2876,7 +2911,7 @@ test('saves independent zone no-connect settings and exports the refilled copper
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
     await clickPcbCommand(workspace, 'View board tools');
-    await expect(workspace.getByText('Zones filled.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
   };
   await page.goto(app.baseURL);
   await open();
@@ -2886,7 +2921,7 @@ test('saves independent zone no-connect settings and exports the refilled copper
   await dialog.getByLabel('Pads', { exact: true }).selectOption('none');
   await dialog.getByLabel('Vias', { exact: true }).selectOption('none');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(workspace.getByText('Zones filled.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Board tools', exact: true }).getByText('Zones filled.', { exact: true })).toBeVisible();
   const isolatedPath = await workspace.locator('[data-zone-fill]').getAttribute('d');
   expect(isolatedPath).not.toEqual(initialPath);
   expect(await page.evaluate(() => Number(sessionStorage.getItem('zoneConnectionWrites')))).toBe(0);
@@ -3063,7 +3098,8 @@ test('moves and flips the asymmetric connector reference and exports the final d
   const pdfPath = info.outputPath('connector-fabrication.pdf');
   await (await pdfDownload).saveAs(pdfPath);
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await getDocument({ data: Uint8Array.from(await readFile(pdfPath)) }).promise;
+  const pdf = getDocument({ data: Uint8Array.from(await readFile(pdfPath)) });
+  const doc = await pdf.promise;
   try {
     const sheet = await doc.getPage(1);
     expect(doc.numPages).toBe(1);
@@ -3100,7 +3136,7 @@ test('moves and flips the asymmetric connector reference and exports the final d
       'Protect pads <2> & keep test points open.', 'Verify slot width.', '10 mm',
     ]) expect(content).toContain(label);
   } finally {
-    await doc.destroy();
+    await pdf.destroy();
   }
   const reviewDownload = page.waitForEvent('download');
   await cam.getByRole('button', { name: 'Download release review…' }).click();
@@ -3297,8 +3333,9 @@ test('snaps measurements and saves PCB dimensions independently of the outline',
   }
   await page.goto(app.baseURL);
   await open();
-  const profile = canvas.locator('[data-svg-drawing] > path').first();
-  const outlinePath = await profile.getAttribute('d');
+  const profile = canvas.locator('[data-board-profile]').first();
+  const outlinePath = await drawingProfile(profile);
+  expect(outlinePath).toHaveLength(4);
 
   await clickPcbCommand(editor, 'Set measurement datum…');
   const datum = page.getByRole('dialog', { name: 'Measurement datum' });
@@ -3319,8 +3356,9 @@ test('snaps measurements and saves PCB dimensions independently of the outline',
     }, point);
     await page.mouse.click(client.x, client.y);
   }
-  await expect(editor.getByRole('status').filter({ hasText: 'Distance 10.160 mm' })).toBeVisible();
-  await editor.getByRole('button', { name: 'Save measurement as dimension…' }).click();
+  const tools = page.getByRole('region', { name: 'Board tools', exact: true });
+  await expect(tools.getByRole('status').filter({ hasText: 'Distance 10.160 mm' })).toBeVisible();
+  await tools.getByRole('button', { name: 'Save measurement as dimension…' }).click();
   const dialog = page.getByRole('dialog', { name: 'PCB dimension' });
   await expect(dialog.getByLabel('Start X')).toHaveValue('0');
   await expect(dialog.getByLabel('End X')).toHaveValue('10.16');
@@ -3334,12 +3372,12 @@ test('snaps measurements and saves PCB dimensions independently of the outline',
   const annotation = canvas.locator('[data-dimension]');
   await expect(annotation).toContainText('Mounting span · 400 mil');
 
-  await editor.getByText('Dimensions and datum', { exact: true }).click();
-  await editor.getByRole('button', { name: 'Edit Mounting span · 400 mil…' }).click();
+  await tools.getByText('Dimensions and datum', { exact: true }).click();
+  await tools.getByRole('button', { name: 'Edit Mounting span · 400 mil…' }).click();
   await dialog.getByLabel('Dimension label').fill('Board width');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(annotation).toContainText('Board width · 400 mil');
-  await expect(profile).toHaveAttribute('d', outlinePath);
+  await expect.poll(() => drawingProfile(profile)).toEqual(outlinePath);
   await editor.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(annotation).toContainText('Mounting span · 400 mil');
   await editor.getByRole('button', { name: 'Redo', exact: true }).click();
@@ -3358,7 +3396,7 @@ test('snaps measurements and saves PCB dimensions independently of the outline',
   await page.reload();
   await open();
   await expect(annotation).toContainText('Board width · 400 mil');
-  await expect(profile).toHaveAttribute('d', outlinePath);
+  await expect.poll(() => drawingProfile(profile)).toEqual(outlinePath);
 });
 
 test('inspects and locates a routed cutout that blocks manufacturing release', async ({ page }, info) => {
@@ -3410,7 +3448,7 @@ test('inspects and locates a routed cutout that blocks manufacturing release', a
   const cutoutFinding = findings.getByRole('row').filter({ hasText: 'Cutout 1 has a feature narrower' });
   await expect(cutoutFinding).toContainText('Measured 0.8 mm. Required 1 mm.');
   await expect(locate).toHaveAccessibleDescription('Error');
-  await expect(checks.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await expect(checks).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(locate).toBeFocused();
   await page.keyboard.press('Tab');
@@ -3420,7 +3458,7 @@ test('inspects and locates a routed cutout that blocks manufacturing release', a
   await page.keyboard.press('Shift+Tab');
   await expect(locate).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(checks).toBeHidden();
+  await expect(checks).toBeVisible();
   await expect(editor.getByLabel('Board drawing', { exact: true })).toBeFocused();
   await expect(editor.locator('[data-check-marker]')).toBeVisible();
   await clickPcbCommand(editor, 'Manufacturing preview…');
@@ -3436,10 +3474,10 @@ test('inspects and locates a routed cutout that blocks manufacturing release', a
   await page.evaluate(() => localStorage.setItem('tinycad.language', 'de'));
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'Datei', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Öffnen', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^(Datei öffnen|Öffnen)$/ }).click();
   await editor.getByRole('button', { name: 'Copper', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Leiterplatte prüfen…' }).click();
-  const translated = page.getByRole('dialog', { name: 'Leiterplattenprüfung' });
+  const translated = page.getByRole('region', { name: 'Leiterplattenprüfung' });
   const translatedFindings = translated.getByRole('table', { name: 'Leiterplattenbefunde' });
   await expect(translatedFindings.getByRole('columnheader')).toHaveText(['Schweregrad', 'Befund']);
   const translatedFinding = translatedFindings.getByRole('button', {
@@ -3486,8 +3524,8 @@ test('edits custom line and arc profiles with located topology errors and explic
   const editor = page.getByRole('region', { name: 'PCB layout' });
   const canvas = page.locator('svg[aria-label="Board layout"]');
   await expect(canvas).toBeVisible();
-  const outline = canvas.locator('[data-svg-drawing] > path').first();
-  const originalPath = await outline.getAttribute('d');
+  const outline = canvas.locator('[data-board-profile]').first();
+  const originalPath = await drawingProfile(outline);
   await clickPcbCommand(editor, 'PCB Size & Shape…');
   const dialog = page.getByRole('dialog', { name: 'PCB Size & Shape' });
   await dialog.getByLabel('Shape', { exact: true }).selectOption('custom');
@@ -3497,12 +3535,12 @@ test('edits custom line and arc profiles with located topology errors and explic
   await second.getByLabel('Centre X').fill('40');
   await second.getByLabel('Centre Y').fill('15');
   await first.getByLabel('End X').fill('39.99');
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply outline', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Edge 1 and edge 2');
   await expect.poll(async () => (await drawingCentre(dialog.locator('[data-profile-issue]')))[0])
     .toBe(39_990_000);
   await expect(first.getByRole('button', { name: 'Close small gap after edge 1' })).toHaveCount(0);
-  await expect(outline).toHaveAttribute('d', originalPath);
+  await expect.poll(() => drawingProfile(outline)).toEqual(originalPath);
 
   await first.getByLabel('End X').fill('39.9995');
   const repair = first.getByRole('button', { name: 'Close small gap after edge 1' });
@@ -3511,11 +3549,11 @@ test('edits custom line and arc profiles with located topology errors and explic
   await expect(second.getByLabel('Centre Y')).toHaveValue('15');
   await dialog.getByRole('button', { name: 'Apply outline', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(outline).not.toHaveAttribute('d', originalPath);
+  await expect.poll(() => drawingProfile(outline)).not.toEqual(originalPath);
   await editor.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(outline).toHaveAttribute('d', originalPath);
+  await expect.poll(() => drawingProfile(outline)).toEqual(originalPath);
   await editor.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(outline).not.toHaveAttribute('d', originalPath);
+  await expect.poll(() => drawingProfile(outline)).not.toEqual(originalPath);
 
   async function tryCutout() {
     await clickPcbCommand(editor, 'Add cutout…');
@@ -3605,7 +3643,8 @@ test('drags a segment and edits a corner with clearance checks, then routes a br
   };
   await pick(12.5, 5);
   await selected.getByRole('button', { name: 'Drag segment', exact: true }).click();
-  const drag = layout.getByRole('group', { name: 'Drag segment', exact: true });
+  const tools = page.getByRole('region', { name: 'Board tools', exact: true });
+  const drag = tools.getByRole('group', { name: 'Drag segment', exact: true });
   const handle = canvas.locator('[data-track-edit-handle]');
   await expect(handle).toBeVisible();
   const from = await client(12.5, 5);
@@ -3637,7 +3676,7 @@ test('drags a segment and edits a corner with clearance checks, then routes a br
   await expectTrackEndpoints(trackA, endpointsA);
   await expect(canvas.locator('[data-track]')).toHaveCount(3);
   await selected.getByRole('button', { name: 'Move end corner', exact: true }).click();
-  const corner = layout.getByRole('group', { name: 'Move corner', exact: true });
+  const corner = tools.getByRole('group', { name: 'Move corner', exact: true });
   await corner.getByLabel('Handle X (mm)').fill('10');
   await corner.getByLabel('Handle Y (mm)').fill('12');
   await corner.getByRole('button', { name: 'Apply track edit', exact: true }).click();
@@ -3823,14 +3862,15 @@ test('previews route cleanup and saves locked copper through an undoable cleanup
   await clickBoard(3, 5);
   await layout.getByRole('checkbox', { name: 'Lock track', exact: true }).check();
   await expect(layout.getByRole('button', { name: 'Drag segment', exact: true })).toBeDisabled();
-  await expect(layout.getByRole('button', { name: 'Delete selected copper…', exact: true })).toBeDisabled();
+  await expect(layout.getByRole('button', { name: 'Delete selected copper', exact: true })).toBeDisabled();
   await expect(canvas.locator(`[data-track="${left.id}"]`)).toHaveAttribute('data-route-locked', 'true');
   await clickBoard(20, 5);
   await layout.getByRole('checkbox', { name: 'Lock via', exact: true }).check();
   await expect(canvas.locator(`[data-via="${via.id}"]`)).toHaveAttribute('data-route-locked', 'true');
 
-  await layout.getByRole('button', { name: 'Clean up routed net…', exact: true }).click();
-  const preview = layout.getByRole('group', { name: 'Routing cleanup preview', exact: true });
+  const tools = page.getByRole('region', { name: 'Board tools', exact: true });
+  await tools.getByRole('button', { name: 'Clean up routed net…', exact: true }).click();
+  const preview = tools.getByRole('group', { name: 'Routing cleanup preview', exact: true });
   await expect(preview.getByRole('status')).toContainText('Merge 1 collinear join, remove 1 duplicate and 2 redundant loop segments');
   await expect(canvas.locator('[data-deletion-track]')).toHaveCount(2);
   const [reply] = await page.evaluate(() => window.cleanupReplies);
@@ -3849,7 +3889,7 @@ test('previews route cleanup and saves locked copper through an undoable cleanup
   await preview.getByRole('button', { name: 'Cancel cleanup', exact: true }).click();
   await expect(canvas.locator('[data-deletion-track]')).toHaveCount(0);
 
-  await layout.getByRole('button', { name: 'Clean up routed net…', exact: true }).click();
+  await tools.getByRole('button', { name: 'Clean up routed net…', exact: true }).click();
   await preview.getByRole('button', { name: 'Apply cleanup', exact: true }).click();
   await expect(tracks).toHaveCount(3);
   await layout.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -3949,4 +3989,51 @@ test('drawing-first offline draft survives cancelled Save As and reopens', async
   await page.getByRole('menuitem', { name: 'Open File', exact: true }).click();
   await expect(hole).toBeVisible();
   await expect(page).toHaveTitle('TinyCAD - Draft.dpn');
+});
+
+test('drawing-first standalone import preserves a snapshot, binds two pins and undoes each edit', async ({ page }) => {
+  await page.goto(app.baseURL + '?workspace=pcb&pcb=drawing');
+  const board = page.getByRole('region', { name: 'PCB layout', exact: true });
+  const action = name => page.getByRole('button', { name, exact: true });
+  await expect(action('Place Resistor')).toBeVisible();
+  await clickPcbCommand(board, 'Import schematic or netlist…');
+  const dialog = page.getByRole('dialog', { name: 'Import schematic or netlist' });
+  const input = dialog.getByLabel('Circuit source');
+  await input.setInputFiles({ name: 'Bad.net', mimeType: 'text/plain', buffer: Buffer.from('[\nJ1') });
+  await action('Review circuit').click();
+  await expect(dialog.getByRole('alert')).toContainText('incomplete');
+  await input.setInputFiles('examples/pcb/led-classroom/Exercise/LED.dzn');
+  await action('Review circuit').click();
+  await expect(dialog).toContainText('3 nets');
+  await action('Cancel').click();
+  await expect(action('Undo')).toBeDisabled();
+  await clickPcbCommand(board, 'Import schematic or netlist…');
+  await input.setInputFiles({
+    name: 'Pair.net', mimeType: 'text/plain',
+    buffer: Buffer.from('[\nR1\nUnknown\n330\n]\n[\nJ1\nHeader\nInput\n]\n(\nPower\nJ1-1\nR1-1\n)\n(\nReturn\nJ1-2\nR1-2\n)\n'),
+  });
+  await action('Review circuit').click();
+  await expect(dialog).toContainText('2 components, 2 nets');
+  await action('Apply to PCB').click();
+  await expect(dialog).toBeHidden();
+  await action('Match R1').click();
+  const match = page.getByRole('dialog', { name: 'Match R1' });
+  await match.getByLabel('Reviewed device file').setInputFiles({
+    name: 'bad.tcdevice.json', mimeType: 'application/json', buffer: Buffer.from('{}'),
+  });
+  await expect(match.getByRole('alert')).toBeVisible();
+  const selects = match.locator('select');
+  await expect(selects.first().locator('option').nth(1)).toBeAttached();
+  await selects.first().selectOption({ index: 1 });
+  await selects.nth(1).selectOption({ index: 1 });
+  await selects.nth(2).selectOption({ index: 1 });
+  await expect(action('Use mapping')).toBeDisabled();
+  await selects.nth(2).selectOption({ index: 2 });
+  await action('Use mapping').click();
+  await expect(action('Place R1')).toBeVisible();
+  await action('Undo').click();
+  await expect(action('Match R1')).toBeVisible();
+  await action('Undo').click();
+  await expect(action('Match R1')).toHaveCount(0);
+  await expect(action('Undo')).toBeDisabled();
 });

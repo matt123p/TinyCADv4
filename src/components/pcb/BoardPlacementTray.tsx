@@ -41,7 +41,7 @@ export default function BoardPlacementTray({
   sourceAction: string;
   sourceDisabled: boolean;
   onSource(): void;
-  onGuide(button: HTMLButtonElement): void;
+  onGuide?(button: HTMLButtonElement): void;
   onSelect(id: string): void;
   onPlace(id: string): void;
   onToggle(id: string): void;
@@ -161,8 +161,8 @@ export default function BoardPlacementTray({
         <div className="pcb-placement-empty">
           <p>No components yet.</p>
           <Button size="small" appearance="primary" disabled={sourceDisabled} onClick={onSource}>{sourceAction}</Button>
-          <Button size="small" appearance="subtle" onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
-            onGuide(event.currentTarget)}>First board guide</Button>
+          {onGuide && <Button size="small" appearance="subtle" onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
+            onGuide(event.currentTarget)}>First board guide</Button>}
         </div>
       )}
     </section>

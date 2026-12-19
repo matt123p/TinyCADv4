@@ -2,6 +2,8 @@
 
 **Proposal for review · 19 December 2026 · based on `pcb` at `bb2e776`**
 
+[Try the implemented preview](pcb-drawing-first-implementation.md#try-the-opt-in-build) · [See the verification log](verification.md) · [Record a usability session](acceptance.md)
+
 Give the user a piece of board immediately. If they have a circuit, let them pick up the resistor they just drew. If they have nothing, give them a handful of real parts, a hole tool and a corner they can drag. Let them draw the first track by touching two pads.
 
 **Replace the PCB workspace and its entry path.** Keep the document format, copper engine, checks and history. The most important new control is the circuit itself.

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { librarySqlite } from '../lib/library-from-sql.mjs';
 import { layoutRuntime } from '../lib/layout-runtime.mjs';
+import { positionSensorReferences } from './sensor-reference-labels.mjs';
 import { useBundledPassives } from './reference-symbols.mjs';
 
 const [, , source, output, evidence] = process.argv;
@@ -296,6 +297,7 @@ board = await api.decodeBoard(await api.encodeBoard({
     padConnection: 'direct', viaConnection: 'direct', spokeWidthNm: 300_000, thermalGapNm: 300_000, islands: 'remove',
   })),
 }));
+board = positionSensorReferences(board);
 const preview = await api.prepareCamPreview(board, kernel);
 assert.deepEqual(preview.report.issues, []);
 
