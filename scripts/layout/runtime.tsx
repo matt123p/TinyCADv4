@@ -167,3 +167,4 @@ export { padSignal, startPadConnection, completePadConnection } from '../../src/
 export { runAutoRoute, verifyRouteChecks } from '../../src/pcb/autoRouteJob';
 export { routeGroups, openConnections } from '../../src/pcb/autoRoutePlan';
 export { acceptRoutes, routingInput } from '../../src/pcb/autoRouteCandidate';
+export { prepareBoardManufacturingRelease, archiveBoardReleaseReview } from '../../src/pcb/boardReleaseReview';

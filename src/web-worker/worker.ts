@@ -52,6 +52,25 @@ const pending = new Map<
   { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 >();
 
+let schematicHidden = false;
+
+// Let an in-flight save or netlist calculation finish before releasing the
+// worker. A later background request can still compile from the snapshot.
+function releaseIfIdle() {
+  if (!schematicHidden || !myWorker || pending.size || recovery) return;
+  myWorker.terminate();
+  myWorker = null;
+  netlistInitialized = false;
+}
+
+export function setSchematicHidden(hidden: boolean) {
+  if (schematicHidden === hidden) return;
+  schematicHidden = hidden;
+  if (hidden) releaseIfIdle();
+  else if (!preferLocalRunner && !myWorker && lastDrawingSnapshot)
+    void restartWorker().catch(error => console.warn('[netlist-worker] Resume failed.', error));
+}
+
 function cloneDrawingSnapshot(drawing: dsnDrawing): dsnDrawing {
   return {
     ...drawing,
@@ -159,7 +178,7 @@ function getWorker(): Worker {
   if (!myWorker) {
     try {
       myWorker = new Worker(new URL('./main.ts', import.meta.url), {
-        type: 'module',
+        type: 'module', name: 'tinycad-schematic-netlist',
       });
     } catch (error) {
       throw new WorkerTransportError(
@@ -185,6 +204,7 @@ function getWorker(): Worker {
       } else {
         waiter.reject(new Error(response.error || 'Worker request failed'));
       }
+      if (schematicHidden) setTimeout(releaseIfIdle, 0);
     };
 
     worker.onerror = (event: ErrorEvent) =>

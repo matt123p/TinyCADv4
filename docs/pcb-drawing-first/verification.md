@@ -87,3 +87,45 @@ Select nets in Connections or choose **Auto-route remaining**. Options constrain
 ![The 900 × 700 preview keeps the manual 5V track solid and marks both suggestions with dashes](images/implemented-mixed.png)
 
 TypeScript, 189 PCB tests and six focused browser cases passed. The Exercise project test places J1, R1 and D1, draws 5V, keeps the other two connections, undoes and redoes the batch, then decodes the saved board and compares the manual track. A separate offline case reopens the file and compares track IDs. Engine cases preserve locked copper, test an impossible second join, stop early, route all three LED joins and reconnect all three Sensor SDA groups after removing only SDA. The Sensor copy retained every unrelated route and the antenna restriction. The four classroom silk findings remain visible. Larger-board interaction and release checks continue in milestone 5.
+
+## Milestone 5 · Inspect, correct and verify
+
+**Sensor.** Search for SDA on a copy of Sensor.dpn. Focus highlights its terminals, tracks and vias and gives direct access to the selected net’s rules. The browser test changes the preferred width, reopens the form to check the change and undoes it without writing. An embedded snapshot can locate the part on the PCB when the live drawing is unavailable.
+
+![SDA in focus on the Sensor board](images/implemented-sensor.png)
+
+**Check.** A finding identifies the editable parent object. Select one to fit the geometry and mark the location. On the LED reference, the D1 row groups two violations. The first measured 0.103344 mm against a required 0.15 mm. Moving the reference removed two findings. Undo restored all four. The original file was unchanged. The underlying report keeps the individual measurements, coverage, waiver records and source pin links.
+
+![Selection of the first D1 finding with the minimum spacing below it](images/implemented-checks.png)
+
+**Make.** With a three-join proposal visible, Save wrote zero tracks and zero vias. Check still found the three opens and four artwork problems. Undo remained disabled. Changing the source immediately before Keep also invalidated the candidate. A separate check rebuilds every manual segment and all three automatic connections on copies with moved references. It saves each board, decodes it, prepares and rechecks CAM, and passes the two temporary archives through Gerbonara 1.6.3. Both readbacks found J1.1–R1.1, R1.2–D1.2 and D1.1–J1.2, with no findings. This uses the applied snapshot for schematic parity. Neither archive is a manufacturing approval for the example.
+
+**Controls and platform.** More PCB commands → Pin panels remembers the layers, object list or files and libraries on this machine. A one-off inspection does not pin anything. At compact widths Fit moves beside Details. A German browser test at 900 × 700 verifies access to More, pin, reload and unpin. Keyboard tests cover placement, free-pad routing, Escape, text undo and board undo. The toolbar, opening hints and core routing actions have translations in all nine supported languages. Some secondary prompts, device descriptions and diagnostics still use English.
+
+![German controls on a 900 × 700 window](images/implemented-german.png)
+
+**Desktop pass.** The production renderer ran offline in the local Electron 44.12.2 runtime on macOS with a temporary profile. The portable board case opened a copied board by path, switched layouts, saved a byte-identical copy, inspected STEP models, exported a report and CAM, changed a pad assignment, and used native New, Settings, Save, Close and Open to round-trip a newly placed J1 in the preview. A direct launch previously fell through to Welcome. Desktop entry now recognises .dpn on the command line and in macOS open-file events. The installer associations still need installed-build checks.
+
+### Measurements on the development machine
+
+In Chromium the first checked LED proposal appeared in 184 ms. Five further samples ranged from 81 to 186 ms. The P95 of 60 pointer moves to changed SVG paths was 8.8 ms. Cancel returned in 9.1 ms and the real job worker closed in 10.6 ms. Timing includes automation overhead. The cancellation sample was taken during worker startup. The delayed-response test separately checks cancellation during search. These are observations on this machine.
+
+| Local engine workload | Verified / attempted | First run | Five subsequent runs | Length | Bends | New vias | Search visits | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LED, all nets | 3 / 3 | 44.6 ms | 23–26 ms | 39.42 mm | 1 | 0 | 0 | 312 MiB |
+| Sensor, SDA only | 2 / 2 | 400.8 ms | 362–370 ms | 22.08 mm | 10 | 3 | 1,556 | 441 MiB |
+
+The first LED paths were found by the direct and single-bend checks before grid search. No joins were skipped. Six runs per input produced the same geometry and connectivity after removing generated IDs. RSS is the high-water mark for the entire Node harness, including the bundled editor, WASM and preceding workloads.
+
+Run from the repository root with Gerbonara available to the Python executable selected by the PYTHON environment variable.
+
+```sh
+node scripts/pcb/measure-routing.mjs
+node scripts/pcb/check-routing-cam.mjs
+npm run test:layout:browser -- pcb-autoroute.spec.mjs pcb-drawing.spec.mjs
+npm run test:layout:browser -- project-hierarchy.spec.mjs -g 'PCB preview|PCB circuit|drawing-first'
+npm run build:electron
+TINYCAD_TEST_ELECTRON="$PWD/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" npm run test:layout:browser -- portable-pcb.spec.mjs -g 'in electron'
+```
+
+TypeScript, 189 PCB tests, 25 project tests, the translation test, the focused drawing and routing runs and the production portable test passed. The wider layout suite exposed additional failures in the previous editor and project workflows. Keep that qualification gate open. A fresh five-person trial, installed builds and a physical trackpad still need independent evidence.

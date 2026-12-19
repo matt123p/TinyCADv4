@@ -1,5 +1,6 @@
 import { selectPcbNet, clickPcbCommand, pcbMenuName } from './pcb-controls.mjs';
 import { build } from 'esbuild';
+import { createRequire } from 'node:module';
 import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { expect, test } from '@playwright/test';
 import { _electron } from 'playwright';
@@ -184,15 +185,19 @@ for (const target of ['web', 'electron']) {
         const env = { ...process.env, ELECTRON_IS_DEV: '0' };
         delete env.ELECTRON_RUN_AS_NODE;
         electron = await _electron.launch({
-          executablePath,
+          // Let Playwright inject its startup loader for the repository's
+          // Electron runtime. A separately packaged executable has its own entry.
+          executablePath: executablePath === createRequire(import.meta.url)('electron') ? undefined : executablePath,
           timeout: 30_000,
           args: [path.resolve(fileURLToPath(new URL('../../../', import.meta.url))), source,
             '--user-data-dir=' + path.join(root, 'profile'),
             '--host-resolver-rules=MAP * ~NOTFOUND',
-            '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+            ...(process.platform === 'darwin' ? ['--use-mock-keychain'] :
+              ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
           env,
         });
         page = await electron.firstWindow();
+        page.setDefaultTimeout(12000);
         await electron.evaluate(({ BrowserWindow, dialog }, { boardPath, exports }) => {
           globalThis.portableTestPickers = 0;
           dialog.showSaveDialog = async () => {
@@ -238,6 +243,12 @@ for (const target of ['web', 'electron']) {
       if (target === 'web') {
         await page.getByRole('button', { name: 'File', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Open File', exact: true }).click();
+      }
+
+      async function expectTitle(title) {
+        if (!electron) return expect(page).toHaveTitle(title);
+        await expect.poll(() => electron.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0].getTitle())).toBe(title);
       }
 
       async function nativeCommand(...labels) {
@@ -293,6 +304,17 @@ for (const target of ['web', 'electron']) {
         await editor.getByRole('button', { name: 'Fit board' }).click();
         await expect(canvas).toHaveAttribute('data-view-box', fit);
       }
+      if (electron) {
+        const more = editor.getByRole('button', { name: 'More PCB commands' });
+        await more.click();
+        await page.getByRole('menuitem', { name: 'Drawing-first preview' }).click();
+        await editor.getByRole('button', { name: 'Connections', exact: true }).click();
+        await expect(editor.getByText('No open connections', { exact: true })).toBeVisible();
+        await expectTitle('TinyCAD - Copied.dpn');
+        await more.click();
+        await page.getByRole('menuitem', { name: 'Previous PCB layout' }).click();
+        await expect(editor.locator('[data-track]')).toHaveCount(3);
+      }
       await runPcbCommand('PCB Size & Shape…');
       const outline = page.getByRole('dialog', { name: 'PCB Size & Shape' });
       await expect(outline).toHaveClass(/\bfui-DialogSurface\b/);
@@ -304,7 +326,7 @@ for (const target of ['web', 'electron']) {
       await outline.getByRole('button', { name: 'Cancel', exact: true }).click();
 
       await editor.getByRole('button', { name: 'Save As…' }).click();
-      await expect(page).toHaveTitle('TinyCAD - Saved.dpn');
+      await expectTitle('TinyCAD - Saved.dpn');
       expect(await readFile(destination)).toEqual(bytes);
       const copied = await api.decodeBoard(await readFile(destination));
       expect(copied.modelAssets).toHaveLength(1);
@@ -408,7 +430,7 @@ for (const target of ['web', 'electron']) {
       await editor.getByRole('button', { name: 'Redo', exact: true }).click();
       await expect(editor.locator('[data-hole]')).toHaveCount(1);
       await editor.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(page).toHaveTitle('TinyCAD - Saved.dpn');
+      await expectTitle('TinyCAD - Saved.dpn');
       const edited = await api.decodeBoard(await readFile(destination));
       expect(edited.fabrication.thicknessNm).toBe(1.2e6);
       expect(edited.mechanicalHoles).toHaveLength(1);
@@ -427,7 +449,7 @@ for (const target of ['web', 'electron']) {
       db.close();
       const device = await api.writeLibraryDevice(starter.definition);
       const canvas = editor.getByRole('img', { name: 'Board layout' });
-      async function placeDevice(reference, x, y) {
+      async function placeDevice(reference, x, y, drawing = false) {
         await runPcbCommand('Board connections…');
         await connections.getByLabel('Reviewed device file').setInputFiles({
           name: 'test.tcdevice.json', mimeType: 'application/json', buffer: Buffer.from(device),
@@ -436,8 +458,11 @@ for (const target of ['web', 'electron']) {
         await connections.getByRole('button', { name: 'Add device' }).click();
         await expect(connections.getByRole('status')).toHaveText('Device added to unplaced components.');
         await connections.getByRole('button', { name: 'Done', exact: true }).click();
-        await page.getByRole('list', { name: 'Unplaced components' }).getByRole('button', { name: new RegExp('^' + reference) }).click();
-        await page.getByRole('img', { name: 'Footprint pad preview' }).dragTo(canvas);
+        if (drawing) await editor.getByRole('button', { name: 'Place ' + reference, exact: true }).click();
+        else {
+          await page.getByRole('list', { name: 'Unplaced components' }).getByRole('button', { name: new RegExp('^' + reference) }).click();
+          await page.getByRole('img', { name: 'Footprint pad preview' }).dragTo(canvas);
+        }
         await expect(canvas.locator('[data-placement-preview]')).toHaveCount(1);
         await canvas.evaluate((svg) => svg.scrollIntoView());
         const point = await canvas.evaluate((svg, [x, y]) => {
@@ -490,7 +515,7 @@ for (const target of ['web', 'electron']) {
       } else {
         await editor.getByRole('button', { name: 'Save', exact: true }).click();
       }
-      await expect(page).toHaveTitle('TinyCAD - Saved.dpn');
+      await expectTitle('TinyCAD - Saved.dpn');
       const saved = await api.decodeBoard(await readFile(destination));
       expect(saved.footprints).toHaveLength(3);
       const component = saved.components.find(({ reference }) => reference === 'J99');
@@ -508,7 +533,7 @@ for (const target of ['web', 'electron']) {
       await expect(connections.getByRole('status')).toContainText('Run design checks');
       await connections.getByRole('button', { name: 'Done' }).click();
       await editor.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(page).toHaveTitle('TinyCAD - Saved.dpn');
+      await expectTitle('TinyCAD - Saved.dpn');
       const updated = await api.decodeBoard(await readFile(destination));
       expect(updated.nets).toHaveLength(2);
       const addedNet = updated.nets.find(({ name }) => name === 'Test point');
@@ -533,24 +558,29 @@ for (const target of ['web', 'electron']) {
             return { canceled: false, filePaths: [filePath] };
           };
         }, untitled);
+        await editor.getByRole('button', { name: 'More PCB commands' }).click();
+        await page.getByRole('menuitem', { name: 'Drawing-first preview' }).click();
+        await expect(editor.getByRole('button', { name: 'Connections', exact: true })).toBeVisible();
         await nativeCommand('File', 'New', 'New PCB');
-        await expect(page).toHaveTitle('TinyCAD - Untitled.dpn*');
-        await runPcbCommand('View board tools');
-        await page.getByRole('region', { name: 'Board tools', exact: true })
-          .getByLabel('Grid (mm)', { exact: true }).fill('1');
-        await placeDevice('J1', 34_000_000, 14_000_000);
+        await expectTitle('TinyCAD - Untitled.dpn*');
+        await nativeCommand('Board', 'Settings');
+        const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+        await settings.getByRole('radio', { name: 'User set grid spacing' }).check();
+        await settings.getByRole('spinbutton', { name: 'User set grid spacing' }).fill('1');
+        await settings.getByRole('button', { name: 'OK', exact: true }).click();
+        await placeDevice('J1', 34_000_000, 14_000_000, true);
         await expect(canvas.locator('[data-component]')).toHaveCount(1);
         await expect(canvas.locator('[data-placement-preview]')).toHaveCount(0);
         expect(await electron.evaluate(() => globalThis.portableTestPickers)).toBe(pickers);
         await expect(readFile(untitled)).rejects.toMatchObject({ code: 'ENOENT' });
         await nativeCommand('File', 'Save');
         await expect.poll(() => electron.evaluate(() => globalThis.portableTestPickers)).toBe(pickers + 1);
-        await expect(page).toHaveTitle('TinyCAD - New PCB.dpn');
+        await expectTitle('TinyCAD - New PCB.dpn');
         await nativeCommand('Board', 'Close board');
         await expect(editor).toBeHidden();
         await nativeCommand('File', 'Open');
         await expect.poll(() => electron.evaluate(() => globalThis.portableTestOpenFilters))
-          .toContainEqual({ name: 'TinyCAD Design Files', extensions: ['dsn', 'dzn', 'dpn'] });
+          .toContainEqual({ name: 'TinyCAD Drawings', extensions: ['dsn', 'dzn', 'dpn'] });
         await expect(canvas.locator('[data-component]')).toHaveCount(1);
         expect((await api.decodeBoard(await readFile(untitled))).footprints[0].positionNm)
           .toEqual({ x: 34_000_000, y: 14_000_000 });
@@ -560,7 +590,17 @@ for (const target of ['web', 'electron']) {
         await expect.poll(() => page.evaluate(() => window.portableBoardMenus)).toEqual([]);
       }
       expect(await readFile(source)).toEqual(bytes);
+    } catch (error) {
+      if (electron && !page.isClosed()) {
+        await page.screenshot({ path: info.outputPath('desktop.png') }).catch(() => {});
+      }
+      throw error;
     } finally {
+      // A failed edit can otherwise leave the temporary profile waiting
+      // at the unsaved-changes prompt and hide the original assertion.
+      if (electron && !page.isClosed()) await electron.evaluate(({ BrowserWindow }) => {
+        for (const window of BrowserWindow.getAllWindows()) window.destroy();
+      }).catch(() => {});
       await electron?.close();
       await app?.close();
       await rm(root, { recursive: true, force: true });

@@ -140,7 +140,7 @@ test('releases the idle schematic worker in PCB Design and rebuilds on return', 
 
   await loadSchematic('COMPILED_WHILE_IN_PCB');
   expect(await labels(true)).toEqual(['COMPILED_WHILE_IN_PCB']);
-  await expect.poll(() => page.workers().length).toBe(0);
+  await expect.poll(async () => (await schematicWorkers()).filter(({ closed }) => !closed).length).toBe(0);
   await expect(pcb).toBeVisible();
 
   page.once('dialog', async (dialog) => {
@@ -204,7 +204,7 @@ test('opens and edits a standalone PCB in the shared shell', async ({
 
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const board = page.getByRole('region', { name: 'PCB layout' });
   await expect(board.getByRole('img', { name: 'Board layout' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -352,7 +352,7 @@ test('opens and edits a standalone PCB in the shared shell', async ({
     await expect(guide).toBeVisible();
   };
   await expect(guide.getByRole('status')).toHaveText('Step 1 of 6 · Review parts');
-  await expect(guide).toContainText('Create PCB from Schematic…');
+  await expect(guide).toContainText('Link project circuit…');
   await guide.getByRole('button', { name: 'Next' }).click();
   await guide.getByRole('button', { name: 'PCB Size & Shape…' }).click();
   const outline = page.getByRole('dialog', { name: 'PCB Size & Shape' });
@@ -542,7 +542,7 @@ test('draws and picks copper on both sides of the large PCB coordinate range', a
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const layout = page.getByRole('region', { name: 'PCB layout' });
   const drawing = layout.getByRole('img', { name: 'Board layout' });
   await clickPcbCommand(layout, 'View board tools');
@@ -596,7 +596,7 @@ test('reviews unsupported KiCad via spans and downloads their source records', a
   const fixture = await readFile(new URL('../fixtures/kicad-via-review.kicad_pcb', import.meta.url));
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(workspace, 'Review KiCad board…');
   const dialog = page.getByRole('dialog', { name: 'Review KiCad board' });
@@ -648,7 +648,7 @@ test('uses one PCB workspace, shows DRC below the board, and finishes a route wi
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await expect(workspace.getByLabel('PCB view')).toHaveCount(0);
   const inspection = page.getByRole('region', { name: 'PCB design checks' });
@@ -701,7 +701,7 @@ test('uses one PCB workspace, shows DRC below the board, and finishes a route wi
   await closeStandaloneBoard(workspace);
   await expect(workspace).toBeHidden();
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   await expect(workspace.getByLabel('PCB view')).toHaveCount(0);
   await expect(await pcbMoreCommand(workspace, 'Measure distance')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -773,7 +773,7 @@ test('picks across visible unlocked layers and provides bulk layer controls', as
   })]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const editor = page.getByRole('region', { name: 'PCB layout' });
   const canvas = editor.getByRole('img', { name: 'Board layout' });
   const panel = page.getByRole('region', { name: 'Layers', exact: true });
@@ -855,7 +855,7 @@ test('draws copper objects and previews Components and overlap picker selections
   }, [...await api.encodeBoard(fixture)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const board = page.getByRole('region', { name: 'PCB layout', exact: true });
   const canvas = board.getByRole('img', { name: 'Board layout' });
   const layers = page.getByRole('region', { name: 'Layers', exact: true });
@@ -933,7 +933,7 @@ test('moves footprint references and places text on PCB silkscreen and copper', 
   await page.goto(app.baseURL);
   const open = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   };
   await open();
   const board = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -1071,7 +1071,7 @@ test('draws, resizes and reopens native area shapes and board openings', async (
   await page.goto(app.baseURL);
   const open = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   };
   await open();
   const board = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -1238,7 +1238,7 @@ test('uses the schematic polygon context menu to add, move, edit and remove PCB 
   await page.goto(app.baseURL);
   const open = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   };
   await open();
   const editor = page.getByRole('region', { name: 'PCB layout' });
@@ -1335,7 +1335,7 @@ test('uses the Circuit Design panel switcher, PCB scrollbars and drawing selecti
   await expect(schematicViewport.locator('.svg-viewport-drawing')).toBeVisible();
   const circuitPanelHeight = (await circuitBottom.boundingBox()).height;
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   const properties = workspace.getByRole('region', { name: 'Board properties' });
@@ -1506,7 +1506,7 @@ test('moves selected footprints together and undoes them as one edit', async ({ 
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await workspace.getByRole('grid', { name: 'Placed components', exact: true })
     .getByRole('button', { name: 'U1', exact: true }).click();
@@ -1573,7 +1573,7 @@ test('searches, previews and places queued footprints in order', async ({ page }
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const tray = page.getByRole('region', { name: 'Unplaced components' });
   const results = tray.getByRole('list', { name: 'Unplaced components' });
@@ -1735,7 +1735,7 @@ test('builds and reopens a manually connected standalone PCB', async ({ page }) 
   expect(copper.assembledOpens.nets).toEqual([]);
   await closeStandaloneBoard(workspace);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   await expect(canvas.locator('[data-track]')).toHaveCount(1);
   await openConnections();
   await dialog.getByLabel('Component', { exact: true }).selectOption({ label: 'J2' });
@@ -1769,7 +1769,7 @@ test('keeps independent placement locks through edits and reopening', async ({ p
   await page.goto(app.baseURL);
   const open = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   };
   await open();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
@@ -1861,7 +1861,7 @@ test('previews transformed placement airwires without editing the board', async 
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await page.getByRole('list', { name: 'Unplaced components', exact: true })
     .getByRole('button', { name: 'U2' }).click();
@@ -1961,7 +1961,7 @@ test('adds a wire jumper and keeps bare-copper connectivity separate', async ({ 
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   await clickPcbCommand(workspace, 'Add wire jumper');
@@ -2039,7 +2039,7 @@ test('inspects drilled openings with the same limits as design checks', async ({
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(workspace, 'Inspect board rules…');
   const inspector = page.getByRole('dialog', { name: 'Inspect PCB rules' });
@@ -2122,7 +2122,7 @@ test('inspects mask, paste and legend with the same limits as design checks', as
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(workspace, 'Inspect board rules…');
   const inspector = page.getByRole('dialog', { name: 'Inspect PCB rules' });
@@ -2203,7 +2203,7 @@ test('edits a net class and per-net rules used by the route inspector', async ({
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const open = () => clickPcbCommand(workspace, 'Net rules…');
   const dialog = page.getByRole('dialog', { name: 'PCB net rules' });
@@ -2287,7 +2287,7 @@ test('applies board track-width, through-via presets and solder mask tenting to 
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(workspace, 'Fabrication settings…');
   const dialog = page.getByRole('dialog', { name: 'Fabrication settings' });
@@ -2376,7 +2376,7 @@ test('creates a routing region and enforces its width and clearance in the route
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   await clickPcbCommand(workspace, 'Add routing region');
@@ -2484,7 +2484,7 @@ decimalCommaBrowser('stops a manual route at foreign copper and saves horizontal
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   const screen = (x, y) => canvas.evaluate((svg, { x, y }) => {
@@ -2646,7 +2646,7 @@ test('snaps a rotated off-grid pad and an existing track at different zoom level
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   const findings = page.getByRole('region', { name: 'PCB design checks' });
@@ -2720,7 +2720,7 @@ test('authors placement areas and locates their design check findings', async ({
   }, [...await api.encodeBoard(source)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   await clickPcbCommand(workspace, 'Add placement area');
@@ -2796,7 +2796,7 @@ test('finishes pending zone fills before design checks and CAM review', async ({
   const pending = () => page.evaluate(() => window.pcbReplies.count());
   await holdFill();
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   await clickPcbCommand(workspace, 'View board tools');
   for (const [operation, dialogName, kind] of [
     ['Run design checks…', 'PCB design checks', 'check'],
@@ -2866,7 +2866,7 @@ test('saves independent zone no-connect settings and exports the refilled copper
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const open = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
     await clickPcbCommand(workspace, 'View board tools');
     await expect(workspace.getByText('Zones filled.', { exact: true })).toBeVisible();
   };
@@ -2915,7 +2915,7 @@ test('shows a clipped thermal in design checks and the manufacturing review', as
   }, [...await api.encodeBoard(clipped)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(workspace, 'Run design checks…');
   const checks = page.getByRole('region', { name: 'PCB design checks' });
@@ -2951,7 +2951,7 @@ test('moves and flips the asymmetric connector reference and exports the final d
   }, [...bytes]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const workspace = page.getByRole('region', { name: 'PCB layout' });
   const canvas = workspace.getByRole('img', { name: 'Board layout' });
   const part = workspace.getByRole('grid', { name: 'Placed components', exact: true })
@@ -3168,7 +3168,7 @@ test('inspects embedded models from a copied board with no network library or pr
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const editor = page.getByRole('region', { name: 'PCB layout' });
   await expect(editor.getByRole('img', { name: 'Board layout' })).toBeVisible();
   expect(requests.some((url) => /BoardInspection|board\.worker|occt-import-js/.test(url))).toBe(false);
@@ -3284,7 +3284,7 @@ test('snaps measurements and saves PCB dimensions independently of the outline',
   const canvas = editor.getByRole('img', { name: 'Board layout' });
   async function open() {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
     await expect(canvas).toBeVisible();
   }
   await page.goto(app.baseURL);
@@ -3383,7 +3383,7 @@ test('inspects and locates a routed cutout that blocks manufacturing release', a
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const editor = page.getByRole('region', { name: 'PCB layout' });
   await clickPcbCommand(editor, 'Inspect board rules…');
   const inspector = page.getByRole('dialog', { name: 'Inspect PCB rules' });
@@ -3474,7 +3474,7 @@ test('edits custom line and arc profiles with located topology errors and explic
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const editor = page.getByRole('region', { name: 'PCB layout' });
   const canvas = page.locator('svg[aria-label="Board layout"]');
   await expect(canvas).toBeVisible();
@@ -3580,7 +3580,7 @@ test('drags a segment and edits a corner with clearance checks, then routes a br
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const layout = page.getByRole('region', { name: 'PCB layout' });
   const canvas = layout.getByRole('img', { name: 'Board layout' });
   const selected = layout.getByRole('group', { name: 'Selected track', exact: true });
@@ -3693,7 +3693,7 @@ test('selects a connected copper run and deletes copper immediately with Undo', 
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const layout = page.getByRole('region', { name: 'PCB layout' });
   const canvas = layout.getByRole('img', { name: 'Board layout' });
   const tools = page.getByRole('region', { name: 'Board tools', exact: true });
@@ -3800,7 +3800,7 @@ test('previews route cleanup and saves locked copper through an undoable cleanup
   }, [...await api.encodeBoard(board)]);
   await page.goto(app.baseURL);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Open( File)?$/ }).click();
   const layout = page.getByRole('region', { name: 'PCB layout' });
   const canvas = layout.getByRole('img', { name: 'Board layout' });
   const tracks = canvas.locator('[data-track]');

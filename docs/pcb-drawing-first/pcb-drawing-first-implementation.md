@@ -8,7 +8,7 @@
 
 The first end-to-end demonstration should take less than a minute. Open the LED circuit, place J1, R1 and D1, draw 5V by hand, choose **Auto-route remaining**, inspect the two proposed connections and choose **Keep routes**. Undo once. Only the two automatic connections disappear. Redo, save and reopen. All three connections survive.
 
-The [HTML study](prototype.html) illustrates manual interactions. Auto-routing and the production changes below are planned work. This plan brings the bounded routing work in [RTE-14 and §15.3](../TinyCAD_PCB_Layout_Complete_Specification.md#153-autorouter-adapter-contract) into the redesign. The initial target is local one- and two-layer routing in the browser and desktop app.
+The [HTML study](prototype.html) illustrates manual interactions. The local router and the new workspace are available in the opt-in preview. See the [implementation evidence](verification.md). This plan brings the bounded routing work in [RTE-14 and §15.3](../TinyCAD_PCB_Layout_Complete_Specification.md#153-autorouter-adapter-contract) into the redesign. The initial target is local one- and two-layer routing in the browser and desktop app.
 
 ## Milestone log
 
@@ -20,7 +20,7 @@ The [HTML study](prototype.html) illustrates manual interactions. Auto-routing a
 - [x] **A** · Local routing engine
 - [x] **B** · Single connection review
 - [x] **C** · Selected and remaining connections
-- [ ] **5** · Advanced tools and qualification
+- [x] **5** · [Sensor rules, finding repair and independent CAM readback](verification.md#milestone-5--inspect-correct-and-verify). Remaining platform and regression checks are tracked below.
 - [ ] **6** · Default switch after acceptance
 
 ## Delivery order
@@ -141,8 +141,15 @@ The initial implementation runs locally with no external executable. Later adapt
 
 ## 5–6 · Finish the editor and switch over
 
+- [x] Focus Sensor SDA and edit and undo its track width. Locate a grouped D1 spacing finding, move the reference and recheck.
+- [x] Save with a route suggestion visible and verify the file and checks use committed copper. Reject a new source version between preview and Keep.
+- [x] Verify a translated toolbar at 900 × 700, pin and unpin Layers across reloads, keyboard placement and routing, field undo, and active editor shortcuts.
+- [x] Exercise native New, Open, Save and Close in production Electron on macOS. Confirm exact portable board bytes and embedded models.
+- [x] Measure LED and Sensor routes, preview latency and cancellation. [Measurements and commands](verification.md#measurements-on-the-development-machine)
+- [ ] Complete the wider layout regressions and verify specialist commands in the preview, including all overlapping-object and project workflows.
+
 - [ ] **Tools and precision.** Put width, routing side and active action near the drawing. Offer exact position, locks and properties on selection. Make layers, objects, project files and libraries available on demand and pinnable. Retain overlap picking, cutouts, zones, keepouts, jumpers, measurements, rule editing, footprint editing, imports and existing specialist operations from the inventory.
-- [ ] **Check and Make.** Group [findings](../../src/pcb/boardFindings.ts) by fixable object. Select a finding to locate the geometry, show measured and required values, act and recheck. Retain unknown, limited, waived and stale states. Keep diagnostic export separate. Confirm that unaccepted copper cannot reach files, reports, CAM, history or the schematic.
+- [x] **Check and Make.** Group [findings](../../src/pcb/boardFindings.ts) by fixable object. Select a finding to locate the geometry, show measured and required values, act and recheck. Retain unknown, limited, waived and stale states. Keep diagnostic export separate. Confirm that unaccepted copper cannot reach files, reports, CAM, history or the schematic.
 - [ ] **Platform quality.** Exercise keyboard-only workflows, pointer and trackpad, translated labels, focus restoration, undo shortcuts in fields, native menus and active-pane command routing. Make preview, accepted, blocked and open states distinguishable without colour. Keep tool controls reachable at 900 × 700.
 - [ ] **Cutover.** Compare old and new command coverage and board round trips. Enable the new editor for internal projects first. During qualification, allow the next launch to use the previous renderer for project files. Keep direct-file recovery available for loose boards even during rollback. After acceptance, remove obsolete UI paths, update the example instructions, reconcile the written editor contract and record verified results in the [project checklist](../TODO.md#editor-interface-redesign). Keep pending tests open.
 

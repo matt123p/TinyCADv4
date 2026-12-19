@@ -1,7 +1,7 @@
 import type { BoardDocument, CopperLayer } from './board';
 import type { BoardAirwire } from './boardAirwires';
 import { boardCopperGeometry } from './boardCopperGeometry';
-import { boardZoneGeometry } from './boardZoneGeometry';
+import { type BoardZoneGeometry, boardZoneGeometry } from './boardZoneGeometry';
 import { connectedCopperIslands } from './copper';
 import type { BoardPoint } from './geometry';
 import type { PolygonKernel } from './polygonKernel';
@@ -25,7 +25,7 @@ const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 // Keep distinct physical pads of one logical signal distinct until copper joins them.
 export function routeGroups(board: BoardDocument, kernel: PolygonKernel,
   geometry = boardCopperGeometry(board, { includeApertures: false }),
-  zones = boardZoneGeometry(board, kernel, geometry)) {
+  zones: Pick<BoardZoneGeometry, 'fills'> = boardZoneGeometry(board, kernel, geometry)) {
   const islands = connectedCopperIslands(kernel, [...geometry.features, ...zones.fills], geometry.drills);
   const tracks = new Map(board.tracks?.map(t => [t.id, t]));
   const groups: ConnectionGroup[] = [];

@@ -67,6 +67,13 @@
         "role": "Editor"
       },
       {
+        "ext": "dpn",
+        "name": "TinyCAD PCB",
+        "description": "TinyCAD PCB File",
+        "icon": "assets/TinyCAD File.png",
+        "role": "Editor"
+      },
+      {
         "ext": "tcproject",
         "name": "TinyCAD Project",
         "description": "TinyCAD Project Settings",
@@ -124,6 +131,13 @@
       "ext": "dzn",
       "name": "TinyCAD Compressed Design",
       "description": "TinyCAD Compressed Design File",
+      "icon": "assets/TinyCAD File",
+      "role": "Editor"
+    },
+    {
+      "ext": "dpn",
+      "name": "TinyCAD PCB",
+      "description": "TinyCAD PCB File",
       "icon": "assets/TinyCAD File",
       "role": "Editor"
     },

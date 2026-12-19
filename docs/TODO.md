@@ -12,6 +12,7 @@ The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md), [p
 - [x] Verify [review of a single routing suggestion](pcb-drawing-first/verification.md#milestone-b--single-connection-review) including Discard, Keep, Undo, Redo, reopen and cancellation.
 - [x] Verify [circuit pickup and explicit change review](pcb-drawing-first/verification.md#milestone-4--circuit-integration), unsaved sheets, stale review rejection, automatic package matching and camera recovery.
 - [x] Verify selected and remaining auto-routing, mixed manual and automatic LED copper, Sensor SDA, partial results and single-step Undo.
+- [x] Verify focus and width editing on Sensor, grouped artwork findings on LED, independent manual and automatic CAM readback and a production macOS Electron board round trip. [Results and remaining checks](pcb-drawing-first/verification.md#milestone-5--inspect-correct-and-verify)
 - [x] Verify offline New and Open at both test sizes, cancelled Save As, explicit save and reopen, conflict detection and project board activation after naming. See the [browser cases](../scripts/tests/layout-browser/pcb-workspace.spec.mjs) and [workspace case](../scripts/tests/layout-browser/project-pcb-sync.spec.mjs).
 
 **WP3 first · PCB editor recovery.** This checklist gates every remaining WP3–WP6 work item. Complete open fixes and rerun the affected acceptance tests before resuming those items. Reopen the affected checks if shared controls, command routing, placement or saving regress. Use the v4.1.0 [audit and shared contract](tinycad-ui-design.md).

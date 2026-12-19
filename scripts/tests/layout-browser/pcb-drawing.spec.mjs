@@ -180,3 +180,45 @@ test('draw N1 between two free pads in one undoable edit', async ({ page }, info
   await expect(track).toHaveCount(0);
   await expect(canvas.locator('[data-airwire]')).toHaveCount(1);
 });
+
+test('German drawing tools remain reachable at 900 and a pinned layers panel survives reload', async ({ page }, info) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.addInitScript(() => localStorage.setItem('tinycad.language', 'de'));
+  await page.goto(app.baseURL + '?workspace=pcb&pcb=drawing');
+  await expect(button(page, 'Leiterbahn')).toBeVisible();
+  await expect(button(page, 'Bauteil')).toBeVisible();
+  const more = button(page, 'More PCB commands');
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('german.png') });
+  const item = name => page.getByRole('menuitem', { name, exact: true });
+  await more.click();
+  await item('Pin panels').click();
+  await item('Pin layers').click();
+  await expect(page.locator('.pcb-right-panel')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.pcb-right-panel')).toBeVisible();
+  await more.click();
+  await item('Pin panels').click();
+  await item('Unpin layers').click();
+  await page.reload();
+  await expect(button(page, 'Leiterbahn')).toBeVisible();
+  await expect(page.locator('.pcb-right-panel')).toBeHidden();
+});
+
+test('text undo stays in search and drawing undo affects the board', async ({ page }) => {
+  const { canvas } = await draft(page);
+  await button(page, 'Place Resistor').click();
+  await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Locate R1')).toBeVisible();
+  await button(page, 'Part').click();
+  const search = page.getByRole('textbox', { name: 'Find a part' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('L');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(search).toHaveValue('');
+  await expect(button(page, 'Locate R1')).toBeVisible();
+  await button(page, 'Select').click();
+  await page.keyboard.press('Control+z');
+  await expect(button(page, 'Locate R1')).toHaveCount(0);
+});

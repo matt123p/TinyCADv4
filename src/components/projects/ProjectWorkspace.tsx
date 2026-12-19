@@ -7,6 +7,7 @@ import { uiText } from "../../i18n/uiText";
 import { WorkspaceDocumentMenus } from '../toolbar/workspaceMenus';
 import { editorHeaderDocument, saveActiveBoard } from '../../io/boardWorkspaceEvents';
 import { browserProjectHost, onProjectFoldersChanged } from '../../io/projects';
+import { setSchematicHidden } from '../../web-worker/worker';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useSelector, useStore } from 'react-redux';
 import { ActionCreators } from 'redux-undo';
@@ -248,6 +249,13 @@ export default function ProjectWorkspace({
   const splitBoard = !!(root && activeBoard && activeKey && !documents.active && sideBySide &&
     state.docStore.present.view.selected_sheet >= 0 &&
     state.docStore.present.drawing.sheets[state.docStore.present.view.selected_sheet]?.kind !== 'simulation');
+
+  const standaloneBoard = !!activeBoard && !root;
+  useEffect(() => {
+    if (!standaloneBoard) return;
+    setSchematicHidden(true);
+    return () => setSchematicHidden(false);
+  }, [standaloneBoard]);
 
   const focusedBoard = !splitBoard || boardFocus ? activeBoard?.document.session : undefined;
   const boardName = focusedBoard?.path;
@@ -1231,7 +1239,7 @@ export default function ProjectWorkspace({
       previousState = next;
       if (edited) rememberLibraries();
       if (current === previous) return;
-      if (!transition.current && current && previousDrawing !== next.docStore.present.drawing) {
+      if (next.schematicTabs?.projectRoot && !transition.current && current && previousDrawing !== next.docStore.present.drawing) {
         boards.deactivate();
         setSideBySide(false);
       }

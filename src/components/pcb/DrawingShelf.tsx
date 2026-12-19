@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Input } from '@fluentui/react-components';
 import { ChevronDownRegular, ChevronUpRegular } from '@fluentui/react-icons';
@@ -43,6 +44,7 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
   onMatch(): void;
   disabled: boolean;
 }) {
+  const { t } = useTranslation();
   const linked = !!(board.sourceCircuit || board.appliedCircuit);
   const [query, setQuery] = useState('');
   const [catalogue, setCatalogue] = useState<DeviceRevision[]>([]);
@@ -83,14 +85,14 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
   const pins = snapshot && focused ? boardNetSources(snapshot, focus) : [];
   const filtered = cards.filter(card => onSheet(card.id) &&
     [card.name, card.description, card.footprint?.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  return <section className="pcb-shelf" aria-label={linked ? 'Circuit' : 'Parts'} data-collapsed={collapsed}>
+  return <section className="pcb-shelf" aria-label={linked ? t('pcbDrawing.circuit') : 'Parts'} data-collapsed={collapsed}>
     <div className="pcb-shelf-heading">
       <Button size="small" appearance="subtle" aria-expanded={!collapsed}
         icon={collapsed ? <ChevronUpRegular /> : <ChevronDownRegular />} onClick={() => onCollapse(!collapsed)}>
-        {linked ? 'Circuit' : 'Add a part'}
+        {linked ? t('pcbDrawing.circuit') : t('pcbDrawing.add')}
       </Button>
       {!collapsed && (focused ? <Button size="small" onClick={() => onFocusNet()}>Exit focus</Button> : <>
-        <Input size="small" value={query} placeholder={linked ? 'Find a part or signal…' : 'Find a part…'} aria-label="Find a part"
+        <Input size="small" value={query} placeholder={linked ? t('pcbDrawing.findSignal') : t('pcbDrawing.find')} aria-label="Find a part"
           onChange={(_, { value }) => setQuery(value)} />
         {sheets.length > 1 && <select aria-label="Circuit source" value={sheet} onChange={e => setSheet(e.target.value)}>
           <option value="">All sheets</option>{sheets.map(path => <option key={path}>{path}</option>)}
@@ -100,11 +102,11 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
     {!collapsed && linked && <div className="pcb-circuit-wires">
       {focused ? <>
         <strong>{focused.name} · {board.vias?.filter(v => v.netId === focus).length ?? 0} vias</strong>
-        <Button size="small" onClick={onCompare}>Compare circuit</Button>
+        <Button size="small" onClick={onCompare}>Net details</Button>
       </> : <>
         {wires?.filter(w => match(connectionName(board, w))).map(wire => <div key={wire.id}>
           <Button size="small" appearance="subtle" onClick={() => onDraw(wire)}>{connectionName(board, wire)}</Button>
-          <Button size="small" onClick={() => onAuto(wire)}>Auto-route</Button>
+          <Button size="small" onClick={() => onAuto(wire)}>{t('pcbDrawing.auto')}</Button>
         </div>)}
         <div>{matchingNets.map(n => <Button key={n.id} size="small" appearance="subtle"
           aria-label={'Focus ' + n.name} onClick={() => onFocusNet(n.id)}>{n.name}</Button>)}</div>
@@ -114,10 +116,12 @@ export function DrawingShelf({ board, collapsed, onCollapse, onPick, onLocate, o
       {pins.map(pin => {
         const mapped = pads.filter(p => p.source.unitId === pin.source.unitId && p.source.pinId === pin.source.pinId &&
           p.source.instancePath.join('/') === pin.source.instancePath.join('/'));
-        return <button key={pin.id} disabled={!onProbe} onClick={() => onProbe(pin.source)}>
+        const part = board.footprints?.find(item => item.id === mapped[0]?.footprintId);
+        return <button key={pin.id} disabled={!onProbe && !part}
+          onClick={() => onProbe ? onProbe(pin.source) : onLocate(part.componentId)}>
           <strong>{pin.reference}.{pin.number}</strong>
           <span>{mapped.length ? 'Pad ' + mapped.map(p => p.padLabel).join(', ') : 'Unplaced'}</span>
-          <small>{pin.source.documentPath} · Show in circuit</small>
+          <small>{pin.source.documentPath} · {onProbe ? 'Show in circuit' : part ? 'Locate on board' : 'Snapshot'}</small>
         </button>;
       })}
     </div>}

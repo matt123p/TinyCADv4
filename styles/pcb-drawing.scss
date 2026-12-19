@@ -142,3 +142,15 @@
     .pcb-review-summary { font-size: 12px; max-width: 220px; }
   }
 }
+.pcb-finding-object {
+  background: #edf5f4;
+  color: #17453f;
+}
+.pcb-workspace[data-drawing-first] {
+  .pcb-fit-compact { display: none; }
+  @media (max-width: 1000px) {
+    .pcb-toolbar [role=toolbar] > button { padding-inline: 4px; font-size: 12px; }
+    .pcb-toolbar [role=separator], .pcb-toolbar .pcb-fit-board { display: none; }
+    .pcb-action-line .pcb-fit-compact { display: inline-flex; }
+  }
+}

@@ -183,3 +183,129 @@ test('partial result lists gaps and includes only the verified track', async ({ 
   await button(page, 'Undo').click();
   await expect(page.locator('[data-track]')).toHaveCount(0);
 });
+
+test('focus Sensor SDA, edit the signal width and undo without changing the file', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const sensor = await api.decodeBoard(await readFile('examples/pcb/mcu-sensor/Sensor.dpn'));
+  const storage = await openBoard(page, sensor);
+  await button(page, 'Parts').click();
+  await page.getByRole('textbox', { name: 'Find a part' }).fill('SDA');
+  await button(page, 'Focus SDA').click();
+  await expect(button(page, 'Exit focus')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('sensor.png') });
+  await button(page, 'Net rules…').click();
+  const dialog = page.getByRole('dialog', { name: 'PCB net rules' });
+  const sda = sensor.nets.find(net => net.name === 'SDA');
+  await expect(dialog.getByLabel('Edit rules for')).toHaveValue('net:' + sda.id);
+  await dialog.locator('[name="preferredWidthNm"]').fill('0.3');
+  await button(page, 'Apply').click();
+  await expect(dialog).toBeHidden();
+  await button(page, 'Net rules…').click();
+  await expect(dialog.locator('[name="preferredWidthNm"]')).toHaveValue('0.3');
+  await button(page, 'Cancel').click();
+  await button(page, 'Undo').click();
+  await button(page, 'Net rules…').click();
+  const original = sda.routingRules?.preferredWidthNm;
+  await expect(dialog.locator('[name="preferredWidthNm"]')).toHaveValue(original ? String(original / 1e6) : '');
+  await button(page, 'Cancel').click();
+  await button(page, 'Exit focus').click();
+  expect(storage.writes()).toBe(0);
+});
+
+test('Check groups the four original silk findings and rechecks a moved reference', async ({ page }, info) => {
+  const sample = await api.decodeBoard(await readFile('examples/pcb/led-classroom/Reference/LED.dpn'));
+  const storage = await openBoard(page, sample);
+  await button(page, 'Check board').click();
+  const checks = page.getByRole('region', { name: 'PCB design checks' });
+  const groups = checks.locator('.pcb-finding-object');
+  await expect(groups).toHaveCount(2);
+  const failures = checks.getByRole('button', { name: /Silkscreen touches/ });
+  await expect(failures).toHaveCount(4);
+  await failures.first().click();
+  await expect(page.locator('[data-check-marker]')).toBeVisible();
+  const handle = page.locator('[data-footprint-reference-handle][data-selection-handle]').first();
+  await expect(handle).toBeVisible();
+  await page.screenshot({ path: info.outputPath('checks.png') });
+  const box = await handle.boundingBox();
+  const scale = await page.locator('[data-svg-drawing]').first().evaluate(svg => svg.getScreenCTM().a);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 4e6 * scale, { steps: 5 });
+  await page.mouse.up();
+  await button(page, 'Check board').click();
+  await expect(failures).toHaveCount(2);
+  await button(page, 'Undo').click();
+  await button(page, 'Check board').click();
+  await expect(failures).toHaveCount(4);
+  expect(storage.writes()).toBe(0);
+});
+
+test('saving and checking during a proposal sees only committed copper', async ({ page }) => {
+  const storage = await openBoard(page);
+  await button(page, 'Auto-route remaining').click();
+  await expect(page.getByText(/3 of 3 connections/)).toBeVisible();
+  await button(page, 'Save').click();
+  await expect.poll(storage.writes).toBe(1);
+  const saved = await storage.file();
+  expect(saved.tracks ?? []).toHaveLength(0);
+  expect(saved.vias ?? []).toHaveLength(0);
+  await button(page, 'Check board').click();
+  await expect(page.locator('[data-auto-route-preview]')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'PCB design checks' })).toContainText('7 findings');
+  await expect(button(page, 'Undo')).toBeDisabled();
+});
+
+test('measure checked preview, drawing updates and cancellation in a real worker', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const storage = await openBoard(page);
+  const review = page.getByRole('region', { name: 'Connections', exact: true });
+  const samples = [];
+  for (let repeat = 0; repeat < 6; repeat++) {
+    const time = await button(page, 'Auto-route remaining').evaluate(element => {
+      const start = performance.now();
+      element.click();
+      return start;
+    });
+    await expect(review).toContainText('3 of 3 connections');
+    samples.push(await page.evaluate(start => performance.now() - start, time));
+    await button(page, 'Discard').click();
+  }
+  // Cancel the actual job while the worker is starting.
+  const worker = page.waitForEvent('worker');
+  await button(page, 'Auto-route remaining').evaluate(element => element.click());
+  const instance = await worker;
+  const stopped = new Promise(resolve => instance.once('close', () => resolve(performance.now())));
+  const before = performance.now();
+  await button(page, 'Cancel').evaluate(element => element.click());
+  await expect(review).toContainText('Cancelled');
+  const cancelMs = performance.now() - before;
+  const closeMs = await stopped - before;
+  await button(page, 'J1 pad 1 bottom').click();
+  const svg = page.getByRole('img', { name: 'Board layout', exact: true });
+  const updates = await svg.evaluate(async drawing => {
+    const result = [];
+    const path = () => drawing.querySelector('[data-route-preview]')?.getAttribute('d');
+    const move = async x => {
+      const previous = path();
+      const point = new DOMPoint(x * 1e6, -8e6).matrixTransform(drawing.querySelector('[data-svg-drawing]').getScreenCTM());
+      const before = performance.now();
+      drawing.dispatchEvent(new PointerEvent('pointermove', {
+        clientX: point.x, clientY: point.y, bubbles: true, cancelable: true, pointerType: 'mouse',
+      }));
+      while (!path() || path() === previous) {
+        if (performance.now() - before > 5000) throw new Error('Preview did not update');
+        await new Promise(requestAnimationFrame);
+      }
+      return performance.now() - before;
+    };
+    await move(10);
+    for (let i = 0; i < 60; i++) result.push(await move(i % 2 ? 10 : 12));
+    return result.sort((a,b) => a-b);
+  });
+  await page.keyboard.press('Escape');
+  expect(storage.writes()).toBe(0);
+  const data = { firstMs: samples[0], warmMs: samples.slice(1), cancelMs, closeMs, cursorP95Ms: updates[56] };
+  console.log('LED timing', JSON.stringify(data));
+  await info.attach('routing-timings', { body: JSON.stringify({ ...data, updates }), contentType: 'application/json' });
+});

@@ -18,7 +18,7 @@ import type { BoardCheckReport, BoardIssue } from '../../pcb/boardChecks';
 import { createBoardWorker } from '../../pcb/boardWorker';
 
 import { BoardFindingDetails, FindingSeverityLabel } from './BoardFindingDetails';
-import type { BoardFinding } from '../../pcb/boardFindings';
+import { groupBoardFindings, type BoardFinding } from '../../pcb/boardFindings';
 
 export default function BoardChecksPanel({
   board,
@@ -85,6 +85,8 @@ export default function BoardChecksPanel({
 
   const current =
     report?.revision === board.revision && report.boardId === board.boardId;
+  const groups = React.useMemo(() => current ? groupBoardFindings(board, report.issues) : [],
+    [board, current, report]);
   const acknowledged = current
     ? report.issues.filter(({ advisory }) => advisory?.waiver).length
     : 0;
@@ -115,7 +117,11 @@ export default function BoardChecksPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {report.issues.map((issue, i) => (
+              {groups.map(({ label, rows }) => <React.Fragment key={rows[0].index}>
+                <TableRow className="pcb-finding-object">
+                  <TableCell colSpan={2}><strong>{label}</strong> · {rows.length}</TableCell>
+                </TableRow>
+                {rows.map(({ issue, index: i }) => (
                 <TableRow key={i}>
                   <TableCell id={findingsId + '-severity-' + i}>
                     <FindingSeverityLabel severity={issue.severity} />
@@ -155,7 +161,8 @@ export default function BoardChecksPanel({
                     )}
                   </TableCell>
                 </TableRow>
-              ))}
+                ))}
+              </React.Fragment>)}
             </TableBody>
           </Table>
           {selected &&

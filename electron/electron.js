@@ -1,6 +1,6 @@
 import { isProjectFile } from '../shared/projectFiles.js';
 import { recentProjectFolders, registerProjectFiles } from './projectFiles.js';
-import { isDrawingFile } from '../shared/drawingFiles.js';
+import { isBoardFile, isDrawingFile } from '../shared/drawingFiles.js';
 import { helpLinks, manualLinks } from '../shared/helpLinks.js';
 import { registerSimulation } from './simulation.js';
 import { chartWindowOptions, configureChartWindow } from './chartWindows.js';
@@ -353,7 +353,7 @@ function createWindow({ openAbout = false } = {}) {
     } else if (isProjectFile(arg)) {
       projectToOpen = path.resolve(arg);
       qp.set('project', '1');
-    } else if (isDrawingFile(arg)) {
+    } else if (isDrawingFile(arg) || isBoardFile(arg)) {
       qp.set('file', arg);
     }
   }
@@ -365,7 +365,7 @@ function createWindow({ openAbout = false } = {}) {
     } else if (isProjectFile(fileToOpen)) {
       projectToOpen = path.resolve(fileToOpen);
       qp.set('project', '1');
-    } else if (isDrawingFile(fileToOpen)) {
+    } else if (isDrawingFile(fileToOpen) || isBoardFile(fileToOpen)) {
       qp.set('file', fileToOpen);
     }
     fileToOpen = null;
@@ -947,8 +947,8 @@ app.on('open-file', (event, filePath) => {
 
     if (isProjectFile(filePath)) {
       queueProjectOpen(filePath);
-    } else if (isDrawingFile(filePath)) {
-      loadFile(mainWindow, filePath, isLibraryMode, spawnNewWindow);
+    } else if (isDrawingFile(filePath) || isBoardFile(filePath)) {
+      loadFile(mainWindow, filePath, isLibraryMode, spawnNewWindow, queueProjectOpen, editorMenuState.project);
     } else if (filePath.toLowerCase().endsWith('.tclib')) {
       loadLibrary(mainWindow, filePath);
     }

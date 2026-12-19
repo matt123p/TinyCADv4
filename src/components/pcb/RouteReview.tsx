@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@fluentui/react-components';
 import type { BoardWorkspaceSession } from '../../io/boardWorkspace';
@@ -21,8 +22,9 @@ export function connectionName(board: BoardDocument, wire: OpenConnection) {
   return [board.nets?.find(n => n.id === wire.netId)?.name, label(wire.from) + ' → ' + label(wire.to)].join(' · ');
 }
 
-export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onPlace, onClose, source, initialWire }: {
+export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onPlace, onClose, source, initialWire, onStarted }: {
   initialWire?: OpenConnection;
+  onStarted(): void;
   board: BoardDocument;
   session: BoardWorkspaceSession;
   wires?: OpenConnection[];
@@ -35,6 +37,7 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
   onClose(): void;
   source: string;
 }) {
+  const { t } = useTranslation();
   const [sessionId] = useState(() => crypto.randomUUID());
   const [selected, setSelected] = useState<string[]>([]);
   const [finishing, setFinishing] = useState(false);
@@ -96,7 +99,9 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
   }
 
   React.useEffect(() => {
-    if (initialWire) void suggest({ kind: 'connection', id: initialWire.id }, connectionName(board, initialWire));
+    if (!initialWire) return;
+    onStarted();
+    void suggest({ kind: 'connection', id: initialWire.id }, connectionName(board, initialWire));
   }, [initialWire]);
 
   async function keep() {
@@ -106,6 +111,14 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
     try {
       const next = await acceptRoutes(board, request, candidate);
       if (active.current !== request) return;
+      // A disk edit may arrive between the last refresh and the Keep click.
+      const link = session.projectCircuit;
+      if (link?.source(board)) {
+        const current = await link.refresh(true);
+        if (active.current !== request) return;
+        if (!current || (current.stamp ?? current.message) !== source)
+          throw new Error('The circuit changed. Review the circuit and route again.');
+      }
       if (session.board !== board) throw new Error('The board changed. Route again.');
       session.commit(next);
       reset();
@@ -123,12 +136,12 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
     {progress ? <>
       <strong role="status">{progress.phase} · {scopeLabel} · {progress.attempted} tried</strong>
       <Button disabled={finishing} onClick={() => { setFinishing(true); worker.current?.stopAfterCurrent(); }}>
-        {finishing ? 'Checking completed routes…' : 'Stop and review'}
+        {finishing ? 'Checking completed routes…' : t('pcbDrawing.stop')}
       </Button>
-      <Button onClick={() => reset('Cancelled')}>Cancel</Button>
+      <Button onClick={() => reset('Cancelled')}>{t('pcbDrawing.cancel')}</Button>
     </> : candidate ? <>
       <div className="pcb-review-summary" role="status">
-        <strong>{candidate.joined ? 'Preview' : 'No route found'} · {scopeLabel}</strong>
+        <strong>{candidate.joined ? t('pcbDrawing.preview') : 'No route found'} · {scopeLabel}</strong>
         <span>{candidate.joined} of {candidate.total} connections · {(candidate.lengthNm / 1e6).toFixed(2)} mm · {candidate.edit.addedVias.length} vias</span>
         <span>{candidate.findings.length} other findings · {candidate.remaining.length} open after Keep</span>
       </div>
@@ -136,10 +149,10 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
         <Button aria-pressed={original} onClick={() => {
           setOriginal(!original);
           onPreview(original ? candidate.edit : undefined);
-        }}>{original ? 'Show preview' : 'Show original'}</Button>
-        <Button appearance="primary" disabled={keeping || original} onClick={() => { void keep(); }}>Keep routes</Button>
+        }}>{original ? t('pcbDrawing.showPreview') : t('pcbDrawing.original')}</Button>
+        <Button appearance="primary" disabled={keeping || original} onClick={() => { void keep(); }}>{t('pcbDrawing.keep')}</Button>
       </>}
-      <Button onClick={() => reset()}>Discard</Button>
+      <Button onClick={() => reset()}>{t('pcbDrawing.discard')}</Button>
       {!!failures.length && <div className="pcb-gaps">{failures.map(failure => <div key={failure.wire.id}>
         <span>{connectionName(board, failure.wire)} · {failure.reason}</span>
         <Button onClick={() => onLocate(failure.wire)}>Show gap</Button>
@@ -149,7 +162,7 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
       <div className="pcb-review-summary">
         <strong role="status">{message || (!wires ? 'Checking connections…' : selected.length ?
           scope + ' · ' + selectedCount + ' open' : wires.length ? wires.length + ' open' :
-          unplaced.length ? 'No placed pairs to connect' : 'No open connections')}</strong>
+          unplaced.length ? 'No placed pairs to connect' : t('pcbDrawing.noOpens'))}</strong>
         {unplaced.length > 0 && <Button size="small" onClick={() => onPlace(unplaced[0].id)}>
           {unplaced[0].deviceId ? 'Place ' : 'Match pins for '}{unplaced[0].reference}
           {unplaced.length > 1 && ' +' + (unplaced.length - 1)}
@@ -157,13 +170,13 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
         {!!wires?.length && (selected.length ?
           <Button size="small" appearance="primary" onClick={() => {
             void suggest({ kind: 'selected', nets: selected }, scope);
-          }}>Auto-route selected</Button> :
+          }}>{t('pcbDrawing.selected')}</Button> :
           <Button size="small" appearance="primary" onClick={() => {
             void suggest({ kind: 'remaining' }, 'Remaining connections');
-          }}>Auto-route remaining</Button>)}
+          }}>{t('pcbDrawing.remaining')}</Button>)}
         <div><Button size="small" onClick={onClose}>Parts</Button>
           <Button size="small" onClick={onList}>All nets</Button>
-          {!wires?.length && <Button size="small" onClick={onCheck}>Check</Button>}</div>
+          {!wires?.length && <Button size="small" onClick={onCheck}>{t('pcbDrawing.check')}</Button>}</div>
       </div>
       {wires && !wires.length && !board.sourceCircuit && <Button onClick={() => onDraw()}>Connect pads</Button>}
       <div className="pcb-route-list">
@@ -177,7 +190,7 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
         </div>)}
       </div>
       <details className="pcb-auto-options">
-        <summary>Options</summary>
+        <summary>{t('pcbDrawing.options')}</summary>
         <label>Layer <select value={settings.layers?.[0] ?? ''} onChange={event => setSettings({ ...settings,
           layers: event.target.value ? [event.target.value as 'top' | 'bottom'] : undefined })}>
           <option value="">All copper</option>

@@ -183,3 +183,35 @@ function addToIndex<T>(index: Map<string, T[]>, key: string, value: T) {
 function padKey(landId: string) {
   return landId.slice(0, landId.lastIndexOf(':'));
 }
+
+// Group by the object a user can actually edit. Pad, mask and reference
+// identifiers all resolve to their parent placement. Keep each raw finding
+// and its original index for report export, waiver identity and navigation.
+export function groupBoardFindings(board: BoardDocument, findings: readonly BoardFinding[]) {
+  const names = new Map<string, { id: string; label: string }>();
+  for (const component of board.components ?? []) {
+    if (component.reference) names.set(component.id, { id: component.id, label: component.reference });
+  }
+  for (const part of board.footprints ?? []) {
+    const name = names.get(part.componentId);
+    if (name) names.set(part.id, name);
+  }
+  for (const net of board.nets ?? []) names.set(net.id, { id: net.id, label: net.name });
+  for (const jumper of board.jumpers ?? []) names.set(jumper.id, { id: jumper.id, label: jumper.reference });
+  for (const group of [board.tracks, board.vias, board.zones]) {
+    group?.forEach(({ id, netId }, index) => {
+      const label = names.get(netId)?.label;
+      const kind = group === board.tracks ? 'Track' : group === board.vias ? 'Via' : 'Zone';
+      names.set(id, { id, label: [label, kind + ' ' + (index + 1)].filter(Boolean).join(' · ') });
+    });
+  }
+  const groups = new Map<string, { label: string; rows: { issue: BoardFinding; index: number }[] }>();
+  findings.forEach((issue, index) => {
+    const object = issue.objects.map(key => names.get(key.split(/[:/]/, 1)[0])).find(Boolean);
+    const id = object?.id ?? issue.objects[0] ?? issue.code;
+    const group = groups.get(id) ?? { label: object?.label ?? issue.code, rows: [] };
+    group.rows.push({ issue, index });
+    groups.set(id, group);
+  });
+  return [...groups.values()];
+}

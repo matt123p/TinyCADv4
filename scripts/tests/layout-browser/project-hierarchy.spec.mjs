@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { registerProjectFiles } from '../../../electron/projectFiles.js';
 import { installElectronBridge } from '../chat-browser/electron-bridge.mjs';
@@ -48,25 +48,22 @@ test('restores project tabs and the active file, including an explicitly empty t
       showOpenDialog: async () => ({ canceled: false, filePaths: [selectedFolder] }),
     });
     await page.goto(app.baseURL);
-    const activity = page.getByRole('group', { name: 'Project activity bar' });
-    const tree = page.getByRole('region', { name: 'Projects', exact: true });
-    if (!(await tree.isVisible())) await activity.getByRole('button', { name: 'Projects', exact: true }).click();
-    const tabs = page.getByRole('tablist', { name: 'Project files' });
+    const activity = page.getByRole('navigation', { name: 'Project views' });
+    const tree = page.getByRole('region', { name: 'Project Files', exact: true });
+    if (!(await tree.isVisible())) await activity.getByRole('button', { name: 'Files', exact: true }).click();
+    const tabs = page.locator('.project-file-tabs');
     const labels = ['Notes.md', 'Circuit.dsn', 'Board.dpn', 'Draft.dsn'];
     const expectTabOrder = async () => {
-      const openTabs = tabs.getByRole('tab');
+      const openTabs = tabs.locator('.project-file-tab-name');
       await expect(openTabs).toHaveCount(labels.length);
       for (const [index, label] of labels.entries()) await expect(openTabs.nth(index)).toHaveAccessibleName(label);
     };
     for (const name of labels) {
-      if (name === 'Notes.md') {
-        await tree.getByRole('button', { name, exact: true }).press('Shift+F10');
-        await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
-      } else await tree.getByRole('button', { name, exact: true }).click();
-      await expect(tabs.getByRole('tab', { name, exact: true })).toBeVisible();
+      await tree.getByRole('button', { name, exact: true }).dblclick();
+      await expect(tabs.getByRole('button', { name, exact: true })).toBeVisible();
     }
     await expectTabOrder();
-    await tabs.getByRole('tab', { name: 'Notes.md', exact: true }).click();
+    await tabs.getByRole('button', { name: 'Notes.md', exact: true }).click();
     const close = async () => {
       await page.evaluate(() => window.hierarchyTestMenu('file-close-project'));
       await expect(activity).toHaveCount(0);
@@ -75,31 +72,31 @@ test('restores project tabs and the active file, including an explicitly empty t
     await close();
     await reopen();
     await expectTabOrder();
-    await expect(tabs.getByRole('tab', { name: 'Notes.md', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('button', { name: 'Notes.md', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.reload();
     await expectTabOrder();
-    await expect(tabs.getByRole('tab', { name: 'Notes.md', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('button', { name: 'Notes.md', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
     selectedFolder = otherRoot;
     await reopen();
-    await expect(tree.getByRole('button', { name: 'Project folder actions' })).toHaveAttribute('title', 'Other project');
-    await expect(tabs).toHaveCount(0);
+    await expect(tree.locator('.project-root-name')).toHaveText('Other project');
+    await expect(tabs.locator('.project-file-tab-close')).toHaveCount(0);
     selectedFolder = root;
     await reopen();
     await expectTabOrder();
 
     for (const name of [...labels].reverse()) {
       await tabs.getByRole('button', { name: 'Close ' + name, exact: true }).click();
-      await expect(tabs.getByRole('tab', { name, exact: true })).toHaveCount(0);
+      await expect(tabs.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
-    await expect(tabs).toHaveCount(0);
+    await expect(tabs.locator('.project-file-tab-close')).toHaveCount(0);
     await close();
     await reopen();
     await expect(tree).toBeVisible();
-    await expect(tabs).toHaveCount(0);
+    await expect(tabs.locator('.project-file-tab-close')).toHaveCount(0);
     await page.reload();
     await expect(tree).toBeVisible();
-    await expect(tabs).toHaveCount(0);
+    await expect(tabs.locator('.project-file-tab-close')).toHaveCount(0);
     await close();
   } finally {
     await page.close();
@@ -122,10 +119,10 @@ test('opens project files into tabs and hosts PCB tools in the shared sidebar', 
       showOpenDialog: async () => ({ canceled: false, filePaths: [root] }),
     });
     await page.goto(app.baseURL);
-    const tree = page.getByRole('region', { name: 'Projects', exact: true });
+    const tree = page.getByRole('region', { name: 'Project Files', exact: true });
     const row = (name) => tree.getByRole('button', { name, exact: true });
-    const activity = page.getByRole('group', { name: 'Project activity bar' });
-    if (!(await tree.isVisible())) await activity.getByRole('button', { name: 'Projects', exact: true }).click();
+    const activity = page.getByRole('navigation', { name: 'Project views' });
+    if (!(await tree.isVisible())) await activity.getByRole('button', { name: 'Files', exact: true }).click();
     const hideSidebar = page.getByRole('button', { name: 'Hide side panel', exact: true });
     const hidePosition = await hideSidebar.boundingBox();
     const hideIcon = await hideSidebar.locator('svg').innerHTML();
@@ -135,7 +132,7 @@ test('opens project files into tabs and hosts PCB tools in the shared sidebar', 
     await expect(showSidebar).toBeFocused();
     await showSidebar.click();
     await expect(tree).toBeVisible();
-    await activity.getByRole('button', { name: 'Source Control', exact: true }).click();
+    await activity.getByRole('button', { name: 'Git', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Source Control', exact: true })).toBeVisible();
     await expect.poll(() => hideSidebar.boundingBox()).toEqual(hidePosition);
     expect(await hideSidebar.locator('svg').innerHTML()).toBe(hideIcon);
@@ -143,7 +140,7 @@ test('opens project files into tabs and hosts PCB tools in the shared sidebar', 
     await expect(page.getByPlaceholder('Search libraries...')).toBeVisible();
     await expect.poll(() => hideSidebar.boundingBox()).toEqual(hidePosition);
     expect(await hideSidebar.locator('svg').innerHTML()).toBe(hideIcon);
-    await activity.getByRole('button', { name: 'Projects', exact: true }).click();
+    await activity.getByRole('button', { name: 'Files', exact: true }).click();
     const tabs = page.getByRole('tablist', { name: 'Project files' });
     const initialSchematic = tabs.getByRole('tab', { name: 'tCad1.dsn', exact: true });
     await expect(initialSchematic).toBeVisible();
@@ -193,7 +190,7 @@ test('opens project files into tabs and hosts PCB tools in the shared sidebar', 
     expect(await hideSidebar.locator('svg').innerHTML()).toBe(hideIcon);
     await expect(footprints.locator('xpath=ancestor::div[contains(@class,"side-panel-container")]')).toHaveCount(1);
     await expect(tree).toBeHidden();
-    await activity.getByRole('button', { name: 'Projects', exact: true }).click();
+    await activity.getByRole('button', { name: 'Files', exact: true }).click();
     await expect(tree).toBeVisible();
     await expect(footprints).toBeHidden();
     await tabs.getByRole('tab', { name: 'First.dsn *', exact: true }).click();
@@ -223,6 +220,8 @@ async function installProjectBridge(page, documents, beforeRequest, takeProjectO
   page.once('close', () => sender.emit('destroyed'));
   let handler;
   const preferences = new Map();
+  // Project startup restores a recent folder from the desktop store.
+  if (!takeProjectOpen) preferences.set('recentProjectFolders', [await realpath(documents)]);
   registerProjectFiles({
     ipcMain: {
       handle: (_, callback) => {
@@ -279,8 +278,8 @@ test('authors, wires, navigates, updates and copies repeated and nested child sc
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const sidebar = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const sidebar = page.getByRole('region', { name: 'Project Files', exact: true });
     const panel = page.getByRole('region', { name: 'Schematic hierarchy' });
     const save = page.getByRole('button', { name: 'Save', exact: true });
     const drawing = () =>
@@ -301,7 +300,7 @@ test('authors, wires, navigates, updates and copies repeated and nested child sc
       (await active()).items.filter((item) => item.hierarchy);
     const prompt = async (menu, name) => {
       await sidebar
-        .getByRole('button', { name: 'Project folder actions' })
+        .locator('.project-root-name')
         .click({ button: 'right' });
       await page.getByRole('menuitem', { name: menu }).click();
       const dialog = page.getByRole('dialog');
@@ -552,8 +551,8 @@ test('opens legacy project paths and repairs an absolute child locator through a
       }),
     );
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const sidebar = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const sidebar = page.getByRole('region', { name: 'Project Files', exact: true });
     const panel = page.getByRole('region', { name: 'Schematic hierarchy' });
     await sidebar
       .getByRole('button', { name: 'Open schematic', exact: true })
@@ -815,7 +814,7 @@ test('uses expanded project connectivity for exports, cross-probing, and reviewe
     );
 
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     const projects = page.getByRole('region', {
       name: 'Projects',
       exact: true,
@@ -850,7 +849,7 @@ test('uses expanded project connectivity for exports, cross-probing, and reviewe
       )
       .toBe(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     await projects
       .getByRole('button', { name: 'Verified copy', exact: true })
       .click();
@@ -1200,7 +1199,7 @@ test('uses expanded project connectivity for exports, cross-probing, and reviewe
     await expect(tray.getByRole('img', { name: 'Footprint pad preview' })).toBeVisible();
     await expect(pcbLayout.getByRole('button', { name: 'Place at coordinates' })).toBeDisabled();
     await tray.getByRole('button', { name: 'Stop sequential placement' }).click();
-    await page.getByRole('group', { name: 'Project activity bar' }).getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Project views' }).getByRole('button', { name: 'Files', exact: true }).click();
     const checkDialog = page.getByRole('region', { name: 'PCB design checks' });
     async function openLeafChecks() {
       await clickPcbCommand(pcbLayout, 'Run design checks…');
@@ -1453,7 +1452,7 @@ test('uses expanded project connectivity for exports, cross-probing, and reviewe
     expect(await readFile(rootFile)).not.toEqual(rootBeforeAnnotation);
     interruptedBoard = undefined;
     await page.reload();
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     await projects
       .getByRole('button', { name: 'Verified copy', exact: true })
       .click();
@@ -1731,7 +1730,7 @@ test('places bundled SMT and through-hole packages and reopens their embedded ST
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL + '?project=1');
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Circuit.dsn', exact: true }).click();
     await projects.getByRole('button', { name: 'Create PCB from Schematic…', exact: true }).click();
     await page.getByRole('dialog', { name: 'Create PCB from Schematic…', exact: true })
@@ -1845,7 +1844,7 @@ test('imports a KiCad symbol and footprint with a portable STEP model', async ({
   );
   try {
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     const projects = page.getByRole('region', {
       name: 'Projects',
       exact: true,
@@ -1893,7 +1892,7 @@ test('imports a KiCad symbol and footprint with a portable STEP model', async ({
     expect(importedPin.number).toBe('01');
 
     await projects
-      .getByRole('button', { name: 'Project folder actions' })
+      .locator('.project-root-name')
       .click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Footprint editor…' }).click();
     const editor = page.getByRole('dialog', { name: 'Footprint editor' });
@@ -2192,7 +2191,7 @@ test('imports a KiCad symbol and footprint with a portable STEP model', async ({
     });
     await page.evaluate(() => localStorage.removeItem('tinycad.language'));
     await page.reload();
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     await projects.getByRole('button', { name: 'Copied', exact: true }).click();
     await projects.getByRole('button', { name: 'Connector.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'Circuit.dpn', exact: true }).click();
@@ -2261,8 +2260,8 @@ async function completeLedExercise(page, info, offset) {
       return route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     const openSample = async (name) => {
       await projects.getByRole('button', { name, exact: true }).click();
       await projects.getByRole('button', { name: 'LED.tcproject', exact: true }).click();
@@ -2610,8 +2609,8 @@ test('reviews moved pads and changed drills without changing unrelated routes', 
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'LED.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'LED.dpn', exact: true }).click();
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -2700,8 +2699,8 @@ test('checks and exports the adversarial geometry reference offline', async ({ p
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Geometry.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'Geometry.dpn', exact: true }).click();
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -2762,8 +2761,8 @@ test('cross-probes the simulated RC node on the offline filter reference', async
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Filter.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'Filter.dpn' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Cross-probe schematic…' }).click();
@@ -2835,8 +2834,8 @@ test('checks both regulator packages and exports bottom thermal changes offline'
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Regulators.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'Regulators.dpn', exact: true }).click();
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -2903,8 +2902,8 @@ test('checks the copied MCU and sensor schematic, board, and antenna keepout off
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Sensor.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'Sensor.dsn', exact: true }).click();
     await page.evaluate(() => window.hierarchyTestMenu('tools-drc'));
@@ -2965,8 +2964,8 @@ test('rebuilds zone copper for release after clearance and outline edits', async
         ? route.continue() : route.abort();
     });
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'LED.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'LED.dpn', exact: true }).click();
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
@@ -3072,8 +3071,8 @@ test('keeps DNP pads in copper checks and excludes the part from fitted exports'
       ));
     const diode = await readSymbol();
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'LED.tcproject', exact: true }).click();
     await projects.getByRole('button', { name: 'LED.dzn', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.layoutTest.snapshot().drawing.documentId))
@@ -3162,7 +3161,7 @@ test('opens and edits the single-sided timer and logic reference offline', async
       return route.abort();
     });
     await page.goto(app.baseURL + '?project=1');
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Timer.dsn', exact: true }).click();
     await page.locator('.sheet-heading').getByText('NAND and hidden power', { exact: true }).click();
     for (const reference of ['U2A', 'U2B', 'U2C', 'U2D'])
@@ -3237,10 +3236,10 @@ test('regenerates nested schematic recipes after copying the project folder', as
       title: 'Outputs fixture', projectId: crypto.randomUUID(), revisionId: crypto.randomUUID(),
       requiredFeatures: [], entries, primarySchematic: entries[0].id, primaryBoard: board.boardId,
     }));
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     const dialog = page.getByRole('dialog', { name: 'Project outputs', exact: true });
     async function openOutputs(name) {
-      await page.getByRole('button', { name: 'Projects', exact: true }).click();
+      await page.getByRole('button', { name: 'Files', exact: true }).click();
       await projects.getByRole('button', { name, exact: true }).click();
       await projects.getByRole('button', { name: 'Project outputs…', exact: true }).click();
     }
@@ -3313,8 +3312,8 @@ test('reopens the saved linked PCB after a renderer crash', async ({ page, conte
   }));
   const open = async (target) => {
     await target.goto(app.baseURL);
-    await target.getByRole('button', { name: 'Projects', exact: true }).click();
-    const projects = target.getByRole('region', { name: 'Projects', exact: true });
+    await target.getByRole('button', { name: 'Files', exact: true }).click();
+    const projects = target.getByRole('region', { name: 'Project Files', exact: true });
     await projects.getByRole('button', { name: 'Project', exact: true }).click();
     await projects.getByRole('button', { name: 'Board.dpn', exact: true }).click();
   };
@@ -3384,10 +3383,10 @@ test('regenerates saved PCB recipes offline after copying a project', async ({ p
       requests.push(url);
       return route.abort();
     });
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     const dialog = page.getByRole('dialog', { name: 'Project outputs', exact: true });
     async function openOutputs(name) {
-      await page.getByRole('button', { name: 'Projects', exact: true }).click();
+      await page.getByRole('button', { name: 'Files', exact: true }).click();
       await projects.getByRole('button', { name, exact: true }).click();
       await projects.getByRole('button', { name: 'Project outputs…', exact: true }).click();
     }
@@ -3518,10 +3517,10 @@ test('opens a desktop project at its containing folder without replacing the dra
       },
     });
     await page.goto(app.baseURL);
-    await expect(page.getByRole('group', { name: 'Project activity bar' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Projects', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Project views' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Project Files', exact: true })).toHaveCount(0);
     await page.goto(app.baseURL + '?project=1');
-    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const projects = page.getByRole('region', { name: 'Project Files', exact: true });
     await expect(projects.getByRole('button', { name: 'Startup settings.txt', exact: true })).toBeVisible();
     await expect(projects.getByRole('button', { name: 'Parent folder' })).toHaveCount(0);
     await expect(projects.getByText('First', { exact: true })).toBeVisible();
@@ -3606,7 +3605,7 @@ test('opens a desktop project at its containing folder without replacing the dra
     await expect(sheetFolder).toHaveAttribute('aria-expanded', 'false');
     await expect(connectors).toHaveCount(0);
     await expect(treeButton('Build notes.txt')).toBeVisible();
-    await projects.getByRole('button', { name: 'Project folder actions' }).click({ button: 'right' });
+    await projects.locator('.project-root-name').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'New project…' }).click();
     const name = page.getByRole('dialog');
     await name.getByRole('textbox', { name: 'Name' }).fill('Build');
@@ -3617,7 +3616,7 @@ test('opens a desktop project at its containing folder without replacing the dra
     expect(await readFile(path.join(unmarked, 'Build notes.txt'), 'utf8')).toBe('Existing file');
     await page.evaluate(() => window.hierarchyTestMenu('file-close-project'));
     await expect(projects).toHaveCount(0);
-    await expect(page.getByRole('group', { name: 'Project activity bar' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Project views' })).toHaveCount(0);
     expect(await page.evaluate(() => window.layoutTest.snapshot().drawing.sheets[0].name)).toBe('Unsaved standalone edit');
 
     await page.evaluate(() => window.hierarchyTestMenu('settings-settings'));
@@ -3628,7 +3627,7 @@ test('opens a desktop project at its containing folder without replacing the dra
     await expect(projects).toHaveCount(0);
     await page.goto(app.baseURL);
     await expect(projects.getByRole('button', { name: 'Build.tcproject', exact: true })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Project activity bar' })).toHaveCSS('flex-direction', 'column');
+    await expect(page.getByRole('navigation', { name: 'Project views' })).toHaveCSS('flex-direction', 'column');
 
     queued = nextMarker;
     await page.evaluate(() => window.hierarchyTestMenu('file-open-project-launch'));
@@ -3740,12 +3739,12 @@ test('relocates linked board folders and recovers interrupted file operations', 
       ],
     }));
 
-    const sidebar = page.getByRole('region', { name: 'Projects', exact: true });
+    const sidebar = page.getByRole('region', { name: 'Project Files', exact: true });
     const item = (name) => sidebar.getByRole('button', { name, exact: true });
     const menu = (name) => page.getByRole('menuitem', { name, exact: true });
     async function showProject() {
       await page.goto(app.baseURL);
-      await page.getByRole('button', { name: 'Projects', exact: true }).click();
+      await page.getByRole('button', { name: 'Files', exact: true }).click();
       await expect(item('Open schematic')).toBeVisible();
     }
     async function action(name, command) {
@@ -3927,8 +3926,8 @@ test('imports dropped project files, nested folders, and retries a failed copy',
     for (const name of ['Existing.txt', 'Replace.txt', 'Skip.txt'])
       await writeFile(path.join(assets, name), 'original ' + name);
     await page.goto(app.baseURL);
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const sidebar = page.getByRole('region', { name: 'Projects', exact: true });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const sidebar = page.getByRole('region', { name: 'Project Files', exact: true });
     await sidebar.getByRole('button', { name: 'Project', exact: true }).click();
     await expect(sidebar.getByText('Project imports', { exact: true })).toBeVisible();
 
@@ -3988,7 +3987,7 @@ test('imports dropped project files, nested folders, and retries a failed copy',
     expect(await readFile(path.join(assets, 'retry.txt'), 'utf8')).toBe('imported retry.txt');
     expect(await readFile(path.join(assets, 'Samples', 'Measurements', 'run.csv'), 'utf8')).toBe('part,size');
 
-    await sidebar.getByRole('button', { name: 'Project folder actions' }).click({ button: 'right' });
+    await sidebar.locator('.project-root-name').click({ button: 'right' });
     const choosing = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: 'Add files…' }).click();
     await (await choosing).setFiles([
@@ -4042,12 +4041,12 @@ test('reviews and commits project changes in the real Git index', async ({ page 
     await writeFile(path.join(repo, 'Outside.txt'), 'outside draft');
     await installProjectBridge(page, repo);
     await page.goto(app.baseURL);
-    const activity = page.getByRole('group', { name: 'Project activity bar' });
-    await activity.getByRole('button', { name: 'Projects', exact: true }).click();
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const activity = page.getByRole('navigation', { name: 'Project views' });
+    await activity.getByRole('button', { name: 'Files', exact: true }).click();
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     await explorer.getByRole('button', { name: 'Design', exact: true }).click();
     await expect(explorer.getByText('Git example')).toBeVisible();
-    await activity.getByRole('button', { name: 'Source Control', exact: true }).click();
+    await activity.getByRole('button', { name: 'Git', exact: true }).click();
     const source = page.getByRole('region', { name: 'Source Control', exact: true });
     await expect(source.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue('main');
     const working = source.getByRole('list', { name: 'Unstaged changes' });
@@ -4090,7 +4089,7 @@ test('reviews and commits project changes in the real Git index', async ({ page 
       .toBe(original.replace('Line 2\n', 'First edit\n'));
     expect(await readFile(note, 'utf8')).toContain('Second edit');
 
-    await activity.getByRole('button', { name: 'Projects', exact: true }).click();
+    await activity.getByRole('button', { name: 'Files', exact: true }).click();
     await explorer.getByRole('button', { name: 'Example.tcproject', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Git file history', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'History · Design/Example.tcproject' }))
@@ -4157,7 +4156,7 @@ test('switches branches with clean linked editors and retains unsaved drawing ed
       return file;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     await explorer.getByRole('button', { name: 'Open schematic', exact: true }).click();
     const sheetName = () => page.evaluate(() => window.layoutTest.snapshot().drawing.sheets[0].name);
     await expect.poll(sheetName).toBe('Main circuit');
@@ -4173,8 +4172,8 @@ test('switches branches with clean linked editors and retains unsaved drawing ed
     await explorer.getByRole('button', { name: 'Project Settings…', exact: true }).click();
     const author = page.getByRole('textbox', { name: 'Author', exact: true });
     await expect(author).toHaveValue('Main author');
-    const activity = page.getByRole('group', { name: 'Project activity bar' });
-    await activity.getByRole('button', { name: 'Source Control', exact: true }).click();
+    const activity = page.getByRole('navigation', { name: 'Project views' });
+    await activity.getByRole('button', { name: 'Git', exact: true }).click();
     const source = page.getByRole('region', { name: 'Source Control', exact: true });
     const branch = source.getByRole('combobox', { name: 'Branch', exact: true });
     await branch.selectOption('revision');
@@ -4257,8 +4256,8 @@ test('resolves text and native board conflicts through Source Control', async ({
       return selected;
     });
     await page.goto(app.baseURL + '?project=1');
-    const activity = page.getByRole('group', { name: 'Project activity bar' });
-    await activity.getByRole('button', { name: 'Source Control', exact: true }).click();
+    const activity = page.getByRole('navigation', { name: 'Project views' });
+    await activity.getByRole('button', { name: 'Git', exact: true }).click();
     const source = page.getByRole('region', { name: 'Source Control', exact: true });
     const conflicts = source.getByRole('list', { name: 'Conflicts', exact: true });
     await conflicts.getByRole('button', { name: 'Notes.md', exact: true }).click();
@@ -4282,8 +4281,8 @@ test('resolves text and native board conflicts through Source Control', async ({
     expect(await readFile(boardPath)).toEqual(Buffer.from(incoming));
     expect(git('ls-files', '-u')).toBe('');
 
-    await activity.getByRole('button', { name: 'Projects', exact: true }).click();
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    await activity.getByRole('button', { name: 'Files', exact: true }).click();
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     await explorer.getByRole('button', { name: 'Board.dpn', exact: true }).click();
     await expect(page.getByRole('region', { name: 'PCB layout' }).getByLabel('Copper layers')).toHaveValue('1');
   } finally {
@@ -4351,7 +4350,7 @@ test('edits project file tabs, views a datasheet and reports a partial Save All'
       return choice;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     const tabs = page.getByRole('tablist', { name: 'Project files', exact: true });
     await explorer.getByRole('button', { name: 'Open schematic', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.layoutTest.snapshot().drawing.documentId)).toBe(drawing.documentId);
@@ -4425,7 +4424,7 @@ test('edits project file tabs, views a datasheet and reports a partial Save All'
     const choosing = page.getByRole('dialog', { name: 'Close BOM.csv' });
     await choosing.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(csv).toBeVisible();
-    await explorer.getByRole('button', { name: 'Project folder actions' }).click({ button: 'right' });
+    await explorer.locator('.project-root-name').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'New file…', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'New file…' });
     await create.getByRole('textbox', { name: 'Name' }).fill('Build.txt');
@@ -4499,7 +4498,7 @@ test('maps system wires and generates separate outputs for boards sharing a sour
       return result;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     const panel = page.getByRole('region', { name: 'Schematic hierarchy' });
     const save = page.getByRole('button', { name: 'Save', exact: true });
     const tabs = page.getByRole('tablist', { name: 'Project files', exact: true });
@@ -4723,7 +4722,7 @@ test('updates a daughterboard from its own source without changing the motherboa
       return opened;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     await explorer.getByRole('button', { name: 'Sensor', exact: true }).click();
     await explorer.getByRole('button', { name: 'Filter.dzn', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Update PCB from Schematic…', exact: true }).click();
@@ -4793,7 +4792,7 @@ test('keeps independent PCB tabs and saves edits on inactive boards', async ({ p
       return result;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     const layout = page.getByRole('region', { name: 'PCB layout', exact: true });
     const tabs = page.getByRole('tablist', { name: 'Project files', exact: true });
     const layers = layout.getByLabel('Copper layers');
@@ -4909,7 +4908,7 @@ test('keeps independent schematic tabs and saves a dirty inactive drawing', asyn
       return file;
     });
     await page.goto(app.baseURL + '?project=1');
-    const explorer = page.getByRole('region', { name: 'Projects', exact: true });
+    const explorer = page.getByRole('region', { name: 'Project Files', exact: true });
     const tabs = page.getByRole('tablist', { name: 'Project files', exact: true });
     const sheetName = () => page.evaluate(() => window.layoutTest.snapshot().drawing.sheets[0].name);
     const edit = (name) => page.evaluate((value) => window.layoutTest.renameCurrentSheet(value), name);
@@ -5240,4 +5239,34 @@ test('PCB circuit review rejects stale values, applies the latest explicitly and
   expect(await readFile(file)).toEqual(original);
   await action('Undo').click();
   await expect(shelf).toContainText('330');
+});
+
+test('PCB preview rejects a new source version at Keep before the next poll', async ({ page }, info) => {
+  const { file, writes } = await openLedProject(page, info, true);
+  const api = await layoutRuntime();
+  const source = path.join(path.dirname(file), 'LED.dzn');
+  const drawing = await api.decodeDrawing(await readFile(source));
+  const value = drawing.sheets[0].items.find(i => i.unitId && i.text[0].value === 'R1')
+    .text.find(t => t.description === 'Value');
+  value.value = '470';
+  const changed = await api.encodeDrawing(drawing, 'zip-v1');
+  const action = name => page.getByRole('button', { name, exact: true });
+  await action('LED.dpn').dblclick();
+  const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
+  await expect(page.locator('.pcb-action-line')).toContainText('up to date');
+  for (const [ref,x,y] of [['J1',7,9],['R1',18,7.75]]) {
+    await action('Place ' + ref).click();
+    await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
+    if (ref === 'J1') await page.keyboard.press('r');
+    await clickPcbPoint(canvas, x, y);
+    await expect(action('Locate ' + ref)).toBeVisible();
+  }
+  await action('Auto-route').click();
+  await expect(action('Keep routes')).toBeVisible();
+  await writeFile(source, changed);
+  await action('Keep routes').click();
+  await expect(action('Keep routes')).toHaveCount(0);
+  await expect(canvas.locator('[data-track], [data-auto-route-preview]')).toHaveCount(0);
+  await expect(canvas.locator('[data-airwire]')).toHaveCount(1);
+  expect(writes).toEqual([]);
 });

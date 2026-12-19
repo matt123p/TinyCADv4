@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { BoardAirwire } from '../../pcb/boardAirwires';
 import type { CopperFeature } from '../../pcb/copper';
@@ -517,6 +518,7 @@ export default function BoardCanvas({
     position: BoardPoint,
   ): void;
 }) {
+  const { t } = useTranslation();
   const drawing = useRef<HTMLDivElement>(null);
   const viewport = useRef<SvgViewportHandle>(null);
   const gesture = useRef<SelectionGesture>();
@@ -1286,9 +1288,9 @@ export default function BoardCanvas({
             !copperDrawing && !textDrawing && !routingSnap && !board.tracks?.length && !board.annotations?.graphics?.length &&
             onResizeBoard && !corner && <g pointerEvents="none" textAnchor="middle" fill="white">
               <text x={(left + right) / 2} y={(top + bottom) / 2} fontWeight="600" fontSize="18">
-                {board.components?.length ? 'Pick a circuit part below' : 'Pick a part or draw a hole'}
+                {board.components?.length ? t('pcbDrawing.pick') : t('pcbDrawing.start')}
               </text>
-              <text x={(left + right) / 2} y={(top + bottom) / 2 + 24} fontSize="13">Drag the lower right corner to resize</text>
+              <text x={(left + right) / 2} y={(top + bottom) / 2 + 24} fontSize="13">{t('pcbDrawing.resize')}</text>
             </g>}
           {onResizeBoard && <>
             {corner && <g pointerEvents="none">
@@ -1316,7 +1318,7 @@ export default function BoardCanvas({
               const corner = placeFootprintPoint({ x: Math.round(bounds.left), y: Math.round(-bounds.top) }, placement);
               const offset = graphicDrag?.id === target.id ? graphicDrag.offset : { x: 0, y: 0 };
               return <TextMoveHandle key={target.id} data-footprint-reference-handle={target.id}
-                x={svgLength(corner.x + offset.x)} y={svgLength(-corner.y - offset.y)} size={svgLength(units * 5)}
+                x={svgLength(corner.x + offset.x)} y={svgLength(-corner.y - offset.y)} size={svgLength(units * (drawingFirst ? 12 : 5))}
                 transform={svgLengthTransform} vectorEffect="non-scaling-stroke" pointerEvents="all"
                 style={{ cursor: 'move' }} onClick={(event) => event.stopPropagation()} />;
             })}

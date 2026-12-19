@@ -1,5 +1,5 @@
 import { newProjectBoard } from '../../io/projectMode';
-import { drawingFirstEnabled } from '../../io/boardDrawingMode';
+import { drawingFirstEnabled, panelPinned } from '../../io/boardDrawingMode';
 import { useOpenBoards } from '../../io/useOpenBoards';
 import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
@@ -137,7 +137,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   const dispatch = useDispatch();
   const boards = useOpenBoards();
   const [drawingFirst, setDrawingFirst] = useState(drawingFirstEnabled);
-  const [showBrowser, setShowBrowser] = useState(false);
+  const [showBrowser, setShowBrowser] = useState(() => panelPinned('files'));
   useEffect(() => {
     const reveal = () => setShowBrowser(true);
     window.addEventListener(newProjectBoard, reveal);

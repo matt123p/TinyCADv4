@@ -172,7 +172,8 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
     const board = session.board;
     const path = source(board);
     if (!path || session.busy || !context.active()) return;
-    if (!force && checked?.board === board && await verify(checked.circuit)) return checked.result;
+    if (!force && checked?.board === board && !!checked.result.stamp === drawingFirstEnabled() &&
+        await verify(checked.circuit)) return checked.result;
 
     let circuit = await read(board, path);
     if (!await verify(circuit) || !context.active() || session.board !== board || session.busy) return;
@@ -206,7 +207,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
             return { message: 'Save or close the schematic before applying PCB reference changes.' };
           const annotation = applyBackAnnotation(schematic.drawing, board, applied, circuit.snapshot);
           const data = await encodeDrawing(annotation.drawing, /\.dzn$/i.test(path) ? 'zip-v1' : 'xml');
-          if (!await verify(circuit) || !context.active() || !context.canWriteSchematic(id) ||
+          if (!await verify(circuit) || drawingFirstEnabled() || !context.active() || !context.canWriteSchematic(id) ||
               session.board !== board || session.busy) return;
           await projectRequest({
             operation: 'write', id, name: path.split('/').pop(),
@@ -230,7 +231,7 @@ export async function openProjectBoardFile(file: BoardFile, root: string, contex
       checked = { board, circuit, result };
       return result;
     }
-    if (!await verify(circuit) || !context.active() || session.board !== board || session.busy) return;
+    if (!await verify(circuit) || drawingFirstEnabled() || !context.active() || session.board !== board || session.busy) return;
     const updated = applyCircuitEco(board, review, { allowUnassigned: true });
     if (updated !== board) {
       const saveAutomatically = !session.dirty && !!board.circuitLink;
