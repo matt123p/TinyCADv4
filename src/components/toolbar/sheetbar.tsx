@@ -2,7 +2,7 @@ import { uiText } from "../../i18n/uiText";
 import React, { Dispatch, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import SheetTab, { MenuItemData } from './sheetTab';
-import { SheetTabStrip } from './sheetTabStrip';
+import { SheetTabStrip, DrawingPosition } from './sheetTabStrip';
 import { makeStyles, tokens } from '@fluentui/react-components';
 import { AddRegular, DismissRegular, SubtractRegular } from '@fluentui/react-icons';
 import { dsnSheet } from '../../model/dsnDrawing';
@@ -171,9 +171,7 @@ export const Sheetbar: React.FC<SheetbarProps> = (props) => {
       )}
       <div className={styles.divider} />
       <div className={styles.scrollbarArea} />
-      <div style={{ marginLeft: '10px', marginRight: '4px', fontSize: '11px', whiteSpace: 'nowrap', userSelect: 'none', color: tokens.colorNeutralForeground2, fontFamily: 'monospace' }}>{props.hover_point
-           ? uiText("X: {{value0}} mm  Y: {{value1}} mm", { value0: ((props.hover_point[0] / 5).toFixed(2).padStart(7, '\u00A0')), value1: ((props.hover_point[1] / 5).toFixed(2).padStart(7, '\u00A0')) })
-           : uiText("X: {{value0}}--- mm  Y: {{value1}}--- mm", { value0: ('\u00A0'.repeat(7)), value1: ('\u00A0'.repeat(7)) })}</div>
+      <DrawingPosition position={props.hover_point && [props.hover_point[0] / 5, props.hover_point[1] / 5]} />
     </>
   );
 

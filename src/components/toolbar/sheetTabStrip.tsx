@@ -1,4 +1,5 @@
 import React from 'react';
+import { uiText } from '../../i18n/uiText';
 import {
   makeStyles,
   mergeClasses,
@@ -7,6 +8,18 @@ import {
 } from '@fluentui/react-components';
 
 const useStyles = makeStyles({
+  readout: {
+    display: 'flex',
+    alignItems: 'center',
+    marginLeft: 'auto',
+    padding: '0 4px 0 10px',
+    gap: tokens.spacingHorizontalM,
+    whiteSpace: 'nowrap',
+    userSelect: 'none',
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase100,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
   bar: {
     display: 'flex',
     alignItems: 'center',
@@ -62,6 +75,20 @@ const useStyles = makeStyles({
   },
 });
 
+export function DrawingPosition({ position, size }: {
+  position?: readonly [number, number];
+  size?: string;
+}) {
+  const styles = useStyles();
+  const format = (value: number) => value.toFixed(2).padStart(7, '\u00A0');
+  return <div className={styles.readout}>
+    {size && <span aria-label="Board size">{size}</span>}
+    <span data-drawing-position="">{position
+      ? uiText("X: {{value0}} mm  Y: {{value1}} mm", { value0: format(position[0]), value1: format(position[1]) })
+      : uiText("X: {{value0}}--- mm  Y: {{value1}}--- mm", { value0: '\u00A0'.repeat(4), value1: '\u00A0'.repeat(4) })}</span>
+  </div>;
+}
+
 export function SheetTabStrip({
   children,
   actions,
@@ -86,19 +113,48 @@ export function SheetTabStrip({
   );
 }
 
+function selectTabByKey(event: React.KeyboardEvent<HTMLDivElement>) {
+  const tab = event.currentTarget;
+  const tabs = Array.from(tab.parentElement.querySelectorAll<HTMLElement>('[role="tab"]'));
+  const index = tabs.indexOf(tab);
+  let next = index;
+  switch (event.key) {
+    case 'Enter':
+    case ' ': break;
+    case 'Home': next = 0; break;
+    case 'End': next = tabs.length - 1; break;
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      const rtl = getComputedStyle(tab).direction === 'rtl';
+      const step = (event.key === 'ArrowRight') !== rtl ? 1 : -1;
+      next = (index + step + tabs.length) % tabs.length;
+      break;
+    }
+    default: return;
+  }
+  event.preventDefault();
+  if (tabs[next].getAttribute('aria-disabled') === 'true') return;
+  tabs[next].focus();
+  tabs[next].click();
+}
+
 export function SheetTabLabel({
   label,
+  tabRef,
   selected,
   className,
   children,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & {
   label: string;
+  tabRef?: React.Ref<HTMLDivElement>;
   selected: boolean;
 }) {
   const styles = useStyles();
   return (
     <div
+      ref={tabRef}
+      onKeyDown={props.role === 'tab' ? selectTabByKey : undefined}
       {...props}
       className={mergeClasses(
         styles.tab,

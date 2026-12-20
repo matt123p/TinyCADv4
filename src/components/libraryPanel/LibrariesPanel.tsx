@@ -16,18 +16,14 @@ import {
   actionSelectDialog,
 } from '../../state/dispatcher/AppDispatcher';
 import LibraryView from './LibraryView';
-import { SidePanelToggle } from '../panel/SidePanelToggle';
+import { LibraryBrowserHeader, LibrarySourceTabs } from './LibrarySourceTabs';
 import {
-  Input,
   Button,
   makeStyles,
   mergeClasses,
   tokens,
-  Tab,
-  TabList,
 } from '@fluentui/react-components';
 import {
-  SearchRegular,
   GlobeRegular,
   LibraryRegular,
   FolderRegular,
@@ -69,44 +65,6 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     height: '100%',
-  },
-  searchContainer: {
-    position: 'relative',
-    display: 'flex',
-    marginBottom: '12px',
-    gap: '4px',
-  },
-  searchIcon: {
-    position: 'absolute',
-    left: '10px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    color: tokens.colorNeutralForeground3,
-    pointerEvents: 'none',
-    zIndex: 1,
-  },
-  searchInput: {
-    width: '100%',
-    '& input': {
-      paddingLeft: '32px',
-    },
-  },
-  sourceTabs: {
-    display: 'flex',
-    backgroundColor: tokens.colorNeutralBackground3,
-    borderRadius: '6px',
-  },
-  sourceTab: {
-    flex: 1,
-    minWidth: 0,
-    padding: '6px 4px',
-    '& .fui-Tab__content': {
-      whiteSpace: 'normal',
-      overflowWrap: 'anywhere',
-      textAlign: 'center',
-      fontSize: '12px',
-      lineHeight: '16px',
-    },
   },
   content: {
     flex: 1,
@@ -948,39 +906,15 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
 
   return (
     <div className={mergeClasses(styles.container, 'side-panel-surface')} ref={props.inputRef}>
-      <div className="side-panel-header">
-        <div className={styles.searchContainer}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <SearchRegular className={styles.searchIcon} />
-            <Input
-              className={styles.searchInput}
-              placeholder={state.source === 'online' ? t('library.searchOnline') : t('library.searchLibraries')}
-              value={state.findFilter}
-              onChange={(e, data) => handleSearchChange(data.value)}
-            />
-          </div>
-          {props.toggleSidePanel && (
-            <SidePanelToggle expanded onToggle={props.toggleSidePanel} />
-          )}
-        </div>
-        <TabList className={styles.sourceTabs} size="small" appearance="subtle"
-          selectTabOnFocus
-          aria-label={t('library.libraries')} selectedValue={state.source}
-          onTabSelect={(_, data) => handleSourceChange(data.value as LibrarySource)}>
-          <Tab className={styles.sourceTab} icon={<LibraryRegular />} value="standard" id={`${sourceTabsId}-standard`}
-            aria-controls={`${sourceTabsId}-panel`}>
-            {t('library.bundledTab')}
-          </Tab>
-          <Tab className={styles.sourceTab} icon={<GlobeRegular />} value="online" id={`${sourceTabsId}-online`}
-            aria-controls={`${sourceTabsId}-panel`}>
-            {t('library.online')}
-          </Tab>
-          <Tab className={styles.sourceTab} icon={<FolderRegular />} value="personal" id={`${sourceTabsId}-personal`}
-            aria-controls={`${sourceTabsId}-panel`}>
-            {t('library.myLibraries')}
-          </Tab>
-        </TabList>
-      </div>
+      <LibraryBrowserHeader value={state.findFilter} onChange={handleSearchChange} onToggle={props.toggleSidePanel}
+        placeholder={state.source === 'online' ? t('library.searchOnline') : t('library.searchLibraries')}>
+        <LibrarySourceTabs label={t('library.libraries')} selected={state.source} onSelect={handleSourceChange}
+          sources={([
+            { value: 'standard', icon: <LibraryRegular />, label: t('library.bundledTab') },
+            { value: 'online', icon: <GlobeRegular />, label: t('library.online') },
+            { value: 'personal', icon: <FolderRegular />, label: t('library.myLibraries') },
+          ] as const).map(item => ({ ...item, id: sourceTabsId + '-' + item.value, panelId: sourceTabsId + '-panel' }))} />
+      </LibraryBrowserHeader>
 
       <div className={styles.content} role="tabpanel" id={`${sourceTabsId}-panel`}
         aria-labelledby={`${sourceTabsId}-${state.source}`}>

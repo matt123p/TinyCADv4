@@ -245,7 +245,7 @@ This table summarises the documented mechanisms most relevant to TinyCAD. It del
 | Attractive previews can disagree with outputs | Re-read generated manufacturing bytes and compare geometry | G0/M1 |
 | Assembly has constraints beyond copper | Courtyards, body/height metadata and assembly checks | M1/M2 |
 | Automatic tools need bounded scope | Selected-net jobs, locked geometry and reversible proposals | M2/M3 |
-| Expert workflows have substantial setup | Board wizard plus persistent, inspectable rules | M1 |
+| Expert workflows have substantial setup | Editable board defaults and persistent, inspectable rules | M1 |
 | Learning requires meaningful feedback | Plain-language rule explanations and cross-probing | M1 |
 | Manufacturing limits depend on process | Versioned profiles with applicability and source | M1 |
 
@@ -253,7 +253,7 @@ This table summarises the documented mechanisms most relevant to TinyCAD. It del
 
 ### 6.1 First classroom board
 
-A learner draws a low-voltage LED circuit, simulates it, chooses through-hole resistor/LED/header devices, confirms polarity and creates a two-layer board. The wizard supplies a sensible board outline and rule profile. The learner places parts, follows airwires, fills ground, fixes checks, prints a 1:1 footprint check and exports a reviewed fabrication ZIP. Teacher guidance can explain a problem without completing the routing.
+A learner draws a low-voltage LED circuit, simulates it, chooses through-hole resistor/LED/header devices, confirms polarity and creates a two-layer board. The new board has an editable outline and rule profile. The learner places parts, follows airwires, fills ground, fixes checks, prints a 1:1 footprint check and exports a reviewed fabrication ZIP. Teacher guidance can explain a problem without completing the routing.
 
 Success means the actual exported copper connects the intended pins, the holes fit the selected physical parts within declared assumptions, and no unresolved release blocker remains. Finishing quickly is a usability goal; it never substitutes for this result.
 
@@ -447,7 +447,7 @@ Implement the [TinyCAD editor design contract](tinycad-ui-design.md#shared-edito
 | Region | Required content |
 |---|---|
 | Existing top toolbar and menus | Shared file, edit and view controls. Add primary PCB tools such as place and route through the existing icon groups and command system. |
-| Existing collapsible left panel | Projects in Project mode, searchable footprint libraries, previews and unplaced components. Start placement by dragging a preview onto the drawing. |
+| Existing collapsible left panel | Projects in Project mode, searchable footprint libraries, previews and unplaced components. Drop a preview onto the drawing to commit the snapped placement. |
 | Existing central drawing area and sheet tab strip | SVG board drawing, horizontal and vertical scrollbars, route preview, selective airwires and contextual overlays. |
 | Existing resizable bottom panel | Separate placed-component and netlist views. Selecting an object opens that object's editor. Active tools and routing controls also use the bottom panel. |
 | Menus and Fluent dialogues | Board setup, routing rules, ECO review, 3D inspection and manufacturing. Keep each dialogue's bounds stable through changes to its content. |
@@ -820,7 +820,7 @@ Gerber artwork lacks sufficient complete logical intent to promise exact schemat
 
 | ID | Requirement | Acceptance condition | Release |
 |---|---|---|---|
-| EDU-01 | Guided flow: parts, board, placement, routing, checking and output | A new learner can complete the reference exercise using built-in guidance | M1 |
+| EDU-01 | Parts, board, placement, routing, checking and output | A new learner can complete the reference exercise using the regular editor controls | M1 |
 | EDU-02 | Explain symbols, devices, footprints, pads, vias, layers and airwires in context | Help highlights the selected real object and its source relationship | M1 |
 | EDU-03 | Provide teaching presets and curated starter projects | Each starter project regenerates known-good manufacturing output | M1 |
 | EDU-04 | Explain DRC numerically and visually | “0.12 mm gap; requires 0.20 mm” links to the two objects and active rule | M1 |
@@ -828,7 +828,7 @@ Gerber artwork lacks sufficient complete logical intent to promise exact schemat
 | EDU-06 | Export an assessment/evidence report | Connectivity, rule results and revision evidence are reproducible without chat history | M2 |
 | EDU-07 | Support home-etch output as a separate process | Mirror state, scale and limitations are printed clearly; wire jumpers are explicit | M1 |
 
-PCB Design uses one workspace with detailed rules, measurements, and an optional first-board guide. Recommended dimensions and manufacturing limits use the same board rules.
+PCB Design uses one workspace with a footprint library on the left and component, netlist and property panels below the drawing. Recommended dimensions and manufacturing limits use the same board rules.
 
 Home-etch workflows need larger process-specific feature assumptions, drill templates, mirrored/unmirrored labels, 1:1 scale marks and explicit single-layer jumpers. Do not describe printed artwork as equivalent to plated-via factory fabrication. Stripboard/breadboard design can be a future separate document type; it is not required for PCB release.
 
@@ -1164,7 +1164,7 @@ Important invariants:
 
 | Fixture | Purpose | Required evidence |
 |---|---|---|
-| A: LED and resistor board | Learner path, polarity, through-hole fit, single/two-layer output | Complete guided workflow, 1:1 print, manufacturing re-read and physical sample |
+| A: LED and resistor board | Learner path, polarity, through-hole fit, single/two-layer output | Complete editor workflow, 1:1 print, manufacturing re-read and physical sample |
 | B: Timer/logic board | DIP mapping, multi-unit gates, power pins and jumper | Expected unique packages, explicit hidden-power mapping and correct physical connectivity |
 | C: Op-amp filter | Analogue grouping, simulation/board correlation | Signal cross-probing; no claim of analogue performance from geometry alone |
 | D: SMD regulator | SOT-23/SOIC variants, exposed pad, power routes and thermals | Device-specific map, output copper comparison, thermal spoke checks |

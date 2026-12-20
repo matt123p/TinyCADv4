@@ -150,13 +150,13 @@ PCB and footprint fields accept the decimal separator of the selected TinyCAD la
 
 Save aligned, horizontal or vertical annotations with a line offset, an optional label and a millimetre or mil display. Coordinate entry accepts millimetres, mils and nanometres and stores exact integer nanometres. Set a measurement datum to enter dimension endpoints relative to that point. The native board stores the datum and dimensions in `ANNOTATIONS`. Editing an annotation preserves the board profile. Fabrication and placement output use the board origin, and KiCad subset export lists the native annotations in its loss report.
 
-## First board guide
+## PCB editor
 
-Open **First board guide** from the PCB toolbar to keep the steps beside the board while you work. Review schematic parts and their device mappings, set the outline and fabrication profile, place footprints, route by following the airwires, and run design checks. The guide opens the regular editing commands and CAM read-back preview. Select a step to return to it while checking a finding or preparing a manufacturing review.
+Open **Library** in the left sidebar to browse footprints, or **Unplaced** to place components from the circuit. Use the list selector below the drawing to switch between **Components** and **Netlist**. Select an object to edit its properties there.
 
-Open **First board guide** for help with placement, routing and fabrication. Board Tools exposes the route dimensions and opens beside the drawing. TinyCAD derives recommended widths and via sizes from the board rules and selected fabrication profile.
+Use **Board** for the outline and circuit source, **Copper** for routing and checks, and **Fabrication** for settings and manufacturing preview. TinyCAD derives recommended widths and via sizes from the board rules and selected fabrication profile.
 
-Open a project before creating or editing a PCB. Choose **Board → Link project circuit…** to select a `.dsn`, `.dzn`, or TinyCAD Protel `.net` file inside that project. TinyCAD refreshes saved circuit changes automatically. Use **Refresh linked circuit** to check immediately. Schematic links support PCB reference edits back to the schematic. Netlist links update the board from the saved netlist. Review changes that affect routed copper before applying them. Use the right-hand **Layers** panel to toggle visibility or edit board artwork. Mask, paste, silkscreen, and adhesive artwork participate in CAM export. User drawings, comments, Eco layers, fabrication drawings, and courtyard artwork are available in the editor and KiCad export.
+Choose **Link project circuit** in a project or **Import schematic or netlist** for a standalone board. Review and apply changes, then save the PCB. Use **Layers** to toggle visibility or edit board artwork. Mask, paste, silkscreen and adhesive artwork participate in CAM export. User drawings, comments, Eco layers, fabrication drawings and courtyard artwork are available in the editor and KiCad export.
 
 Select a footprint and drag the square beside its silkscreen reference to move the reference independently. The saved offset follows the footprint when it moves, rotates or flips. To add board text, choose **Text**, enter the text, pick a silkscreen or copper layer, then click the board. Text uses the PCB stroke font. Copper text participates in clearance checks and copper export.
 
@@ -164,7 +164,7 @@ The [classroom LED exercise](../examples/pcb/led-classroom/README.md) includes a
 
 ## Sequential placement
 
-Open **Unplaced** in the footprint panel, select a component, and drag its preview onto the board. **Place on board** starts the same tool from the keyboard. Click a valid board position to commit the snapped location. Escape or right-click cancels the preview. An active placement queue advances to the next unplaced package after each commit. **Library** previews the board’s embedded footprints and opens the footprint editor, which also browses the bundled library.
+Open **Unplaced** in the footprint panel, select a component, and drag its preview onto the board. Release to place it at the snapped location. The same gesture works for placeable footprints in **Library**. To position a preview first, choose **Place on board**, then click a valid board position or press Enter. Escape or right-click cancels the preview. An active placement queue advances to the next unplaced package after each commit. **Library** also previews the board’s embedded footprints and opens the footprint editor, which browses the bundled library.
 
 For an exact location, enter X and Y below the board and choose **Place at coordinates**. Use **Move on board** in the footprint’s context menu to reposition an existing footprint. Each placement or move is one undoable edit. Use **Save**, **Save As** or **Save All** to write the board. The browser opens its file picker on the first explicit save of an untitled board. [Shared placement contract](tinycad-ui-design.md#placement-and-persistence).
 
@@ -178,7 +178,9 @@ In a placed footprint’s **Position** panel, **Lock position** holds its X and 
 
 ## Group placement
 
-Select placed footprints using the checkboxes in **Placed components** or Shift-click them on the board. **Placement group** moves the selection by an exact offset, rotates it about the first selected footprint, aligns the origins to that footprint on one axis, or distributes three or more origins evenly between their current extremes. Group operations preserve each component’s mounting side. A move that would displace a locked member, put an origin outside the outline or into a cutout, or affect existing routed copper is rejected. The [shared placement contract](tinycad-ui-design.md#placement-and-persistence) treats a group change as one document edit. **Undo** restores all positions together.
+Select placed footprints using the checkboxes in **Placed components** or Shift-click them on the board. **Placement group** moves the selection by an exact offset, rotates it about the first selected footprint, aligns the origins to that footprint on one axis, or distributes three or more origins evenly between their current extremes. Group operations preserve each component’s mounting side and respect placement locks. **Undo** restores all positions together.
+
+Moving a footprint leaves existing tracks, vias and net assignments in place. You can temporarily park parts outside the outline or over cutouts. Use **Check board** to locate misplaced origins, shorts and disconnected terminals before fabrication.
 
 ## Placement areas
 
@@ -220,7 +222,7 @@ For standalone boards, parity can compare against an embedded applied circuit, w
 
 ## Editing routed tracks
 
-While routing, move the pointer over assigned copper on the routing layer. The snap marker shows the connection point on a pad, track, via or jumper land. Rotated and off-grid pads use their placed copper coordinates. Drilled lands snap to the surrounding copper. Click empty space to add a grid-snapped corner. Changing layers at a same-net plated connection shared by both layers reuses the existing barrel.
+Choose **Top copper** or **Bottom copper** below the board to set the active layer. The strip also shows board size and cursor coordinates in millimetres. While routing, move the pointer over assigned copper on the routing layer. The snap marker shows the connection point on a pad, track, via or jumper land. Rotated and off-grid pads use their placed copper coordinates. Drilled lands snap to the surrounding copper. Click empty space to add a grid-snapped corner. Changing layers at a same-net plated connection shared by both layers reuses the existing barrel.
 
 The route preview uses horizontal, vertical and 45-degree legs. In Engineering view, choose **Route bend** to put the straight or diagonal segment first. A red preview marks a blocked path. Clicking it keeps the last accepted corner so you can choose another waypoint. **Finish route** checks the whole route against the current board and fabrication rules.
 

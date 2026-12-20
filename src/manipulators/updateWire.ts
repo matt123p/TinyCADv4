@@ -3,6 +3,7 @@
 //
 
 import { get_global_id } from '../util/global_id';
+import { dragWirePoint, dragWireSegment } from './dragWireSegment';
 import { dragObject } from './dragObject';
 import update from 'immutability-helper';
 import { UtilityService } from '../util/utilityService';
@@ -216,56 +217,15 @@ export class updateWire implements SimpleAdd, MoveAdd, SimpleDrag, IsInside {
       };
     }
 
-    let old = this.item.d_points[i];
-    let point = this.item.d_points[i].slice();
-
-    // Restore the actual position (without snap)
-    if (tracker.a != null) {
-      point[0] = tracker.a[0];
-      point[1] = tracker.a[1];
-    }
-
-    // Perform the move
-    point = [point[0] + p[0], point[1] + p[1]];
-
-    // Save state for next time...
-    tracker.a = [point[0], point[1]];
-
-    // ... and snap
-    point = snap.snap(point);
-
-    // Calculate the movement
-    let dp = [old[0] - point[0], old[1] - point[1]];
-
-    if (dp[0] !== 0 || dp[1] !== 0) {
-      let j = i + 1;
-      if (j >= this.item.d_points.length) {
-        j = 0;
-      }
-
-      const obj = update(this.item, {
-        d_points: {
-          [i]: { $set: point },
-          [j]: {
-            $set: [
-              this.item.d_points[j][0] - dp[0],
-              this.item.d_points[j][1] - dp[1],
-            ],
-          },
-        },
-      });
-
-      // Return movement
-      return {
-        obj: obj,
-        r: dp,
-      };
-    } else {
-      return {
-        obj: this.item,
-        r: [0, 0],
-      };
-    }
+    const points = this.item.d_points;
+    const j = (i + 1) % points.length;
+    const move = dragWireSegment(points[i], points[j], p, point => snap.snap(point), tracker.a ?? points[i]);
+    tracker.a = move.raw;
+    if (!move.r[0] && !move.r[1]) return { obj: this.item, r: move.r };
+    const obj = update(this.item, {
+      d_points: { [i]: { $set: move.start }, [j]: { $set: move.end } },
+    });
+    return { obj, r: move.r };
   }
 
   _move_point(tracker: ViewTracker, snap: Snap, p: Coordinate, i: number) {
@@ -276,40 +236,13 @@ export class updateWire implements SimpleAdd, MoveAdd, SimpleDrag, IsInside {
       };
     }
 
-    let old = this.item.d_points[i];
-    let point = this.item.d_points[i].slice();
-
-    // Restore the actual position (without snap)
-    if (tracker.a != null) {
-      point[0] = tracker.a[0];
-      point[1] = tracker.a[1];
-    }
-
-    // Perform the move
-    point = [point[0] + p[0], point[1] + p[1]];
-
-    // Save state for next time...
-    tracker.a = [point[0], point[1]];
-
-    // ... and snap
-    point = snap.snap(point);
-
-    let obj = this.item;
-    if (
-      point[0] !== this.item.d_points[i][0] ||
-      point[1] !== this.item.d_points[i][1]
-    ) {
-      obj = update(this.item, {
-        d_points: {
-          [i]: { $set: point },
-        },
-      });
-    }
-
-    // Return movement
+    const start = this.item.d_points[i];
+    const move = dragWirePoint(start, p, point => snap.snap(point), tracker.a ?? start);
+    tracker.a = move.raw;
+    if (!move.r[0] && !move.r[1]) return { obj: this.item, r: move.r };
     return {
-      obj: obj,
-      r: [old[0] - obj.d_points[i][0], old[1] - obj.d_points[i][1]],
+      obj: update(this.item, { d_points: { [i]: { $set: move.point } } }),
+      r: move.r,
     };
   }
 

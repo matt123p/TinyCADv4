@@ -1,9 +1,8 @@
-import { boardStartup, clearBoardOverride, panelPinned, pinBoardPanel, saveBoardStartup } from '../../io/boardDrawingMode';
 import { RouteReview } from './RouteReview';
 import type { OpenConnection } from '../../pcb/autoRoutePlan';
 import type { RoutingEdit } from '../../pcb/autoRouteCandidate';
 import type { BoardAirwire } from '../../pcb/boardAirwires';
-import { DrawingShelf, starterCard } from './DrawingShelf';
+import { FootprintLibraryPanel, starterCard } from './FootprintLibraryPanel';
 import { starterReviewedDevices } from '../../io/starterReviewedDevices';
 import { completePadConnection, padSignal, startPadConnection } from '../../pcb/padConnection';
 import type { PadSignal } from '../../pcb/padConnection';
@@ -12,7 +11,8 @@ import { validatedBoardPlacement } from '../../io/boardWorkspace';
 import { boardRectangle, resizeBoardRectangle } from '../../pcb/boardRectangle';
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+import { DrawingPosition, SheetTabLabel, SheetTabStrip } from '../toolbar/sheetTabStrip';
+import { Button, Text, ToggleButton, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
   Input, Menu, MenuItem, MenuDivider, MenuList, MenuPopover, Select,
   MenuTrigger, ToolbarButton, ToolbarDivider } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
@@ -88,8 +88,6 @@ import { dimensionText } from '../../pcb/boardAnnotations';
 import type { BoardDimension } from '../../pcb/boardAnnotations';
 import type { PlacementPreview } from './BoardCanvas';
 import BoardPlacementTray from './BoardPlacementTray';
-import FirstBoardGuide from './FirstBoardGuide';
-import { DeviceFootprintPreview } from '../projects/DeviceFootprintPreview';
 import BoardFabricationDialog from './BoardFabricationDialog';
 import BoardNetRulesDialog from './BoardNetRulesDialog';
 import BoardConnectionsDialog from './BoardConnectionsDialog';
@@ -169,7 +167,6 @@ export default function BoardWorkspace({
   onOpen,
   onProjectFolder,
   footprintsHost,
-  footprintsVisible,
   rightPanelHost,
   onShowFootprints,
   bottomPanelHeight,
@@ -177,7 +174,7 @@ export default function BoardWorkspace({
   manageClose,
   saveAllDisabled,
   activeCommands = true,
-  drawingFirst, onDrawingFirst, browserVisible, onBrowser,
+  splitBoard, toggleSplitBoard,
   probe,
   onProbe,
 }: BoardWorkspaceDocument & {
@@ -185,7 +182,6 @@ export default function BoardWorkspace({
   onOpen(): void;
   onProjectFolder?(): void;
   footprintsHost: HTMLDivElement | null;
-  footprintsVisible: boolean;
   rightPanelHost?: HTMLElement | null;
   onShowFootprints(): void;
   bottomPanelHeight: number;
@@ -193,10 +189,8 @@ export default function BoardWorkspace({
   manageClose?: boolean;
   saveAllDisabled?: boolean;
   activeCommands?: boolean;
-  drawingFirst?: boolean;
-  onDrawingFirst?(active: boolean): void;
-  browserVisible?: boolean;
-  onBrowser?(visible: boolean): void;
+  splitBoard?: boolean;
+  toggleSplitBoard?(): void;
 }) {
   const [board, setBoard] = useState(session.board);
   React.useEffect(() => session.subscribeChange(() => setBoard(session.board)), [session]);
@@ -226,36 +220,11 @@ export default function BoardWorkspace({
   const [placing, setPlacing] = useState<{ id: string; source: BoardDocument; draft?: BoardDocument }>();
   const placementTool = placing?.source === board ? placing.id : undefined;
   const placementBoard = placementTool && placing.draft || board;
-  const [shelfClosed, setShelfClosed] = useState(false);
-  const [startup, setStartup] = useState(boardStartup);
-  function chooseStartup(value: typeof startup) {
-    if (!saveBoardStartup(value)) {
-      setError('Startup preference unavailable. You can still switch the layout in this window.');
-      return;
-    }
-    clearBoardOverride();
-    setStartup(value);
-  }
-  const [details, setDetails] = useState(() => drawingFirst && panelPinned('objects'));
-  const [pinned, setPinned] = useState(() => ({
-    layers: panelPinned('layers'), files: panelPinned('files'), objects: panelPinned('objects'),
-  }));
-  function togglePin(panel: keyof typeof pinned) {
-    const pin = !pinned[panel];
-    pinBoardPanel(panel, pin);
-    setPinned({ ...pinned, [panel]: pin });
-    if (pin) {
-      if (panel === 'layers') setLayersOpen(true);
-      if (panel === 'files') onBrowser(true);
-      if (panel === 'objects') openBoardList('components');
-    }
-  }
   const [showConnections, setShowConnections] = useState(false);
   const [proposal, setProposal] = useState<RoutingEdit>();
-  const [initialWire, setInitialWire] = useState<OpenConnection>();
   const [focusNet, setFocusNet] = useState<string>();
   const restoreFocus = React.useRef<() => void>();
-  const [layersOpen, setLayersOpen] = useState(() => panelPinned('layers'));
+  const [layersOpen, setLayersOpen] = useState(() => window.innerWidth >= 1100);
   const [loadPart, setLoadPart] = useState(false);
   const pickNumber = React.useRef(0);
   const rectangle = useMemo(() => boardRectangle(board), [board]);
@@ -314,8 +283,10 @@ export default function BoardWorkspace({
   const routeBoard = padStart?.original === board ? padStart.draft : board;
   const [routeSource, setRouteSource] = useState<string>();
   const routeToggle = React.useRef<HTMLButtonElement>(null);
-  const routeLayerControl = React.useRef<HTMLSelectElement>(null);
+  const routeLayerControl = React.useRef<HTMLDivElement>(null);
   const [selectedRouteId, setSelectedRouteId] = useState('');
+  const selectedRoutes = useMemo(() => new Set(selectedRouteId ? [...routeGroup, selectedRouteId] : routeGroup),
+    [routeGroup, selectedRouteId]);
   const boardCanvas = React.useRef<BoardCanvasHandle>(null);
   const [pickingObjects, setPickingObjects] = useState(false);
   const [objectPick, setObjectPick] = useState<BoardPick>();
@@ -391,7 +362,7 @@ export default function BoardWorkspace({
   }, []);
   const fillPaused = bottomView === 'checks' || camOpen;
   const fillPending = derive && derived?.board !== board && Boolean(
-    drawingFirst && board.footprints?.length && board.nets?.length ||
+    board.footprints?.length && board.nets?.length ||
       board.zones?.length ||
       board.jumpers?.length ||
       (board.footprints?.length &&
@@ -399,7 +370,8 @@ export default function BoardWorkspace({
   );
   const [route, setRoute] = useState<ManualRoute['path']>([]);
   const [routeBend, setRouteBend] = useState<RouteBend>('straight-first');
-  const [layer, setLayer] = useState<CopperLayer['id']>('top');
+  const [preferredLayer, setLayer] = useState<CopperLayer['id']>('top');
+  const layer = hasBottomCopper ? preferredLayer : 'top';
   const [trackWidth, setTrackWidth] = useState('0.25');
   const [widthPreset, setWidthPreset] = useState<WidthPreset>('preferred');
   const [viaStyle, setViaStyle] = useState<ViaStyle>('compact');
@@ -415,25 +387,20 @@ export default function BoardWorkspace({
     routeStart?: BoardContextTarget['routeStart'];
     polygon?: { target: CopperObject; at: BoardPoint; handle: number };
   }>();
+  const [footprintSearch, setFootprintSearch] = useState({ library: '', unplaced: '' });
   const footprintTabId = React.useId();
-  const [footprintTab, setFootprintTab] = useState<'unplaced' | 'library'>('unplaced');
-  const [libraryFootprintId, setLibraryFootprintId] = useState('');
-  const libraryFootprint = board.footprintDefinitions?.find(({ id }) => id === libraryFootprintId);
+  const [footprintTab, setFootprintTab] = useState<'unplaced' | 'library'>(() =>
+    (board.components?.length ?? 0) > (board.footprints?.length ?? 0) ? 'unplaced' : 'library');
   const [showRulers, setShowRulers] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const viewSettings = board.viewSettings ?? defaultBoardViewSettings;
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [guideStep, setGuideStep] = useState(0);
-  const guideToggle = React.useRef<HTMLButtonElement>(null);
-  const guideReturnFocus = React.useRef<HTMLButtonElement>(null);
-  const placementSearch = React.useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   React.useEffect(() => {
     if (!probe || handledProbes.has(probe)) return;
-    if (drawingFirst) handledProbes.add(probe);
-    if (drawingFirst && probe.placementQueue?.length) {
+    handledProbes.add(probe);
+    if (probe.placementQueue?.length) {
       const id = probe.placementQueue[0];
       const part = session.board.components?.find(c => c.id === id);
       if (session.board.footprints?.some(f => f.componentId === id)) {
@@ -441,10 +408,6 @@ export default function BoardWorkspace({
         boardCanvas.current?.fit(geometry?.features.find(f => f.id === id)?.pads.map(p => p.position));
       } else if (part?.deviceId) void pickPart(id);
       else setError('Choose a package with Match pins.');
-      return;
-    }
-    if (probe.placementQueue?.length) {
-      startSequentialPlacement(probe.placementQueue);
       return;
     }
     setSequentialPlacement(false);
@@ -653,9 +616,8 @@ export default function BoardWorkspace({
     }
     else {
       cancelPlacement();
-      // In the previous layout a route needs a visible net selector even
-      // when the bottom pane was showing the last object's properties.
-      if (!drawingFirst && !start && board.nets?.length) openBoardList('netlist');
+      setShowConnections(false);
+      if (!start && board.nets?.length) openBoardList('netlist');
       const startLayer = start?.layerId ?? layer;
       setLayer(startLayer);
       setLayerVisible(startLayer === 'top' ? 'F.Cu' : 'B.Cu', true);
@@ -697,7 +659,6 @@ export default function BoardWorkspace({
         selectArea([], [], false);
         setRoutingMode(true, { netId: start.netId, label: component.label + '.' + pad.label, layerId: side, position });
         setPadStart({ source: signal, draft: start.board, original: board });
-        setDetails(false);
         return;
       }
       if (side !== layer) throw new Error('Change the track layer before joining this pad.');
@@ -741,7 +702,7 @@ export default function BoardWorkspace({
       setRoute(next);
       if (!reroute && targetNet && targetNet === selectedNet) completed = next;
     }
-    if (drawingFirst && targetNet && !reroute) {
+    if (targetNet && !reroute) {
       try {
         const connection = completePadConnection(board, routeBoard, selectedNet, padStart?.source, undefined, targetNet);
         await finishRoute([...route, ...points.map(position => ({ position, layer }))], connection);
@@ -772,18 +733,18 @@ export default function BoardWorkspace({
   }
 
   function changeRouteLayer(next: CopperLayer['id']) {
+    setLayerVisible(next === 'top' ? 'F.Cu' : 'B.Cu', true);
     if (next === layer) return;
-    const last = route[route.length - 1];
+    const last = routing && route.at(-1);
     if (last) setRoute([...route, { ...last, layer: next }]);
     setLayer(next);
-    setLayerVisible(next === 'top' ? 'F.Cu' : 'B.Cu', true);
   }
 
   const worker = React.useRef<ReturnType<typeof createBoardWorker>>();
   const activeCopperJob = React.useRef<NonNullable<typeof worker.current>>();
   type RouteClearance = Awaited<ReturnType<ReturnType<typeof createBoardWorker>['routeClearance']>>;
   const destination = useMemo(() => {
-    if (!hoverPad || !drawingFirst || !routing || !route.length || reroute) return;
+    if (!hoverPad || !routing || !route.length || reroute) return;
     const { component, pad } = hoverPad;
     const position = geometry.features.find(f => f.id === component)?.pads.find(p => p.id === pad)?.position;
     try {
@@ -793,7 +754,7 @@ export default function BoardWorkspace({
     } catch {
       return undefined;
     }
-  }, [hoverPad, drawingFirst, routing, route.length, reroute, geometry, board, routeBoard, selectedNet, padStart]);
+  }, [hoverPad, routing, route.length, reroute, geometry, board, routeBoard, selectedNet, padStart]);
   const previewBoard = destination?.board ?? routeBoard;
   const previewNet = destination?.netId ?? selectedNet;
   const clearanceInput = useMemo(() => ({ previewBoard, previewNet, routeWidth, reroute }), [previewBoard, previewNet, routeWidth, reroute]);
@@ -1007,6 +968,8 @@ export default function BoardWorkspace({
   }
 
   function selectComponent(componentId: string, padId?: string) {
+    setShowConnections(false);
+    if (focusNet) focusSignal();
     setObjectPick(undefined);
     setCopperSelection(undefined);
     setHoveredObject(undefined);
@@ -1032,6 +995,7 @@ export default function BoardWorkspace({
   }
 
   function selectArea(componentIds: string[], routeIds: string[], append: boolean) {
+    if (focusNet) focusSignal();
     setObjectPick(undefined);
     setCopperSelection(undefined);
     setHoveredObject(undefined);
@@ -1153,7 +1117,6 @@ export default function BoardWorkspace({
     const netId = board.nets?.some(({ id }) => id === selectedNet) ? selectedNet : board.nets?.[0]?.id ?? '';
     // Keep the simple hole gesture on the canvas. Area and jumper tools
     // need their net, layer or shape controls before the first click.
-    if (drawingFirst && kind !== 'hole') setDetails(true);
     setCopperDrawing({ kind, shape, points: [], layerId, netId });
     requestAnimationFrame(() => boardCanvas.current?.focus());
   }
@@ -1304,7 +1267,6 @@ export default function BoardWorkspace({
     selectArea([], [], false);
     setPickingObjects(false);
     setBottomView('selection');
-    if (drawingFirst) setDetails(true);
     setTextDrawing({
       kind: 'text', layer: textLayer, text: '', at: { x: 0, y: 0 }, sizeNm: { x: 650_000, y: 1_000_000 },
       strokeNm: 150_000, rotationMicrodegree: 0, visible: true, filled: false,
@@ -1405,7 +1367,7 @@ export default function BoardWorkspace({
   }
 
   function showBoardChecks() {
-    setDetails(true);
+    setShowConnections(false);
     setBottomView('checks');
     setChecksRun((value) => value + 1);
   }
@@ -1413,7 +1375,7 @@ export default function BoardWorkspace({
   function openBoardList(view: 'components' | 'netlist') {
     setHoveredObject(undefined);
     setHoveredNet('');
-    setDetails(true);
+    setShowConnections(false);
     setIdleBottomView(view);
     setBottomView(view);
   }
@@ -1467,8 +1429,7 @@ export default function BoardWorkspace({
     }
   }, [board, trackEdit]);
 
-  async function applyTrackEdit() {
-    const action = trackEditPreview?.action;
+  async function applyTrackEdit(action = trackEditPreview?.action) {
     if (!action) return;
     await runCopperJob(
       (job) => job.editTrack(board, action),
@@ -1663,7 +1624,7 @@ export default function BoardWorkspace({
     finishDrawingAction();
     const ticket = ++pickNumber.current;
     setLoadPart(true);
-    setDetails(false);
+    setShowConnections(false);
     try {
       let id = key;
       let draft: BoardDocument;
@@ -1686,7 +1647,10 @@ export default function BoardWorkspace({
       setY(mm(origin.y));
       setPlacing({ id, source: board, draft });
       boardCanvas.current?.focus();
-      if (drop) await commitPlacement(id, { positionNm: drop, side: 'top', rotationMicrodegree: 0 }, draft);
+      if (drop) {
+        // The placement fields still describe the previous selection in this render.
+        await commitPlacement(id, { positionNm: drop, rotationMicrodegree: 0, side: 'top' }, draft, false);
+      }
     } catch (failure) {
       if (ticket === pickNumber.current) setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -1776,7 +1740,8 @@ export default function BoardWorkspace({
     }
   }
 
-  async function commitPlacement(id: string, placement: FootprintPlacement, draft?: BoardDocument) {
+  async function commitPlacement(id: string, placement: FootprintPlacement, draft?: BoardDocument,
+    advanceQueue = sequentialPlacement) {
     setBusy(true);
     setError('');
     try {
@@ -1789,7 +1754,7 @@ export default function BoardWorkspace({
       setY(mm(placement.positionNm.y));
       setRotation(mm(placement.rotationMicrodegree));
       setSide(placement.side);
-      if (sequentialPlacement) {
+      if (advanceQueue) {
         const remaining = queue.filter(item => item !== id);
         setPlacementQueue(remaining);
         if (remaining.length) {
@@ -1876,7 +1841,7 @@ export default function BoardWorkspace({
     if (session.dirty) setConfirmDiscard(true);
     else onClose();
   }
-  const routeDisabled = !routing && (busy || !!copperDrawing || (!board.nets?.length && !drawingFirst));
+  const routeDisabled = !routing && (busy || !!copperDrawing);
   const checksDisabled = busy || routing || !geometry;
   const textDisabled = !textDrawing && (!canPickObjects || !textLayers.some((id) => pickableLayers.has(id)));
   const boardCommands: { title: string; items: (MenuAction | null | false)[] }[] = [
@@ -1952,7 +1917,7 @@ export default function BoardWorkspace({
   const commandMenus = !nativeBoardMenus && boardCommands.map(({ title, items }) => (
     <Menu key={title}>
       <MenuTrigger disableButtonEnhancement>
-        {drawingFirst ? <MenuItem>{title}</MenuItem> : <ToolbarButton appearance="subtle">{title}</ToolbarButton>}
+        <ToolbarButton appearance="subtle">{title}</ToolbarButton>
       </MenuTrigger>
       <MenuPopover>
         <MenuList>
@@ -2090,20 +2055,19 @@ export default function BoardWorkspace({
     boardMenuItems.push({ key: 'delete', text: t('toolbar.contextMenu.delete') });
 
   const footprintPanel = <>
-    <LibraryBrowserHeader>
-      <div className="editor-side-panel-header">
-        <LibrarySourceTabs label="Footprints" selected={footprintTab} onSelect={setFootprintTab}
-          sources={[
-            { value: 'unplaced', id: footprintTabId + '-unplaced-tab', panelId: footprintTabId + '-unplaced', label: 'Unplaced' },
-            { value: 'library', id: footprintTabId + '-library-tab', panelId: footprintTabId + '-library', label: 'Library' },
-          ]} />
-      </div>
+    <LibraryBrowserHeader value={footprintSearch[footprintTab]}
+      placeholder={footprintTab === 'library' ? 'Search footprints' : 'Search unplaced components'}
+      onChange={value => setFootprintSearch({ ...footprintSearch, [footprintTab]: value })}>
+      <LibrarySourceTabs label="Footprints" selected={footprintTab} onSelect={setFootprintTab}
+        sources={[
+          { value: 'unplaced', id: footprintTabId + '-unplaced-tab', panelId: footprintTabId + '-unplaced', label: 'Unplaced' },
+          { value: 'library', id: footprintTabId + '-library-tab', panelId: footprintTabId + '-library', label: 'Library' },
+        ]} />
     </LibraryBrowserHeader>
     <div role="tabpanel" id={footprintTabId + '-unplaced'} aria-labelledby={footprintTabId + '-unplaced-tab'}
       className="pcb-panel-scroll" hidden={footprintTab !== 'unplaced'}>
       <BoardPlacementTray
-        parts={unplaced}
-        searchInput={placementSearch}
+        search={footprintSearch.unplaced} parts={unplaced}
         devices={board.deviceDefinitions ?? []}
         definitions={board.footprintDefinitions ?? []}
         selected={selected}
@@ -2115,11 +2079,7 @@ export default function BoardWorkspace({
           ? 'Link project circuit…' : 'Import schematic or netlist…'}
         sourceDisabled={circuitRefreshBlocked}
         onSource={circuitSource ? () => { void refreshCircuit(); } : () => setCircuitSourceOpen(true)}
-        onGuide={drawingFirst ? undefined : (button) => {
-          guideReturnFocus.current = button;
-          setGuideOpen(true);
-          openBoardTools();
-        }}
+        onMatch={matchDevice}
         onSelect={selectComponent}
         onPlace={armPlacement}
         onToggle={(id) =>
@@ -2135,52 +2095,19 @@ export default function BoardWorkspace({
     </div>
     <div role="tabpanel" id={footprintTabId + '-library'} aria-labelledby={footprintTabId + '-library-tab'}
       className="pcb-panel-scroll" hidden={footprintTab !== 'library'}>
-      <Button size="small" onClick={() => window.dispatchEvent(new Event(editFootprintLibrary))}>Footprint editor…</Button>
-      {!!board.footprintDefinitions?.length && (
-        <label className="pcb-library-choice">
-          Board footprints
-          <Select value={libraryFootprintId} onChange={(event) => setLibraryFootprintId(event.target.value)}>
-            <option value="">Choose a footprint</option>
-            {board.footprintDefinitions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </Select>
-        </label>
-      )}
-      {libraryFootprint && <DeviceFootprintPreview footprint={libraryFootprint} selected="" />}
+      <FootprintLibraryPanel query={footprintSearch.library} board={board} disabled={busy || routing || measuring || sequentialPlacement}
+        onPick={key => void pickPart(key)} onEdit={() => window.dispatchEvent(new Event(editFootprintLibrary))} />
     </div>
   </>;
 
   const routeNetName = routeBoard.nets?.find(({ id }) => id === selectedNet)?.name;
-  const canStartOnCopper = (board.tracks?.length || board.vias?.length ||
-    geometry?.features.some(({ pads }) => pads.some(({ netId }) => !!netId)));
   const routeControls = routing && (
     <fieldset className="pcb-route-controls" aria-label="Route controls" disabled={busy}>
       <div className="pcb-route-bar">
         <div className="pcb-route-instruction" role="status">
           <strong>{route.length && routeNetName ? [routeSource, routeNetName].filter(Boolean).join(' · ') : 'Route track'}</strong>
-          <span>{route.length
-            ? drawingFirst ? 'Click a pad to finish · Click the board to bend · Backspace removes a bend' :
-              'Click same-net copper to finish, or click the board to add a corner.'
-            : drawingFirst ? 'Choose the first pad.'
-            : canStartOnCopper ? 'Click a pad, via, or track to start.'
-              : 'Place a component with connected pads to start on copper.'}</span>
         </div>
         <div className="pcb-route-fields">
-          <label>
-            Route layer
-            <Select
-              ref={routeLayerControl}
-              value={layer}
-              onChange={(event) =>
-                changeRouteLayer(event.target.value as CopperLayer['id'])
-              }
-            >
-              {board.copperLayers.map(({ id }) => (
-                <option key={id} value={id}>
-                  {id === 'top' ? 'Top' : 'Bottom'}
-                </option>
-              ))}
-            </Select>
-          </label>
           <label>
             Track width preset
             <Select value={widthPreset} onChange={(event) => {
@@ -2275,7 +2202,7 @@ export default function BoardWorkspace({
             {route.length
               ? 'Last point at X ' + mm(route.at(-1).position.x) +
                 ' mm, Y ' + mm(route.at(-1).position.y) + ' mm.'
-              : 'Choose a starting point.'}
+              : 'No waypoints'}
           </p>
         </details>
       </details>
@@ -2378,38 +2305,6 @@ export default function BoardWorkspace({
                 </Select>
               </label>
               </div>}
-            {pickingObjects && <p role="status">Click the board to list objects under the pointer.</p>}
-            {guideOpen && boardToolsOpen && (
-              <FirstBoardGuide
-                step={guideStep}
-                onStepChange={setGuideStep}
-                onClose={() => {
-                  setGuideOpen(false);
-                  (guideReturnFocus.current?.isConnected ? guideReturnFocus.current : guideToggle.current)?.focus();
-                }}
-                onUpdate={() => setCircuitSourceOpen(true)}
-                onOutline={() => setProfileDialog('outline')}
-                onFabrication={() => setFabricationOpen(true)}
-                onPlacement={() => {
-                  setFootprintTab('unplaced');
-                  onShowFootprints();
-                  requestAnimationFrame(() => placementSearch.current?.focus());
-                }}
-                onRouting={() => setRoutingMode(true)}
-                onChecks={showBoardChecks}
-                onPreview={() => setCamOpen(true)}
-                components={board.components?.length ?? 0}
-                unplaced={unplaced.length}
-                withoutDevices={unplaced.length - placeable.size}
-                hasNets={!!board.nets?.length}
-                routing={routing}
-                measuring={measuring}
-                busy={busy}
-                dirty={session.dirty}
-                geometryAvailable={!!geometry}
-              />
-            )}
-
             {measuring && (
               <div>
                 <p role="status">
@@ -2423,8 +2318,8 @@ export default function BoardWorkspace({
                       ).toFixed(3) +
                       ' mm'
                     : measurement.length === 1
-                    ? 'Pick the end point.'
-                    : 'Pick the start point.'}
+                    ? 'End point'
+                    : 'Start point'}
                 </p>
                 {measurement.length === 2 && (
                   <Button size="small" disabled={busy} onClick={() => addDimension(measurement)}>
@@ -2466,7 +2361,6 @@ export default function BoardWorkspace({
             {trackEdit && (
               <fieldset>
                 <legend>{trackEdit.action.kind === 'drag' ? 'Drag segment' : 'Move corner'}</legend>
-                <p>Drag the handle on the board or enter coordinates.</p>
                 <label>
                   Handle X (mm)
                   <Input size="small" value={trackEdit.x} disabled={busy}
@@ -2636,14 +2530,14 @@ export default function BoardWorkspace({
 
   return (
     <section
-      className="circuit-container pcb-workspace" data-drawing-first={drawingFirst || undefined}
+      className="circuit-container pcb-workspace"
       aria-label="PCB layout"
       onKeyDown={(event) => {
         const target = event.target as Element;
         if (event.defaultPrevented ||
             (!event.currentTarget.contains(target) && !footprintsHost?.contains(target) &&
               !rightPanelHost?.contains(target))) return;
-        if (drawingFirst && !busy && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        if (!busy && !event.ctrlKey && !event.metaKey && !event.altKey &&
             !target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')) {
           if (event.key === 'Backspace' && routing && route.length > 1) {
             event.preventDefault();
@@ -2790,33 +2684,16 @@ export default function BoardWorkspace({
           </EditorFileMenu>
         )}
         {process.env.TARGET_SYSTEM === 'electron' && <EditorNewMenu />}
-        {!drawingFirst && commandMenus}
-        {drawingFirst && <>
-          <ToolbarButton aria-pressed={!placementTool && !routing && !copperDrawing && !textDrawing}
-            onClick={finishDrawingAction}>{t('pcbDrawing.select')}</ToolbarButton>
-          <ToolbarButton onClick={() => {
-            finishDrawingAction();
-            setDetails(false);
-            setShowConnections(false);
-            setShelfClosed(false);
-            requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.pcb-shelf input')?.focus());
-          }}>{t('pcbDrawing.part')}</ToolbarButton>
-          <ToolbarButton ref={routeToggle} aria-pressed={routing} disabled={routeDisabled}
-            onClick={() => setRoutingMode(!routing)}>{routing ? t('pcbDrawing.cancelTrack') : t('pcbDrawing.track')}</ToolbarButton>
-          <ToolbarButton disabled={!canPickObjects && copperDrawing?.kind !== 'hole'}
-            aria-pressed={copperDrawing?.kind === 'hole'} onClick={() => startCopperDrawing('hole', 'round-hole')}>{t('pcbDrawing.hole')}</ToolbarButton>
-          <ToolbarButton disabled={busy} onClick={() => setProfileDialog('outline')}>{t('pcbDrawing.size')}</ToolbarButton>
-          <ToolbarDivider />
-        </>}
+        {commandMenus}
         <EditorSaveButton disabled={busy} onClick={() => { void save(); }} />
         {manageClose && activeCommands && <EditorSaveAllButton disabled={busy || saveAllDisabled} />}
-        {!drawingFirst && session.canSaveAs && <EditorSaveButton saveAs label="Save As…" disabled={busy}
+        {session.canSaveAs && <EditorSaveButton saveAs label="Save As…" disabled={busy}
           onClick={() => { void save(true); }} />}
         <ToolbarDivider />
         <EditorHistoryControls compactLabels canUndo={!busy && session.canUndo} canRedo={!busy && session.canRedo}
           onUndo={() => edit(session.undo)} onRedo={() => edit(session.redo)} />
         <ToolbarDivider />
-        {!drawingFirst && <ToolbarButton
+        <ToolbarButton
           ref={routeToggle}
           aria-pressed={routing}
           className={routing ? 'pcb-active-tool' : undefined}
@@ -2825,11 +2702,11 @@ export default function BoardWorkspace({
           onClick={() => setRoutingMode(!routing)}
         >
           {routing ? 'Cancel route' : 'Route track'}
-        </ToolbarButton>}
+        </ToolbarButton>
         <Menu>
           <MenuTrigger disableButtonEnhancement>
             <ToolbarButton icon={<ChevronDownRegular />} data-active-pcb-tool={textDrawing ? 'text' : copperDrawing?.kind}
-              className={copperDrawing || textDrawing ? 'pcb-active-tool' : undefined}>{drawingFirst ? t('pcbDrawing.draw') : 'Draw'}</ToolbarButton>
+              className={copperDrawing || textDrawing ? 'pcb-active-tool' : undefined}>Draw</ToolbarButton>
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
@@ -2851,45 +2728,19 @@ export default function BoardWorkspace({
         </Menu>
         <ToolbarDivider />
         <ToolbarButton className="pcb-fit-board" disabled={!geometry} onClick={() => boardCanvas.current?.fit()}>
-          {drawingFirst ? t('pcbDrawing.fit') : 'Fit board'}
+          Fit board
         </ToolbarButton>
         <ToolbarButton disabled={checksDisabled} title={checkSummary} aria-label="Check board"
           icon={<CheckmarkCircleRegular />} onClick={showBoardChecks}>
-          {drawingFirst ? lastCheck && lastCheck.revision !== board.revision ? t('pcbDrawing.recheck') : t('pcbDrawing.check') : 'Check board'}
+          {lastCheck && lastCheck.revision !== board.revision ? t('pcbDrawing.recheck') : 'Check board'}
         </ToolbarButton>
-        {drawingFirst && <>
-          <ToolbarButton disabled={busy || routing || !geometry} onClick={() => setCamOpen(true)}>{t('pcbDrawing.make')}</ToolbarButton>
-          <ToolbarButton aria-pressed={showConnections && !details && !routing} disabled={busy} onClick={() => {
-            finishDrawingAction();
-            setDetails(false);
-            setInitialWire(undefined);
-            setShowConnections(details || !showConnections);
-          }}>{t('pcbDrawing.connections')}</ToolbarButton>
-        </>}
         <Menu>
           <MenuTrigger disableButtonEnhancement>
-            <ToolbarButton ref={guideToggle} aria-label="More PCB commands" icon={<MoreHorizontalRegular />} />
+            <ToolbarButton aria-label="More PCB commands" icon={<MoreHorizontalRegular />} />
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
-              {drawingFirst && <>
-                <MenuItem onClick={() => setDetails(!details)}>{details ? t('pcbDrawing.hideDetails') : t('pcbDrawing.details')}</MenuItem>
-                <MenuItem onClick={() => openBoardList('components')}>Objects</MenuItem>
-                <MenuItem onClick={() => onBrowser(!browserVisible)}>{browserVisible ? 'Hide browser' : 'Files and libraries'}</MenuItem>
-                <MenuItem onClick={() => setLayersOpen(!layersOpen)}>{layersOpen ? 'Hide layers' : 'Layers'}</MenuItem>
-                <Menu>
-                  <MenuTrigger disableButtonEnhancement><MenuItem>Pin panels</MenuItem></MenuTrigger>
-                  <MenuPopover><MenuList>
-                    {(['objects', 'files', 'layers'] as const).map(panel => (
-                      <MenuItem key={panel} onClick={() => togglePin(panel)}>
-                        {pinned[panel] ? 'Unpin ' : 'Pin '}{panel === 'files' ? 'files and libraries' : panel}
-                      </MenuItem>
-                    ))}
-                  </MenuList></MenuPopover>
-                </Menu>
-                <MenuDivider />
-              </>}
-              {drawingFirst && commandMenus}
+              <MenuItem onClick={() => setLayersOpen(!layersOpen)}>{layersOpen ? 'Hide layers' : 'Layers'}</MenuItem>
               <MenuItem disabled={!geometry || (!routeSelection && !selectedFeatures.length && !routeGroup.length)}
                 onClick={fitSelection}>Fit selection</MenuItem>
               <MenuItem disabled={busy || routing || !!copperDrawing} onClick={() => {
@@ -2909,41 +2760,14 @@ export default function BoardWorkspace({
               <MenuItem className="pcb-overflow-view" onClick={() => setShowRulers(!showRulers)}>
                 {showRulers ? 'Hide rulers' : 'Show rulers'}
               </MenuItem>
-              <MenuDivider />
-              <MenuItem disabled={busy || !!trackEdit || !!deletionDraft || !!cleanup || !!textEditor}
-                onClick={() => {
-                  finishDrawingAction();
-                  setShowConnections(false);
-                  setDetails(false);
-                  setGuideOpen(false);
-                  onDrawingFirst?.(!drawingFirst);
-                  requestAnimationFrame(() => boardCanvas.current?.focus());
-                }}>
-                {drawingFirst ? 'Previous PCB layout' : 'Drawing-first preview'}
-              </MenuItem>
-              <Menu>
-                <MenuTrigger disableButtonEnhancement><MenuItem>PCB startup layout</MenuItem></MenuTrigger>
-                <MenuPopover><MenuList>
-                  <MenuItem disabled={startup === 'drawing'} onClick={() => chooseStartup('drawing')}>
-                    Use drawing preview at startup
-                  </MenuItem>
-                  <MenuItem disabled={startup === 'previous'} onClick={() => chooseStartup('previous')}>
-                    Use previous layout at startup
-                  </MenuItem>
-                  {startup !== 'previous' && <MenuItem disabled={startup === 'previous-once'}
-                    onClick={() => chooseStartup('previous-once')}>Use previous layout once</MenuItem>}
-                </MenuList></MenuPopover>
-              </Menu>
-              {!drawingFirst && <MenuItem onClick={() => {
-                guideReturnFocus.current = guideToggle.current;
-                setGuideOpen(true);
-                openBoardTools();
-              }}>First board guide</MenuItem>}
             </MenuList>
           </MenuPopover>
         </Menu>
-
-        {!drawingFirst && <div className="pcb-toolbar-view">
+        <ToolbarButton aria-pressed={showConnections && !routing} disabled={busy} onClick={() => {
+          finishDrawingAction();
+          setShowConnections(!showConnections);
+        }}>{t('pcbDrawing.connections')}</ToolbarButton>
+        <div className="pcb-toolbar-view">
           <ViewToolbarControls
             canZoomIn={!!geometry}
             canZoomOut={!!geometry}
@@ -2951,7 +2775,7 @@ export default function BoardWorkspace({
             onZoom={(direction) => boardCanvas.current?.zoom(direction)}
             onToggleRulers={() => setShowRulers(!showRulers)}
           />
-        </div>}
+        </div>
       </EditorToolbar>
 
       <Dialog open={confirmDiscard} onOpenChange={(_, { open }) => setConfirmDiscard(open)}>
@@ -3005,11 +2829,10 @@ export default function BoardWorkspace({
         onApply={(candidate) => {
           if (session.board !== board) throw new Error('The board changed. Review the circuit again.');
           setBoard(session.commit({ ...candidate, revision: board.revision }));
-          if (!drawingFirst) openBoardList('netlist');
-          else {
-            if (projectCircuit) setCircuitStatus('Circuit applied · Save to keep changes');
-            setDetails(false);
-          }
+          openBoardList('netlist');
+          setFootprintTab('unplaced');
+          onShowFootprints();
+          if (projectCircuit) setCircuitStatus('Circuit applied');
         }}
         onClose={() => setCircuitSourceOpen(false)} />}
       {referencesOpen && <Dialog open onOpenChange={(_, { open }) => setReferencesOpen(open)}>
@@ -3050,7 +2873,14 @@ export default function BoardWorkspace({
         <BoardConnectionsDialog
           board={board}
           selected={selected}
-          onCommit={(candidate) => setBoard(session.commit(candidate))}
+          onCommit={(candidate) => {
+            setBoard(session.commit(candidate));
+            if ((candidate.components?.length ?? 0) > (board.components?.length ?? 0)) {
+              setFootprintTab('unplaced');
+              setFootprintSearch(current => ({ ...current, unplaced: '' }));
+              onShowFootprints();
+            }
+          }}
           onClose={() => setConnectionsOpen(false)}
         />
       )}
@@ -3147,8 +2977,8 @@ export default function BoardWorkspace({
           }
         />
       )}
-      {rightPanelHost && (!drawingFirst || layersOpen || boardTools) && createPortal(<>
-        <BoardLayersPanel layers={availableLayers} hidden={hiddenLayers} locked={lockedLayers}
+      {rightPanelHost && (layersOpen || boardTools) && createPortal(<>
+        {layersOpen && <BoardLayersPanel layers={availableLayers} hidden={hiddenLayers} locked={lockedLayers}
           routeLayer={routing ? layer === 'top' ? 'F.Cu' : 'B.Cu' : undefined}
           artworkDisabled={busy || routing} onLock={(id, locked) => {
             const next = new Set(lockedLayers);
@@ -3172,7 +3002,7 @@ export default function BoardWorkspace({
             const hidden = defaultHiddenLayers();
             clearUnavailableSelection(hidden, lockedLayers);
             setHiddenLayers(hidden);
-          }} />
+          }} />}
         {boardTools}
       </>, rightPanelHost)}
       <Dialog open={artworkOpen} onOpenChange={(_, { open }) => setArtworkOpen(open)}>
@@ -3198,32 +3028,26 @@ export default function BoardWorkspace({
         </DialogSurface>
       </Dialog>
       <div className="pcb-content">
-        {!drawingFirst && circuitSource && <p className="pcb-editor-message" role="status">
-          {circuitSource}{circuitStatus ? ` · ${circuitStatus}` : ''}
-        </p>}
-        {!drawingFirst && lastCheck && lastCheck.revision !== board.revision && (
-          <p className="pcb-editor-message" role="status">{checkSummary}</p>
-        )}
         <div className="mid-container">
           {footprintsHost && createPortal(footprintPanel, footprintsHost)}
           <div className="main-content-area">
-          <EditorDrawingStack bottomHidden={drawingFirst && !details && !objectPick} bottomHeight={bottomPanelHeight} onBottomResize={onBottomPanelResize}
+          <EditorDrawingStack bottomHeight={bottomPanelHeight} onBottomResize={onBottomPanelResize}
             bottomLabel="Board properties" resizeLabel="Resize board properties"
             drawing={geometry ? (
             <div className="pcb-drawing-layout" data-routing={routing || undefined}>
-            {drawingFirst && <div className="pcb-action-line">
-              <strong>{loadPart ? 'Preparing part…' : placementTool ? 'Place ' + target?.reference :
+            <div className="pcb-action-line">
+              <Text size={200} weight="semibold">{loadPart ? 'Preparing part…' : placementTool ? 'Place ' + target?.reference :
                 routing ? t('pcbDrawing.track') : copperDrawing?.kind === 'hole' ? (copperDrawing.shape === 'slot' ? 'Slot' : t('pcbDrawing.hole')) :
-                textDrawing ? 'Text' : target?.reference ?? (layer === 'top' ? t('pcbDrawing.top') : t('pcbDrawing.bottom'))}</strong>
-              {error ? <span role="alert">{error}</span> :
-                <span role="status">{padHint && (canPickObjects || routing) ? padHint :
+                textDrawing ? 'Text' : target?.reference}</Text>
+              {error ? <Text size={200} role="alert">{error}</Text> :
+                <Text size={200} role="status" truncate>{padHint && (canPickObjects || routing) ? padHint :
                   routing ? [routeSource, routeNetName, layer === 'top' ? t('pcbDrawing.top') : t('pcbDrawing.bottom')].filter(Boolean).join(' · ') :
-                  placementTool ? 'Click to place · R rotates · F flips · Esc cancels' :
-                  copperDrawing?.shape === 'round-hole' ? 'Click for a 3 mm hole or drag to set the diameter' :
-                  textDrawing ? 'Click to add text' :
-                  target ? target.value : circuitStatus || (circuitSource ?? (appliedCircuit ? 'Snapshot' : t('pcbDrawing.standalone')))}</span>}
+                  target ? target.value : circuitStatus || (circuitSource ?? (appliedCircuit ? 'Snapshot' : t('pcbDrawing.standalone')))}</Text>}
+              {focusNet && <Button size="small" onClick={() => focusSignal()}>Exit focus</Button>}
               {focusNet && !routing && !placementTool && <Button size="small" disabled={busy}
                 onClick={() => setNetRulesOpen(true)}>Net rules…</Button>}
+              {toggleSplitBoard && <ToggleButton size="small" checked={!!splitBoard}
+                onClick={toggleSplitBoard}>Side by side</ToggleButton>}
               {projectCircuit && !routing && !placementTool && <Button size="small" disabled={busy}
                 onClick={() => setCircuitSourceOpen(true)}>{circuitStatus.startsWith('Snapshot') ? 'Reconnect' :
                   circuitSource ? 'Review circuit' : 'Link circuit'}</Button>}
@@ -3241,37 +3065,31 @@ export default function BoardWorkspace({
                   else void commitPlacement(selected, { ...selectedPlacement, side: next });
                 }}>{t('pcbDrawing.flip')}</Button>
               </>}
-              <Button className="pcb-fit-compact" size="small" appearance="subtle" onClick={() => boardCanvas.current?.fit()}>
-                {t('pcbDrawing.fit')}</Button>
-              <Button size="small" appearance="subtle" aria-pressed={details} onClick={() => setDetails(!details)}>
-                {details ? t('pcbDrawing.hideDetails') : t('pcbDrawing.details')}</Button>
-              {rectangle && <span>{mm(rectangle.width)} × {mm(rectangle.height)} mm</span>}
-            </div>}
-            {!drawingFirst && routeControls}
-            {!drawingFirst && !routing && !footprintsVisible && unplaced.length > 0 && (
-              <div className="pcb-start-actions">
-                <Button size="small" onClick={() => {
-                  setFootprintTab('unplaced');
-                  onShowFootprints();
-                  requestAnimationFrame(() => placementSearch.current?.focus());
-                }}>Show unplaced components ({unplaced.length})</Button>
-              </div>
-            )}
-            {!drawingFirst && placementTool && target && <div className="pcb-placement-instruction" role="status">
-              Placing {target.reference ?? 'component'}. Click the board to place. Press Escape to cancel.
-            </div>}
+            </div>
             <BoardCanvas
               board={board}
               geometry={geometry}
               canvasRef={boardCanvas}
+              renderSheetBar={(position, width, height) => (
+                <SheetTabStrip tabListLabel="Active copper layer" actions={
+                  <DrawingPosition position={position} size={mm(width) + ' \u00d7 ' + mm(height) + ' mm'} />
+                }>
+                  {board.copperLayers.map(({ id }) => (
+                    <SheetTabLabel key={id} role="tab" selected={layer === id} aria-selected={layer === id}
+                      aria-disabled={busy} tabIndex={layer === id ? 0 : -1}
+                      label={id === 'top' ? t('pcbDrawing.top') : t('pcbDrawing.bottom')}
+                      onClick={() => { if (!busy) changeRouteLayer(id); }}
+                      tabRef={layer === id ? routeLayerControl : undefined} />
+                  ))}
+                </SheetTabStrip>
+              )}
               onPick={pickingObjects && canPickObjects
                 ? (pick) => { setPickingObjects(false); setObjectPick(pick); } : undefined}
               hoveredObject={hoveredObject}
               selectedCopper={bottomView === 'selection' ? selectedCopper : undefined}
               onSelectCopper={selectCopperObject}
               onSelectArtwork={selectPickedObject}
-              drawingFirst={drawingFirst}
-              onResizeBoard={drawingFirst && rectangle && canPickObjects && pickableLayers.has('Edge.Cuts') ? corner => {
+              onResizeBoard={rectangle && canPickObjects && pickableLayers.has('Edge.Cuts') ? corner => {
                 edit(() => session.apply([{ type: 'replaceOutline', outline: resizeBoardRectangle(board, corner) }]));
               } : undefined}
               onMoveGraphic={moveGraphic}
@@ -3298,11 +3116,11 @@ export default function BoardWorkspace({
               group={groupSelection}
               selectedPad={selectedPad}
               selectedNet={focusNet || hoveredNet || selectedNet}
-              selectedRoutes={new Set([...routeGroup, ...(selectedRouteId ? [selectedRouteId] : [])])}
+              selectedRoutes={selectedRoutes}
               route={route}
               signalFocus={focusNet}
-              cameraKey={drawingFirst ? session : undefined}
-              proposal={drawingFirst && showConnections ? proposal : undefined}
+              cameraKey={session}
+              proposal={showConnections ? proposal : undefined}
               airwires={derivedResult?.airwires}
               zoneFills={derivedResult?.zones.fills}
               checkMarker={
@@ -3328,7 +3146,7 @@ export default function BoardWorkspace({
               placementActive={!busy && !routing && !measuring && !!placementTool && placementTool === target?.id}
               placementPreview={currentPlacementPreview()}
               onDropComponent={!busy && !routing && !measuring && !trackEdit && !deletionDraft && !cleanup && !copperDrawing && !textDrawing
-                ? (id, x, y) => drawingFirst ? void pickPart(id, canvasPosition(x, y)) : armPlacement(id, canvasPosition(x, y)) : undefined}
+                ? (id, x, y) => void pickPart(id, canvasPosition(x, y)) : undefined}
               onContextCommand={openBoardMenu}
               visibleCopper={visibleCopper}
               hiddenLayers={hiddenLayers}
@@ -3361,19 +3179,20 @@ export default function BoardWorkspace({
                   ? undefined
                   : (id) => toggleGroupComponent(id, true)
               }
-              onPadHint={drawingFirst ? (hint, component, pad) => {
+              onPadHint={(hint, component, pad) => {
                 setPadHint(hint);
                 setHoverPad(old => old?.component === component && old?.pad === pad ? old :
                   component && pad ? { component, pad } : undefined);
-              } : undefined}
-              onAirwire={drawingFirst && canPickObjects ? drawWire : undefined}
+              }}
+              onAirwire={canPickObjects ? drawWire : undefined}
               onPad={(componentId, id, position) => {
                 if (deletionDraft || cleanup) return;
                 if (measuring) measureAt(position);
                 else if (trackEdit) moveTrackHandle(position);
-                else if (drawingFirst && !reroute) drawFromPad(componentId, id, position);
+                else if (!reroute) drawFromPad(componentId, id, position);
                 else selectComponent(componentId, id);
               }}
+              onMoveTrack={action => void applyTrackEdit(action)}
               onRouteObject={(id, netId, point, wholeRoute) => {
                 if (routing || trackEdit || deletionDraft || cleanup) return;
                 setObjectPick(undefined);
@@ -3398,14 +3217,28 @@ export default function BoardWorkspace({
             <p role="alert">{layout.error}</p>
           )}>
             {objectPick ? <BoardPickPanel pick={objectPick}
-              onHover={setHoveredObject} onSelect={selectPickedObject} onClose={closeObjectPicker} /> : <>
+              onHover={setHoveredObject} onSelect={selectPickedObject} onClose={closeObjectPicker} /> :
+            showConnections && !routing && activeCommands && !placementTool && !copperDrawing && !textDrawing ?
+              <RouteReview board={board} session={session} source={circuitStamp}
+                wires={derivedResult?.airwires}
+                onPlace={id => {
+                  setShowConnections(false);
+                  if (placeable.has(id)) void pickPart(id);
+                  else matchDevice(id);
+                }}
+                onPreview={setProposal} onDraw={drawWire}
+                onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
+                onList={() => openBoardList('netlist')} onCheck={showBoardChecks} onClose={() => setShowConnections(false)} /> : <>
+              {routeControls}
               {bottomView === 'netlist' && (
                 <BoardNetlistPanel board={board} selectedNet={selectedNet} listModeMenu={listModeMenu}
                   onSelect={route.length || deletionDraft || cleanup ? undefined : (id) => {
                     setHoveredNet('');
+                    if (focusNet) focusSignal();
                     setSelectedNet(id);
                   }}
                   onHover={routing || deletionDraft || cleanup ? undefined : setHoveredNet}>
+                  {selectedNet && !focusNet && <Button size="small" onClick={() => focusSignal(selectedNet)}>Focus net</Button>}
                   {netSources.length > 0 && <details open key={selectedNet}>
                     <summary>Schematic net terminals</summary>
                     <ul aria-label="Schematic net terminals">
@@ -3554,12 +3387,7 @@ export default function BoardWorkspace({
                 />
               </div>}
               {copperDrawing && <section className="pcb-panel-scroll" aria-label={copperObjectLabels[copperDrawing.kind] + ' drawing'}>
-                <p>{copperDrawing.kind === 'jumper'
-                  ? 'Click the two jumper endpoints.'
-                  : copperDrawing.shape === 'polygon' ? 'Click to add points. Right-click to finish.'
-                  : copperDrawing.shape === 'round-hole' ? 'Drag from the centre to set the hole diameter.'
-                  : copperDrawing.shape === 'slot' ? 'Drag between the slot endpoints.'
-                  : 'Drag between opposite corners.'}</p>
+                <strong>{copperObjectLabels[copperDrawing.kind]}</strong>
                 {(copperDrawing.kind === 'zone' || copperDrawing.kind === 'jumper') && <label>
                   Net <Select value={copperDrawing.netId}
                     onChange={(event) => setCopperDrawing({ ...copperDrawing, netId: event.target.value })}>
@@ -3580,7 +3408,6 @@ export default function BoardWorkspace({
               {textDrawing && <div className="pcb-panel-scroll pcb-selection-properties">
                 <StylePanelLayout><StylePanelSection title="Place text">
                   <BoardTextFields item={textDrawing} layers={textLayers} pickableLayers={pickableLayers} onChange={setTextDrawing} />
-                  <p>Choose a layer, then click the board to enter text.</p>
                 </StylePanelSection></StylePanelLayout>
               </div>}
               {!textEditor && bottomView === 'selection' && boardTextIndex(selectedSilk) >= 0 && (
@@ -3600,9 +3427,6 @@ export default function BoardWorkspace({
                     <StylePanelSection title={copperObjectLabels[selectedCopper.kind]}>
                       <fieldset key={selectedCopper.kind + ':' + selectedCopper.id + ':' + board.revision} disabled={busy || routing}
                         aria-label={selectedCopper.label} style={{ border: 0, margin: 0, padding: 0 }}>
-                        {copperAreaGeometry(board, selectedCopper)?.kind === 'polygon' && (
-                          <p>Right-click an edge to add points or curves. Right-click a handle to delete it.</p>
-                        )}
                         {renderCopperProperties(selectedCopper)}
                       </fieldset>
                     </StylePanelSection>
@@ -3794,31 +3618,8 @@ export default function BoardWorkspace({
               )}
             </>}
           </EditorDrawingStack>
-          {drawingFirst && !details && !objectPick && (routing ? <div className="pcb-track-shelf">{routeControls}</div> :
-            showConnections && activeCommands && !placementTool && !copperDrawing && !textDrawing ?
-              <RouteReview initialWire={initialWire} onStarted={() => setInitialWire(undefined)} board={board} session={session} source={circuitStamp}
-                wires={derivedResult?.airwires}
-                onPlace={id => {
-                  setShowConnections(false);
-                  if (placeable.has(id)) void pickPart(id);
-                  else matchDevice(id);
-                }}
-                onPreview={setProposal} onDraw={drawWire}
-                onLocate={wire => boardCanvas.current?.fit([wire.start, wire.end])}
-                onList={() => openBoardList('netlist')} onCheck={showBoardChecks} onClose={() => setShowConnections(false)} /> :
-            <DrawingShelf board={board} collapsed={shelfClosed} onCollapse={setShelfClosed}
-              disabled={busy || !!trackEdit || !!deletionDraft || !!cleanup || !!textEditor}
-              focus={focusNet} onFocusNet={focusSignal} onProbe={onProbe}
-              wires={derivedResult?.airwires} onDraw={drawWire}
-              onAuto={wire => { setInitialWire(wire); setShowConnections(true); }}
-              onCompare={() => openBoardList('netlist')}
-              onPick={key => void pickPart(key)}
-              onLocate={id => { selectComponent(id); boardCanvas.current?.fit(geometry.features.find(f => f.id === id)?.pads.map(p => p.position)); }}
-              onMatch={matchDevice} />)}
-
           </div>
         </div>
-        {!drawingFirst && error && <p role="alert" className="pcb-editor-message">{error}</p>}
         {deriveError && (
           <p role="status">Connectivity preview unavailable. {deriveError}</p>
         )}

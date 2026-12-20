@@ -1,11 +1,29 @@
 import React from 'react';
-import { makeStyles, Tab, TabList, tokens } from '@fluentui/react-components';
+import { SearchRegular } from '@fluentui/react-icons';
+import { SidePanelToggle } from '../panel/SidePanelToggle';
+import { Input, makeStyles, Tab, TabList, tokens } from '@fluentui/react-components';
 
 const useStyles = makeStyles({
-  header: {
-    padding: '12px',
-    borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
-    backgroundColor: tokens.colorNeutralBackground1,
+  searchContainer: {
+    position: 'relative',
+    display: 'flex',
+    marginBottom: '12px',
+    gap: '4px',
+  },
+  searchIcon: {
+    position: 'absolute',
+    left: '10px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    color: tokens.colorNeutralForeground3,
+    pointerEvents: 'none',
+    zIndex: 1,
+  },
+  searchInput: {
+    width: '100%',
+    '& input': {
+      paddingLeft: '32px',
+    },
   },
   tabs: {
     display: 'flex',
@@ -26,9 +44,25 @@ const useStyles = makeStyles({
   },
 });
 
-export function LibraryBrowserHeader({ children }: { children: React.ReactNode }) {
+export function LibraryBrowserHeader({ children, value, onChange, placeholder, onToggle }: {
+  children: React.ReactNode;
+  value: string;
+  onChange(value: string): void;
+  placeholder: string;
+  onToggle?(): void;
+}) {
   const styles = useStyles();
-  return <div className={styles.header}>{children}</div>;
+  return <div className="side-panel-header">
+    <div className={styles.searchContainer + (onToggle ? '' : ' editor-side-panel-header')}>
+      <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+        <SearchRegular className={styles.searchIcon} />
+        <Input className={styles.searchInput} placeholder={placeholder} aria-label={placeholder}
+          value={value} onChange={(_, data) => onChange(data.value)} />
+      </div>
+      {onToggle && <SidePanelToggle expanded onToggle={onToggle} />}
+    </div>
+    {children}
+  </div>;
 }
 
 export function LibrarySourceTabs<Source extends string>({ label, selected, sources, onSelect }: {

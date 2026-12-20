@@ -1,16 +1,18 @@
 import type { BoardDocument } from './board';
 import type { BoardTrack } from './boardRouting';
-import { isBoardPoint, samePoint } from './geometry';
+import { boardCopperGeometry } from './boardCopperGeometry';
+import { pointSegmentDistance } from './regionDistances';
+import { isBoardPoint, pointInPolygon, samePoint } from './geometry';
 import type { BoardPoint } from './geometry';
 
 export type ManualTrackEdit =
   | {
-      readonly kind: 'drag';
+      readonly kind: 'drag' | 'move';
       readonly trackId: string;
       readonly target: BoardPoint;
     }
   | {
-      readonly kind: 'corner';
+      readonly kind: 'corner' | 'endpoint';
       readonly trackId: string;
       readonly endpoint: 'start' | 'end';
       readonly target: BoardPoint;
@@ -57,6 +59,36 @@ export function cornerTrack(
 
 type TrackPiece = Omit<BoardTrack, 'id'> & { readonly id?: string };
 
+// Only the target changes during a gesture. Resolve contacts once per
+// immutable board and segment, then use the same plan in the copper worker.
+type Attachment = 'free' | 'fixed' | BoardTrack;
+const attachments = new WeakMap<BoardDocument, Map<string, Attachment[]>>();
+
+function trackAttachments(board: BoardDocument, track: BoardTrack) {
+  let cache = attachments.get(board);
+  if (!cache) {
+    cache = new Map();
+    attachments.set(board, cache);
+  }
+  const previous = cache.get(track.id);
+  if (previous) return previous;
+  const fixed = boardCopperGeometry({ ...board, tracks: [] }, { includeApertures: false }).features;
+  const result = [track.start, track.end].map((point): Attachment => {
+    if (fixed.some(({ layerId, netId, region }) => layerId === track.layerId && netId === track.netId &&
+        pointInPolygon(point, region.outer) !== 'outside')) return 'fixed';
+    const touching = board.tracks.filter(other => other.id !== track.id &&
+      other.layerId === track.layerId && other.netId === track.netId &&
+      pointSegmentDistance(point, other.start, other.end) <= (track.widthNm + other.widthNm) / 2);
+    if (!touching.length) return 'free';
+    const [adjacent] = touching;
+    if (touching.length !== 1 || adjacent.locked ||
+        (!samePoint(point, adjacent.start) && !samePoint(point, adjacent.end))) return 'fixed';
+    return adjacent;
+  });
+  cache.set(track.id, result);
+  return result;
+}
+
 export function planTrackEdit(board: BoardDocument, edit: ManualTrackEdit) {
   const track = board.tracks?.find(({ id }) => id === edit.trackId);
   if (!track?.netId) throw new Error('Choose a track assigned to a PCB net.');
@@ -67,20 +99,32 @@ export function planTrackEdit(board: BoardDocument, edit: ManualTrackEdit) {
 
   let replace: BoardTrack[];
   let pieces: TrackPiece[];
-  if (edit.kind === 'drag') {
-    const midpoint = trackMidpoint(track);
-    const dx = target.x - midpoint.x;
-    const dy = target.y - midpoint.y;
+  if (edit.kind !== 'corner') {
+    const endpoint = edit.kind === 'endpoint' ? edit.endpoint : undefined;
+    const anchor = endpoint ? track[endpoint] : trackMidpoint(track);
+    const dx = target.x - anchor.x;
+    const dy = target.y - anchor.y;
     if (!dx && !dy) throw new Error('Move the track handle to a new point.');
-    const start = { x: track.start.x + dx, y: track.start.y + dy };
-    const end = { x: track.end.x + dx, y: track.end.y + dy };
+    const start = endpoint === 'end' ? track.start : { x: track.start.x + dx, y: track.start.y + dy };
+    const end = endpoint === 'start' ? track.end : { x: track.end.x + dx, y: track.end.y + dy };
     const { id, ...properties } = track;
     replace = [track];
-    pieces = [
-      { ...properties, end: start },
-      { ...track, start, end },
-      { ...properties, start: end },
-    ];
+    pieces = [];
+    const [before, after] = edit.kind !== 'drag' ? trackAttachments(board, track) : ['fixed', 'fixed'] as const;
+    function join(attachment: Attachment, side: 'start' | 'end', to: BoardPoint) {
+      if (attachment === 'free' || (endpoint && endpoint !== side)) return;
+      // A coincident segment touching both ends stays in place.
+      if (attachment === 'fixed' || before === after) {
+        pieces.push(side === 'start' ? { ...properties, end: to } : { ...properties, start: to });
+        return;
+      }
+      const adjacentEnd = samePoint(attachment.start, track[side]) ? 'start' : 'end';
+      replace.push(attachment);
+      pieces.push({ ...attachment, [adjacentEnd]: to });
+    }
+    join(before, 'start', start);
+    pieces.push({ ...track, start, end });
+    join(after, 'end', end);
   } else {
     const neighbour = cornerTrack(board, track, edit.endpoint);
     if (!neighbour)

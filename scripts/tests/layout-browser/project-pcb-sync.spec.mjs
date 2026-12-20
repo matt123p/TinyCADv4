@@ -38,11 +38,10 @@ test('opens a loose board from the workspace picker and undoes only the automati
   try {
     await fs.writeFile(file, input);
     await useWorkspace(page, server);
-    await page.goto(new URL('?workspace=pcb&pcb=drawing', app.baseURL).href);
+    await page.goto(new URL('?workspace=pcb', app.baseURL).href);
     const button = name => page.getByRole('button', { name, exact: true });
-    await expect(button('Place Resistor')).toBeVisible();
-    await button('More PCB commands').click();
-    await page.getByRole('menuitem', { name: 'Files and libraries', exact: true }).click();
+    await expect(page.getByText('Resistor', { exact: true })).toBeVisible();
+    await expect(button('Components')).toBeVisible();
     await expect(button('First board guide')).toHaveCount(0);
     const picker = page.getByRole('dialog', { name: 'Open File' });
     async function openPicker() {

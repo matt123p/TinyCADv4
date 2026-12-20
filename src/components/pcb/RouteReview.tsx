@@ -22,9 +22,7 @@ export function connectionName(board: BoardDocument, wire: OpenConnection) {
   return [board.nets?.find(n => n.id === wire.netId)?.name, label(wire.from) + ' → ' + label(wire.to)].join(' · ');
 }
 
-export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onPlace, onClose, source, initialWire, onStarted }: {
-  initialWire?: OpenConnection;
-  onStarted(): void;
+export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate, onList, onCheck, onPlace, onClose, source }: {
   board: BoardDocument;
   session: BoardWorkspaceSession;
   wires?: OpenConnection[];
@@ -98,12 +96,6 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
     }
   }
 
-  React.useEffect(() => {
-    if (!initialWire) return;
-    onStarted();
-    void suggest({ kind: 'connection', id: initialWire.id }, connectionName(board, initialWire));
-  }, [initialWire]);
-
   async function keep() {
     const request = active.current;
     if (!request || !candidate || keeping) return;
@@ -174,7 +166,7 @@ export function RouteReview({ board, session, wires, onPreview, onDraw, onLocate
           <Button size="small" appearance="primary" onClick={() => {
             void suggest({ kind: 'remaining' }, 'Remaining connections');
           }}>{t('pcbDrawing.remaining')}</Button>)}
-        <div><Button size="small" onClick={onClose}>Parts</Button>
+        <div><Button size="small" onClick={onClose}>Close</Button>
           <Button size="small" onClick={onList}>All nets</Button>
           {!wires?.length && <Button size="small" onClick={onCheck}>{t('pcbDrawing.check')}</Button>}</div>
       </div>

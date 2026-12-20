@@ -1,4 +1,3 @@
-import { drawingFirstEnabled } from './boardDrawingMode';
 import { BoardHistory, createBoard } from '../pcb/board';
 import type { BoardDocument, BoardOperation } from '../pcb/board';
 import type { ProjectBoardCircuit } from './projectBoardWorkspace';
@@ -65,25 +64,12 @@ export async function validatedBoardPlacement(
   componentId: string,
   placement: BoardPlacementInput,
 ) {
-  const next = board.footprints?.some(
+  // Moving a footprint does not reassign copper. Check board reports opens and shorts.
+  return board.footprints?.some(
     ({ componentId: id }) => id === componentId,
   )
     ? movePlacedComponent(board, componentId, placement)
-    : await placeUnplacedComponent(board, componentId, placement);
-  return reviewPlacement(board, next);
-}
-
-async function reviewPlacement(board: BoardDocument, next: BoardDocument) {
-  if (board === next) return board;
-  const { reviewCircuitCopper } = await import('../pcb/circuitEcoCopper');
-  const result = await reviewCircuitCopper(board, next, async () =>
-    (await import('./projectPcbKernel')).projectPcbKernel(),
-  );
-  if (result.shorts.length || result.affected.length)
-    throw new Error(
-      'This placement affects existing copper. Review it before placing the component.',
-    );
-  return result.candidate;
+    : placeUnplacedComponent(board, componentId, placement);
 }
 
 interface BoardWorkspaceStorage {
@@ -199,19 +185,8 @@ export function editableBoardWorkspace(
     },
     async moveGroup(componentIds, operation) {
       assertIdle();
-      writing = true;
-      try {
-        const before = history.board;
-        const next = await reviewPlacement(
-          before,
-          movePlacedGroup(before, componentIds, operation),
-        );
-        if (next === before) return before;
-        return changed(history.commit(next));
-      } finally {
-        writing = false;
-        notifyChange();
-      }
+      const next = movePlacedGroup(history.board, componentIds, operation);
+      return next === history.board ? next : changed(history.commit(next));
     },
     async save(saveAs) {
       assertIdle();
@@ -228,16 +203,14 @@ export function editableBoardWorkspace(
   };
 }
 
-export function newBoard() {
-  const preview = drawingFirstEnabled();
-  const [width, height] = preview ? [40e6, 22e6] : [100e6, 80e6];
+export function newBoard(): BoardDocument {
+  const [width, height] = [40e6, 22e6];
   const board = createBoard('Untitled PCB', 2, [
     { x: 0, y: 0 },
     { x: width, y: 0 },
     { x: width, y: height },
     { x: 0, y: height },
   ]);
-  if (!preview) return board;
   return {
     ...board, requiredFeatures: [...board.requiredFeatures, 'fabrication-settings' as const],
     fabrication: { profileId: 'classroom-v1' as const, thicknessNm: 1_600_000 },

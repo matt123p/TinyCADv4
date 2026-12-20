@@ -1,5 +1,3 @@
-import { newProjectBoard } from '../../io/projectMode';
-import { changeBoardLayout, drawingFirstEnabled, panelPinned } from '../../io/boardDrawingMode';
 import { useOpenBoards } from '../../io/useOpenBoards';
 import { boardOpened, circuitOpened, confirmBoardClose, confirmCircuitOpen, editFootprintLibrary, showOpenedBoard } from '../../io/boardWorkspaceEvents';
 import { fileOpen } from '../../io/files';
@@ -136,13 +134,6 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
   useUiTextLanguage();
   const dispatch = useDispatch();
   const boards = useOpenBoards();
-  const [drawingFirst, setDrawingFirst] = useState(drawingFirstEnabled);
-  const [showBrowser, setShowBrowser] = useState(() => panelPinned('files'));
-  useEffect(() => {
-    const reveal = () => setShowBrowser(true);
-    window.addEventListener(newProjectBoard, reveal);
-    return () => window.removeEventListener(newProjectBoard, reveal);
-  }, []);
   const store = useStore<docDrawing>();
   const { openOrActivate, get, remove, deactivate } = boards;
   const activeBoard = boards.tabs.find(({ id }) => id === boards.activeId);
@@ -308,7 +299,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     );
   };
 
-  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, documentPanel, saveBlocked, chatProject, closeBoard, splitBoard, focusBoard, focusCircuit, boardActive, boardFootprintsRef }: ProjectWorkspaceLayout) => (
+  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, documentPanel, saveBlocked, chatProject, closeBoard, splitBoard, toggleSplitBoard, focusBoard, focusCircuit, boardActive, boardFootprintsRef }: ProjectWorkspaceLayout) => (
     <div
       onKeyDown={handleKeyDown}
       className={`page-container${projectSidebar ? ' project-mode' : ''}${activeBoard && !splitBoard ? ' pcb-window-toolbar' : ''}`}
@@ -337,9 +328,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
         </Suspense>
       )}
       <div className="mid-container">
-        <div style={{ display: drawingFirst && activeBoard && !showBrowser && !splitBoard ? 'none' : 'contents' }}>
-          {renderSidebar(projectSidebar)}
-        </div>
+        {renderSidebar(projectSidebar)}
         <div className="main-content-area">
           {tabs}
           {status}
@@ -389,16 +378,9 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
               onPointerDownCapture={splitBoard ? focusBoard : undefined}>
               <Suspense fallback={<div role="status">Loading PCB Design…</div>}>
                 <BoardWorkspace key={activeBoard.id + ':' + activeBoard.mount} {...activeBoard.document}
-                  drawingFirst={drawingFirst}
-                  onDrawingFirst={enabled => {
-                    changeBoardLayout(enabled);
-                    setDrawingFirst(enabled);
-                  }}
-                  browserVisible={showBrowser}
-                  onBrowser={setShowBrowser}
                   rightPanelHost={pcbRightPanelHost}
+                  splitBoard={splitBoard} toggleSplitBoard={toggleSplitBoard}
                   footprintsHost={projectSidebar ? boardFootprintsRef : footprintsHost}
-                  footprintsVisible={projectSidebar ? projectSidebar.visible && !!boardFootprintsRef : sidePanelVisible}
                   onShowFootprints={projectSidebar ? projectSidebar.showFootprints : () => setSidePanelVisible(true)}
                   onClose={closeBoard ?? (() => remove([activeBoard.id]))}
                   onOpen={() => dispatch(fileOpen() as any)}

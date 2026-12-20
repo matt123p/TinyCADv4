@@ -24,6 +24,7 @@ import { boardZoneGeometry } from './boardZoneGeometry';
 import { profileRegion, TESSELLATION_TOLERANCE_NM } from './contours';
 import type { PolygonRegion } from './contours';
 import { analyseCopper, openingRegion, regionsTouch } from './copper';
+import { pointInPolygon } from './geometry';
 import type { BoardPoint } from './geometry';
 import type { PolygonKernel } from './polygonKernel';
 import { digest } from '../util/sha256';
@@ -32,7 +33,7 @@ import type { BoardFinding } from './boardFindings';
 import { checkCoverageResults } from './boardCheckCoverage';
 import type { CheckCoverage } from './boardCheckCoverage';
 
-const checkEngine = 'tinycad-board-checks/18';
+const checkEngine = 'tinycad-board-checks/19';
 // Keep existing geometry waivers tied to the same unchanged evidence.
 const waiverFingerprintVersion = 'tinycad-board-checks/2';
 const encoder = new TextEncoder();
@@ -264,19 +265,28 @@ export async function checkBoard(
     });
   }
   const refs = new Map<string, string>();
-  const placed = new Set(
-    board.footprints?.map(({ componentId }) => componentId),
+  const placed = new Map(
+    board.footprints?.map(({ componentId, positionNm }) => [componentId, positionNm]),
   );
   const devices = new Map(
     board.deviceDefinitions?.map((device) => [device.id, device]),
   );
   for (const component of board.components ?? []) {
     const { id, reference, deviceId, signals } = component;
-    if (!placed.has(id)) {
+    const origin = placed.get(id);
+    if (!origin) {
       issues.push({
         code: 'unplaced',
         objects: [id],
         message: (reference ?? id) + ' is unplaced.',
+      });
+    } else if (pointInPolygon(origin, profile.outer) !== 'inside' ||
+        profile.holes.some(hole => pointInPolygon(origin, hole) !== 'outside')) {
+      issues.push({
+        code: 'placement-outside',
+        objects: [id],
+        location: origin,
+        message: (reference ?? id) + ' has its origin outside the board or in a cutout.',
       });
     }
     if (reference?.trim()) {

@@ -1,4 +1,3 @@
-import { drawingFirstEnabled, reviewCircuitChanges } from '../../io/boardDrawingMode';
 import { readBoardCircuitSource } from '../../io/boardCircuitSource';
 import type { ProjectBoardCircuit } from '../../io/projectBoardWorkspace';
 import React, { useEffect, useState } from 'react';
@@ -132,8 +131,6 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
   onApply(board: BoardDocument): void;
   onClose(): void;
 }) {
-  const previewMode = drawingFirstEnabled();
-  const explicitReview = reviewCircuitChanges();
   const linked = projectCircuit?.source(board);
   const [file, setFile] = useState<File>();
   const [paths, setPaths] = useState<string[]>();
@@ -170,7 +167,7 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
       loadKernel: projectPcbKernel,
       selectedDevices,
       replaceSource: !!previous && previous.documentId !== proposed.snapshot.documentId,
-      allowBackAnnotation: !explicitReview && !!proposed.schematic && previous?.documentId === proposed.snapshot.documentId,
+      allowBackAnnotation: false,
     });
   }
 
@@ -228,9 +225,6 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
               </Select>
             </label>
             {paths?.length === 0 && <p>This project has no schematics or Protel netlists.</p>}
-            {path && <p>{explicitReview ? 'Review the open drawing, including unsaved changes. Apply edits the board. Save writes the file.' : /\.net$/i.test(path)
-              ? 'Saved netlist changes update the PCB.'
-              : 'Saved schematic changes update the PCB. PCB reference edits update the schematic.'}</p>}
           </>}
           {review && <section aria-label="Circuit review">
             <p className="pcb-review-source">{path}{circuit.files.some(f => f.live?.dirty) && ' · Unsaved drawing'}</p>
@@ -246,12 +240,12 @@ export default function BoardCircuitSourceDialog({ board, projectCircuit, onAppl
             {review.unresolved.length > 0 && <>
               <p>Choose reviewed device files for footprints. Components without devices stay unplaced.</p>
               <ul>{review.unresolved.map(({ id, reference }) => <li key={id}>
-                {previewMode && <PinMapping part={circuit.snapshot.components.find(p => p.id === id)} disabled={busy}
+                <PinMapping part={circuit.snapshot.components.find(p => p.id === id)} disabled={busy}
                   onChoose={value => { void run(async () => {
                     const selected = new Map(devices).set(id, value);
                     setReview(await preview(circuit, selected));
                     setDevices(selected);
-                  }); }} />}
+                  }); }} />
                 <label>{reference} device <input type="file" accept=".tcdevice.json" disabled={busy}
                   onChange={(event) => {
                     const file = event.target.files?.[0];

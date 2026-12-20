@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next';
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { BoardAirwire } from '../../pcb/boardAirwires';
 import type { CopperFeature } from '../../pcb/copper';
@@ -35,6 +34,10 @@ import { footprintReference } from '../../pcb/boardReference';
 import type { FootprintGraphic } from '../../pcb/footprintDetails';
 import { resolveFootprintText } from '../../pcb/footprintText';
 import { padShapePoints } from '../../pcb/padstack';
+import { dragWirePoint, dragWireSegment } from '../../manipulators/dragWireSegment';
+import { WireHighlight } from '../svg/Wire';
+import { planTrackEdit, trackMidpoint } from '../../pcb/trackEdits';
+import type { ManualTrackEdit } from '../../pcb/trackEdits';
 import { SelectionMarquee } from '../svg/SelectionMarquee';
 import { copperAreaGeometry, copperObjectLabels } from './boardCopperObjects';
 import type { CopperObject } from './boardCopperObjects';
@@ -128,6 +131,8 @@ type SelectionGesture = {
   clientY: number;
   start: BoardPoint;
   componentId?: string;
+  track?: BoardTrack;
+  endpoint?: 'start' | 'end';
   append: boolean;
 };
 
@@ -163,7 +168,7 @@ function SelectionOutline({ bounds }: { bounds: CanvasBounds }) {
 }
 
 const RoutedCopper = React.memo(function RoutedCopper({
-  tracks, vias, nets, visibleCopper, selectedNet, picking, pickableLayers, hoveredId,
+  tracks, vias, nets, visibleCopper, selectedNet, picking, pickableLayers, hoveredId, selectedIds,
 }: {
   tracks: BoardDocument['tracks'];
   vias: BoardDocument['vias'];
@@ -173,13 +178,14 @@ const RoutedCopper = React.memo(function RoutedCopper({
   picking: boolean;
   pickableLayers: ReadonlySet<BoardLayerId>;
   hoveredId?: string;
+  selectedIds: ReadonlySet<string>;
 }) {
   const netNames = useMemo(() => new Map(nets?.map(({ id, name }) => [id, name])), [nets]);
   const pickingAttributes = useMemo(() => picking ? (target: BoardPickTarget) => ({
     'data-board-pick': JSON.stringify(target),
   }) : undefined, [picking]);
   const shapesByTrack = useMemo(() => new WeakMap<BoardTrack, {
-    id: string; netId: BoardTrack['netId']; shape: React.ReactElement;
+    id: string; netId: BoardTrack['netId']; path: string; shape: React.ReactElement;
   }>(),
     [pickingAttributes, netNames, pickableLayers]);
   const trackShapes = useMemo(() => (tracks ?? [])
@@ -191,9 +197,11 @@ const RoutedCopper = React.memo(function RoutedCopper({
       const entry = {
         id,
         netId,
+        path: `M${point(start)} L${point(end)}`,
         shape: <line
           key={id}
           data-track={id}
+          data-track-movable={!!netId && !locked || undefined}
           data-copper-layer={layerId}
           {...pickingAttributes?.({
             kind: 'track', id, layer: layerId, locked,
@@ -215,14 +223,17 @@ const RoutedCopper = React.memo(function RoutedCopper({
     }), [tracks, visibleCopper, pickingAttributes, netNames, shapesByTrack, pickableLayers]);
   return (
     <g transform={svgLengthTransform}>
-      {trackShapes.map(({ id, netId, shape }) => {
+      {trackShapes.map(({ id, netId, shape, path }) => {
         const drawing = netId && netId === selectedNet
           ? React.cloneElement(shape, { stroke: netHighlight, 'data-net-highlighted': true }) : shape;
-        if (id !== hoveredId) return drawing;
-        return <g key={id} data-selection-outline="hover">{drawing}{React.cloneElement(shape, {
-          className: 'selectableLineHighlight', strokeWidth: 4, vectorEffect: 'non-scaling-stroke', pointerEvents: 'none',
-          'data-track': undefined, 'data-board-pick': undefined,
-        })}</g>;
+        const selected = selectedIds.has(id);
+        const hover = id === hoveredId;
+        return <React.Fragment key={id}>
+          {drawing}
+          {(selected || hover) && <g pointerEvents="none" data-selection-outline={selected ? 'selected' : 'hover'}>
+            <WireHighlight path={path} selected={selected} hover={hover} vectorEffect="non-scaling-stroke" />
+          </g>}
+        </React.Fragment>;
       })}
       {visibleCopper !== 'none' && (vias ?? []).map(
         ({ id, positionNm, diameterNm, drillNm, reviewRequired, netId, locked }) => (
@@ -258,9 +269,9 @@ const RoutedCopper = React.memo(function RoutedCopper({
               r={svgLength(drillNm / 2)}
               fill="#fff"
             />
-            {id === hoveredId && <circle cx={svgLength(positionNm.x)} cy={svgLength(-positionNm.y)}
-              r={svgLength(diameterNm / 2)} className="selectableLineHighlight" strokeWidth={4}
-              vectorEffect="non-scaling-stroke" pointerEvents="none" data-selection-outline="hover" />}
+            {(id === hoveredId || selectedIds.has(id)) && <circle cx={svgLength(positionNm.x)} cy={svgLength(-positionNm.y)}
+              r={svgLength(diameterNm / 2)} className={selectedIds.has(id) ? 'selectedLineHighlight' : 'selectableLineHighlight'} strokeWidth={4}
+              vectorEffect="non-scaling-stroke" pointerEvents="none" data-selection-outline={selectedIds.has(id) ? 'selected' : 'hover'} />}
           </g>
         ),
       )}
@@ -390,7 +401,7 @@ export default function BoardCanvas({
   selectedCopper,
   onSelectCopper,
   onSelectArtwork,
-  drawingFirst, onResizeBoard,
+  onResizeBoard,
   onMoveGraphic,
   copperDrawing,
   textDrawing,
@@ -419,6 +430,7 @@ export default function BoardCanvas({
   placementActive,
   placementPreview,
   showRulers,
+  renderSheetBar,
   gridSpacing,
   onDropComponent,
   onContextCommand,
@@ -427,6 +439,7 @@ export default function BoardCanvas({
   onMeasure,
   routingSnap,
   onRouteObject,
+  onMoveTrack,
   onComponent,
   onGroupComponent,
   onPad,
@@ -444,7 +457,6 @@ export default function BoardCanvas({
   selectedCopper?: CopperObject;
   onSelectCopper(target: CopperObject): void;
   onSelectArtwork(target: BoardPickTarget): void;
-  drawingFirst?: boolean;
   onResizeBoard?(corner: BoardPoint): void;
   onMoveGraphic(target: CopperObject | BoardPickTarget, offset: BoardPoint): void;
   copperDrawing?: {
@@ -486,6 +498,7 @@ export default function BoardCanvas({
   placementActive: boolean;
   placementPreview?: PlacementPreview;
   showRulers: boolean;
+  renderSheetBar(position: [number, number] | undefined, width: number, height: number): React.ReactNode;
   gridSpacing?: number;
   onDropComponent?(id: string, x: number, y: number): void;
   onContextCommand(point: { x: number; y: number }, object?: BoardContextTarget): void;
@@ -504,6 +517,7 @@ export default function BoardCanvas({
       obstruction?: { point: BoardPoint; message: string };
     } | undefined;
   };
+  onMoveTrack(action: ManualTrackEdit): void;
   onRouteObject(id: string, netId?: string, picked?: BoardPoint, wholeRoute?: boolean): void;
   onComponent(componentId: string): void;
   onGroupComponent?(componentId: string): void;
@@ -518,7 +532,6 @@ export default function BoardCanvas({
     position: BoardPoint,
   ): void;
 }) {
-  const { t } = useTranslation();
   const drawing = useRef<HTMLDivElement>(null);
   const viewport = useRef<SvgViewportHandle>(null);
   const gesture = useRef<SelectionGesture>();
@@ -531,7 +544,7 @@ export default function BoardCanvas({
   const [drawPoint, setDrawPoint] = useState<BoardPoint>();
   const [canvasCopperHover, setCanvasCopperHover] = useState<CopperObject>();
   const [canvasArtworkHover, setCanvasArtworkHover] = useState<string>();
-  const [dragPreview, setDragPreview] = useState<{ point: BoardPoint; offset?: BoardPoint }>();
+  const [dragPreview, setDragPreview] = useState<{ point: BoardPoint; offset?: BoardPoint; track?: ManualTrackEdit }>();
   const [hover, setHover] = useState<SelectionTarget>();
   useEffect(() => {
     setHover(undefined);
@@ -760,7 +773,7 @@ export default function BoardCanvas({
     const net = board.nets?.find(n => n.id === pad.netId);
     const pin = feature.label + '.' + pad.label;
     if (assignment?.kind !== 'signal') return pin + ' · Mechanical';
-    if (!net) return pin + (board.sourceCircuit || board.appliedCircuit ? ' · No connection in circuit' : ' · Free pad · Click to connect');
+    if (!net) return pin + (board.sourceCircuit || board.appliedCircuit ? ' · No connection in circuit' : ' · Free pad');
     const matches = geometry.features.flatMap(f => f.pads.filter(p => p.netId === net.id && p !== pad)
       .map(p => f.label + '.' + p.label));
     return [pin, net.name, matches.slice(0, 5).join(', ') + (matches.length > 5 ? ' …' : '')].filter(Boolean).join(' · ');
@@ -824,7 +837,7 @@ export default function BoardCanvas({
       ? placement.positionNm
       : undefined;
     if (!isBoardPoint(origin)) return;
-    const invalid = drawingFirst && (pointInPolygon(origin, geometry.profile.outer) !== 'inside' ||
+    const invalid = (pointInPolygon(origin, geometry.profile.outer) !== 'inside' ||
       geometry.profile.holes.some(hole => pointInPolygon(origin, hole) !== 'outside'));
     if (
       original &&
@@ -844,7 +857,7 @@ export default function BoardCanvas({
         {invalid && <path data-invalid-placement="" transform={svgTranslation(origin.x, -origin.y)}
           d={`M${-margin} ${-margin}L${margin} ${margin} M${-margin} ${margin}L${margin} ${-margin}`}
           stroke="#e25034" strokeWidth={3} vectorEffect="non-scaling-stroke" />}
-        <g opacity={invalid ? 0.3 : drawingFirst ? 0.95 : 0.65} transform={placementTransform(origin, placement.rotationMicrodegree, placement.side)}>
+        <g opacity={invalid ? 0.3 : 0.95} transform={placementTransform(origin, placement.rotationMicrodegree, placement.side)}>
           <FootprintPreviewDrawing footprint={footprint} padScale={margin / 4} />
         </g>
       </BoardPlacementPreview>
@@ -854,8 +867,10 @@ export default function BoardCanvas({
   function pointerOnCanvas(event: React.MouseEvent<HTMLDivElement>, captured = false) {
     const svg = event.currentTarget.querySelector('svg');
     const inverse = svgDrawingMatrix(svg)?.inverse();
-    if (inverse && (captured || svg.contains(event.target as Node)))
-      return new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    if (inverse && (captured || svg.contains(event.target as Node))) {
+      const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+      return { x, y, unitsPerPixel: Math.hypot(inverse.a, inverse.b) };
+    }
   }
 
   function cancelGesture() {
@@ -891,8 +906,52 @@ export default function BoardCanvas({
     return boundsOf([start, end]);
   }
 
+  function trackDrag(current: SelectionGesture, point: BoardPoint): ManualTrackEdit | undefined {
+    const track = current.track;
+    if (!track || !board.tracks?.includes(track) || !pickableLayers.has(copperBoardLayer(track.layerId))) return;
+    const delta = [point.x - current.start.x, point.y - current.start.y];
+    const snap = ([x, y]: number[]) => {
+      const snapped = snapShape(x, -y);
+      return [snapped.x, snapped.y];
+    };
+    const { endpoint } = current;
+    if (endpoint) {
+      const anchor = track[endpoint];
+      const moved = dragWirePoint([anchor.x, anchor.y], delta, snap);
+      if (!moved.r[0] && !moved.r[1]) return;
+      return { kind: 'endpoint', trackId: track.id, endpoint, target: { x: moved.point[0], y: moved.point[1] } };
+    }
+    const moved = dragWireSegment([track.start.x, track.start.y], [track.end.x, track.end.y], delta, snap);
+    if (!moved.r[0] && !moved.r[1]) return;
+    const target = trackMidpoint({
+      ...track,
+      start: { x: moved.start[0], y: moved.start[1] },
+      end: { x: moved.end[0], y: moved.end[1] },
+    });
+    return { kind: 'move', trackId: track.id, target };
+  }
+
+  const trackPreview = useMemo(() => {
+    const action = dragPreview?.track;
+    if (!action) return;
+    try {
+      const plan = planTrackEdit(board, action);
+      return [
+        ...board.tracks.filter(track => !plan.replace.includes(track)),
+        ...plan.pieces.map((piece, index) => ({ ...piece, id: piece.id ?? 'preview-' + index })),
+      ];
+    } catch {
+      return undefined;
+    }
+  }, [board, dragPreview?.track]);
+
   const movingId = dragPreview?.offset ? gesture.current?.componentId : undefined;
-  const marquee = dragPreview && gesture.current && !gesture.current.componentId
+  function previewArtworkPoint(point: BoardPoint, target: BoardPickTarget): BoardPoint {
+    const offset = graphicDrag?.id === target.id ? graphicDrag.offset :
+      movingId && target.componentId === movingId ? dragPreview.offset : undefined;
+    return offset ? { x: point.x + offset.x, y: point.y + offset.y } : point;
+  }
+  const marquee = dragPreview && gesture.current && !gesture.current.track && !gesture.current.componentId
     ? marqueeBounds(gesture.current.start, dragPreview.point) : undefined;
   const canvasHover = selectionEnabled && !dragPreview ? hover : undefined;
   const hoveredComponentId = hoveredObject?.kind === 'component' ? hoveredObject.id :
@@ -906,13 +965,16 @@ export default function BoardCanvas({
       bounds: id === selected && selectedPad ? selectionBounds.pads.get(id + ':' + selectedPad) ??
         selectionBounds.components.get(id) : selectionBounds.components.get(id),
     })),
-    ...[...selectedRoutes].map((id) => ({ id, bounds: selectionBounds.routes.get(id) })),
   ];
+  const handleTrackId = dragPreview?.track?.trackId ??
+    (selectedRoutes.size === 1 && !selected && !group.size ? selectedRoutes.values().next().value : undefined);
+  const handleTrack = handleTrackId && (trackPreview ?? board.tracks)?.find(track =>
+    track.id === handleTrackId && track.netId && !track.locked && pickableLayers.has(copperBoardLayer(track.layerId)));
   const referenceHandles = artwork.filter(({ target, placement }) => target.reference &&
     target.componentId === selected && !placement.locked && canPickOnLayers(pickableLayers, target));
 
   return (
-    <div ref={drawing} className="circuit-drawing pcb-svg" data-signal-focus={signalFocus} data-routing-side={routingSnap?.layer}
+    <div ref={drawing} className="circuit-drawing pcb-svg" data-track-selection={selectionEnabled || undefined} data-signal-focus={signalFocus} data-routing-side={routingSnap?.layer}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         suppressClick.current = false;
@@ -964,7 +1026,19 @@ export default function BoardCanvas({
         if (!location) return;
         const { componentId: footprintId, routeId } = selectionTarget(target);
         const componentId = footprintId ?? target.closest('[data-artwork-component]')?.getAttribute('data-artwork-component');
-        if (routeId || (componentId && (event.shiftKey || !onMoveComponent))) return;
+        const endpoint = target.getAttribute('data-track-endpoint');
+        const trackId = endpoint ? handleTrack?.id : routeId;
+        if (trackId) {
+          const track = board.tracks?.find(item => item.id === trackId);
+          if (!track?.netId || track.locked || event.shiftKey) return;
+          gesture.current = {
+            pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+            start: { x: location.x, y: -location.y }, track, append: false,
+            endpoint: endpoint === 'start' || endpoint === 'end' ? endpoint : undefined,
+          };
+          return;
+        }
+        if (componentId && (event.shiftKey || !onMoveComponent)) return;
         if (componentId && geometry.features.some(({ id, placement }) =>
           id === componentId && (placement.locked || placement.positionLocked))) return;
         if (componentId && componentId !== selected) onComponent(componentId);
@@ -1025,13 +1099,17 @@ export default function BoardCanvas({
             suppressClick.current = true;
           }
           const point = { x: location.x, y: -location.y };
+          if (current.track) {
+            setDragPreview({ point, track: trackDrag(current, point) });
+            return;
+          }
           const offset = current.componentId && onMoveComponent?.(current.componentId,
             { x: point.x - current.start.x, y: point.y - current.start.y }, false);
           setDragPreview({ point, offset: offset || undefined });
           return;
         }
         if (event.buttons === 0) hintPad(target);
-        const next = event.buttons === 0 && (selectionEnabled || drawingFirst && routing) && pointerOnCanvas(event)
+        const next = event.buttons === 0 && (selectionEnabled || routing) && pointerOnCanvas(event)
           ? selectionTarget(event.target as Element) : undefined;
         setHover((previous) => previous?.componentId === next?.componentId &&
           previous?.padId === next?.padId && previous?.padLayer === next?.padLayer && previous?.routeId === next?.routeId ? previous : next);
@@ -1071,7 +1149,13 @@ export default function BoardCanvas({
         cancelGesture();
         if (!location) return;
         const point = { x: location.x, y: -location.y };
-        if (current.componentId) {
+        if (current.track) {
+          const action = trackDrag(current, point);
+          if (action) {
+            onRouteObject(current.track.id, current.track.netId, current.start);
+            onMoveTrack(action);
+          }
+        } else if (current.componentId) {
           onMoveComponent?.(current.componentId,
             { x: point.x - current.start.x, y: point.y - current.start.y }, true);
         } else {
@@ -1093,11 +1177,15 @@ export default function BoardCanvas({
           event.stopPropagation();
           return;
         }
-        if (drawingFirst && routing && event.button === 0) {
+        if (routing && event.button === 0) {
           const hit = padAt(event.target as Element);
           if (hit) {
             event.stopPropagation();
-            onPad(hit.feature.id, hit.pad.id, hit.pad.position);
+            // A transformed copper land can be offset from its logical pad origin.
+            const point = pointerOnCanvas(event);
+            const snap = point && routeSnapAt(point.x, point.y, point.unitsPerPixel);
+            const padKey = `${hit.feature.placement.id}:${hit.pad.id}:${routingSnap.layer}`;
+            onPad(hit.feature.id, hit.pad.id, snap?.id === padKey ? snap.snap.position : hit.pad.position);
             return;
           }
         }
@@ -1117,10 +1205,10 @@ export default function BoardCanvas({
           const location = pointerOnCanvas(event);
           if (!location) return;
           event.stopPropagation();
-          if (drawingFirst && copperDrawing.shape === 'round-hole') {
+          if (copperDrawing.shape === 'round-hole') {
             const p = copperDrawing.snap(location.x, location.y);
             copperDrawing.finish([p, { x: p.x + 1500000, y: p.y }]);
-          } else if (copperDrawing.shape !== 'rectangle' && copperDrawing.shape !== 'ellipse' && copperDrawing.shape !== 'round-hole') {
+          } else if (copperDrawing.shape !== 'rectangle' && copperDrawing.shape !== 'ellipse') {
             copperDrawing.add(copperDrawing.snap(location.x, location.y), event.detail > 1);
           }
           return;
@@ -1143,7 +1231,7 @@ export default function BoardCanvas({
       tabIndex={0}
       aria-label="Board drawing"
       onKeyDown={(event) => {
-        if (drawingFirst && (selectionEnabled || routing) && (event.key === 'Enter' || event.key === ' ')) {
+        if ((selectionEnabled || routing) && (event.key === 'Enter' || event.key === ' ')) {
           const hit = padAt(event.target as Element);
           if (hit) {
             event.preventDefault();
@@ -1226,10 +1314,12 @@ export default function BoardCanvas({
     >
       <SvgViewport
         label="Board layout"
+        renderSheetBar={point => renderSheetBar(point && [point[0] / 1e6, -point[1] / 1e6],
+          profileBounds.right - profileBounds.left, profileBounds.bottom - profileBounds.top)}
         editorWheel
         scrollbars
         gridSpacing={gridSpacing}
-        gridOverBoard={drawingFirst}
+        gridOverBoard
         cameraKey={cameraKey}
         rulerUnits={showRulers ? { unitsPerMillimeter: 1_000_000, yUp: true } : undefined}
         viewportRef={viewport}
@@ -1277,21 +1367,13 @@ export default function BoardCanvas({
             d={[geometry.profile.outer, ...geometry.profile.holes].map((contour) =>
               'M' + contour.map(({ x, y }) => project(x, -y).join(',')).join(' L') + ' Z',
             ).join(' ')}
-            fill={drawingFirst ? '#104f48' : '#e9edf0'}
-            fillOpacity={drawingFirst ? 0.96 : gridSpacing ? 0.48 : undefined}
+            fill={'#104f48'}
+            fillOpacity={0.96}
             fillRule="evenodd"
             stroke={hiddenLayers.has('Edge.Cuts') ? 'none' : '#445464'}
             strokeWidth={Math.max(1, margin * 0.065 * scale)}
             pointerEvents="none"
           />
-          {drawingFirst && !board.footprints?.length && !board.mechanicalHoles?.length && !placementActive &&
-            !copperDrawing && !textDrawing && !routingSnap && !board.tracks?.length && !board.annotations?.graphics?.length &&
-            onResizeBoard && !corner && <g pointerEvents="none" textAnchor="middle" fill="white">
-              <text x={(left + right) / 2} y={(top + bottom) / 2} fontWeight="600" fontSize="18">
-                {board.components?.length ? t('pcbDrawing.pick') : t('pcbDrawing.start')}
-              </text>
-              <text x={(left + right) / 2} y={(top + bottom) / 2 + 24} fontSize="13">{t('pcbDrawing.resize')}</text>
-            </g>}
           {onResizeBoard && <>
             {corner && <g pointerEvents="none">
               <path d={'M' + left + ' ' + top + 'H' + right + 'V' + bottom + 'H' + left + 'Z'}
@@ -1305,7 +1387,7 @@ export default function BoardCanvas({
           </>}
           </>;
         }}
-        renderDrawingOverlay={textEditor || copperDrawing || selectionEnabled && (areaEditing || holeEditing || referenceHandles.length) ? (units, visible) => {
+        renderDrawingOverlay={textEditor || copperDrawing || selectionEnabled && (areaEditing || holeEditing || handleTrack || referenceHandles.length) ? (units, visible) => {
           if (textEditor) return <BoardInlineTextEditor {...textEditor} units={units} visible={visible} />;
           if (copperDrawing) return drawPoint && shapeDrag.current && drawingPreview(shapeDrag.current.start, drawPoint);
           const area = shapePreview ?? areaEditing;
@@ -1313,12 +1395,18 @@ export default function BoardCanvas({
           const handles = (area ? boardShapeHandles(area) : hole ? openingHandles(hole) : [])
             .map(({ position: p, cursor }, index) => ({ p, index, cursor }));
           return <g data-pcb-shape-handles="">
+            {handleTrack && (['start', 'end'] as const).map(endpoint =>
+              <SelectionHandle key={endpoint} data-track-endpoint={endpoint}
+                x={svgLength(handleTrack[endpoint].x)} y={svgLength(-handleTrack[endpoint].y)}
+                size={svgLength(units * 8)} offset={svgLength(units * 4)}
+                transform={svgLengthTransform} vectorEffect="non-scaling-stroke" pointerEvents="all"
+                style={{ cursor: 'move' }} onClick={event => event.stopPropagation()} />)}
             {referenceHandles.map(({ target, placement, graphic }) => {
               const bounds = boundsOf(artworkBounds(graphic));
               const corner = placeFootprintPoint({ x: Math.round(bounds.left), y: Math.round(-bounds.top) }, placement);
-              const offset = graphicDrag?.id === target.id ? graphicDrag.offset : { x: 0, y: 0 };
+              const position = previewArtworkPoint(corner, target);
               return <TextMoveHandle key={target.id} data-footprint-reference-handle={target.id}
-                x={svgLength(corner.x + offset.x)} y={svgLength(-corner.y - offset.y)} size={svgLength(units * (drawingFirst ? 12 : 5))}
+                x={svgLength(position.x)} y={svgLength(-position.y)} size={svgLength(units * 12)}
                 transform={svgLengthTransform} vectorEffect="non-scaling-stroke" pointerEvents="all"
                 style={{ cursor: 'move' }} onClick={(event) => event.stopPropagation()} />;
             })}
@@ -1367,9 +1455,6 @@ export default function BoardCanvas({
               <path d={`M${-markerSize},${-markerSize} L${markerSize},${markerSize} M${markerSize},${-markerSize} L${-markerSize},${markerSize}`}
                 fill="none" stroke="#b72525" strokeWidth={2}
                 strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-              {!drawingFirst && <ScaledSvgText x={0} y={-markerSize * 3} fill="#90221e" textAnchor="middle"
-                stroke="white" strokeWidth={3} vectorEffect="non-scaling-stroke" paintOrder="stroke"
-                fontSize={12 * pointer[2]}>{obstruction.message}</ScaledSvgText>}
             </g>}
           </g>;
         } : offsets && ((pointer) => previewAt(pointer && [pointer[0], pointer[1]]))}
@@ -1499,7 +1584,8 @@ export default function BoardCanvas({
             ),
           )}
         <g onClick={selectRoute}>
-          <RoutedCopper tracks={board.tracks} vias={board.vias} nets={board.nets}
+          <RoutedCopper tracks={trackPreview ?? board.tracks}
+            selectedIds={dragPreview?.track ? new Set([dragPreview.track.trackId]) : selectedRoutes} vias={board.vias} nets={board.nets}
             visibleCopper={visibleCopper} selectedNet={selectedNet} picking={picking} pickableLayers={pickableLayers} hoveredId={hoveredRouteId} />
         </g>
         {(
@@ -1512,7 +1598,7 @@ export default function BoardCanvas({
             key={netId + ':' + index} data-airwire={netId}
             onClick={onAirwire && (event => { event.stopPropagation(); onAirwire({ start, end, netId }); })}
             transform={svgLengthTransform} d={'M' + point(start) + ' L' + point(end)}
-            stroke={netId === selectedNet ? netHighlight : drawingFirst ? '#daffef' : '#64768a'}
+            stroke={netId === selectedNet ? netHighlight : '#daffef'}
             fill="none"
             strokeWidth={1.25}
             strokeDasharray="4 4"
@@ -1526,7 +1612,7 @@ export default function BoardCanvas({
             const highlightedNet = selectedNet && lands.some(({ netId }) => netId === selectedNet)
               ? selectedNet : '';
             const footprint = <PlacedFootprint key={feature.id} feature={feature} margin={margin}
-              definition={drawingFirst ? partDefinitions.get(feature.placement.deviceId) : undefined}
+              definition={partDefinitions.get(feature.placement.deviceId)}
               selected={feature.id === selected} inGroup={group.has(feature.id)}
               selectedPad={feature.id === selected ? selectedPad : undefined}
               selectedNet={highlightedNet} visibleCopper={visibleCopper} picking={picking} pickableLayers={pickableLayers}
@@ -1548,13 +1634,10 @@ export default function BoardCanvas({
             data-footprint-reference={target.reference ? target.componentId : undefined}
             {...pickingAttributes?.(target)} onClick={artworkClick(target)}
             data-picked-silk={selectedSilk === target.id || undefined}
-            transform={placementTransform(target.componentId === movingId || graphicDrag?.id === target.id ? {
-              x: placement.positionNm.x + (graphicDrag?.id === target.id ? graphicDrag.offset.x : dragPreview.offset.x),
-              y: placement.positionNm.y + (graphicDrag?.id === target.id ? graphicDrag.offset.y : dragPreview.offset.y),
-            } : placement.positionNm, placement.rotationMicrodegree, placement.side)}
+            transform={placementTransform(previewArtworkPoint(placement.positionNm, target), placement.rotationMicrodegree, placement.side)}
             pointerEvents={canPickOnLayers(pickableLayers, target) && (picking || selectionEnabled) ? 'visiblePainted' : 'none'}>
             <FootprintArtwork item={graphic} highlighted={selectedSilk === target.id}
-              layerColor={drawingFirst && artworkLayer.endsWith('SilkS') ? '#f0fff5' : boardLayerById.get(artworkLayer).color} />
+              layerColor={artworkLayer.endsWith('SilkS') ? '#f0fff5' : boardLayerById.get(artworkLayer).color} />
             {(hoveredObject?.id === target.id || canvasArtworkHover === target.id) && <FootprintArtwork item={graphic} hoverOutline />}
           </g>
         ))}

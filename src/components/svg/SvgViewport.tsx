@@ -40,6 +40,7 @@ export function SvgViewport({
   renderLocationPreview,
   renderUnderlay,
   renderDrawingOverlay,
+  renderSheetBar,
 }: {
   label: string;
   fit: SvgViewBox;
@@ -55,6 +56,7 @@ export function SvgViewport({
   onLocation?(x: number, y: number, unitsPerPixel: number): void;
   renderLocationPreview?(position?: readonly [number, number, number]): React.ReactNode;
   renderUnderlay?(project: (x: number, y: number) => readonly [number, number], scale: number): React.ReactNode;
+  renderSheetBar?(position?: readonly [number, number]): React.ReactNode;
   renderDrawingOverlay?(unitsPerPixel: number, visible: SvgViewBox): React.ReactNode;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -220,7 +222,7 @@ export function SvgViewport({
         };
       }}
       onPointerMove={(event) => {
-        if (rulerUnits && event.pointerType !== 'touch') {
+        if ((rulerUnits || renderSheetBar) && event.pointerType !== 'touch') {
           const bounds = event.currentTarget.getBoundingClientRect();
           setRulerPointer({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
         }
@@ -254,7 +256,7 @@ export function SvgViewport({
       }}
       onPointerLeave={() => {
         setPointer(undefined);
-        if (rulerUnits) setRulerPointer(undefined);
+        if (rulerUnits || renderSheetBar) setRulerPointer(undefined);
       }}
       onLostPointerCapture={() => {
         drag.current = undefined;
@@ -287,7 +289,7 @@ export function SvgViewport({
   );
 
   return (
-    <DrawingViewportFrame height={height} rulers={rulerUnits && {
+    <><DrawingViewportFrame height={height} rulers={rulerUnits && {
       horizontal: scale > 0 && <Ruler orientation="horizontal" unit="mm" zoom={100}
         scaleOrign={pixelsPerMillimeter} scrollOffset={0} zeroOffset={zeroX}
         containerSize={size.width}
@@ -308,5 +310,8 @@ export function SvgViewport({
       </>}>
       {drawing}
     </DrawingViewportFrame>
+    {renderSheetBar?.(rulerPointer && scale > 0
+      ? [(rulerPointer.x - zeroX) / scale, (rulerPointer.y - zeroY) / scale] : undefined)}
+    </>
   );
 }

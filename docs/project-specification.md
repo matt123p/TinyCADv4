@@ -2,7 +2,7 @@
 
 This document defines the project browser, file editing and saving, Git source control, project settings, generated files and hierarchical schematics. The browser should behave like the folder explorer in VS Code or Visual Studio. The [PCB layout specification](TinyCAD_PCB_Layout_Complete_Specification.md) defines board editing and manufacturing, and the [drawing format](drawing-format.md) and [PCB format](pcb-format.md) define the native design files.
 
-The Electron Project workspace owns the folder browser, file tabs, project libraries, hierarchy, and Git integration. PCB Design opens `.dpn` files in the same workspace. PCB files retain their board-specific format and are saved through the project file service. For boards with an existing schematic association, PCB checks and updates read the saved project schematic.
+The Electron Project workspace owns the folder browser, file tabs, project libraries, hierarchy, and Git integration. PCB Design opens `.dpn` files in the same workspace. PCB files retain their board-specific format and are saved through the project file service. For boards with an existing schematic association, circuit review includes open schematic edits.
 
 ## Single File and Project modes
 
@@ -14,7 +14,7 @@ From Single File mode, opening a `.tcproject` or choosing **File → Open Projec
 
 Use **New PCB** or open a `.dpn` directly in Single File mode. In Project mode, creating a board opens it after naming. The project checks still apply when opening or linking files within that project. The PCB opens with its embedded nets and pad assignments. On a board without a linked circuit, use **Board connections…** to create nets and assign electrical pads, or **Link project circuit…** to select a schematic or Protel netlist from the project.
 
-In Single File mode, **Board → Import schematic or netlist…** copies a circuit into an unlinked board. Review the proposed changes and choose **Apply to PCB**. Save explicitly to keep the embedded snapshot. There is no project path to refresh. In the drawing preview, use **Match** on an unresolved part to assign each package terminal to a distinct pin. The assignment works from that saved snapshot.
+In Single File mode, **Board → Import schematic or netlist…** copies a circuit into an unlinked board. Review the proposed changes and choose **Apply to PCB**. Save explicitly to keep the embedded snapshot. There is no project path to refresh. In **Unplaced**, use **Match pins** on an unresolved part to assign each package terminal to a distinct pin. The assignment works from that saved snapshot.
 
 ## Choosing the root folder
 
@@ -68,7 +68,7 @@ In Electron and Drive, **New file…** creates a text document in the selected f
 
 **Save** writes the active file to its existing path. **Save All** writes each modified editable file across the open tabs, including settings when modified. If a file cannot be saved, identify it and keep its pending edits. Report which files were saved and which still need attention. Protect each file against overwriting a newer saved version.
 
-With a schematic sheet and a PCB from the same project folder open, choose **Side by side** beside the file tabs. Click into a pane or Tab to one of its controls to give that file focus for shared commands such as Save and Undo. Cross-probing can select a schematic terminal or highlight a PCB net while both drawings are visible. Choose **Side by side** again to return to the active file. On narrow windows the editors stack vertically.
+Open the board’s linked schematic, then its PCB. Choose **Side by side** beside the circuit controls above the board. Standalone boards offer **Link circuit** in a project. Click into a pane or Tab to one of its controls to give that file focus for shared commands such as Save and Undo. Cross-probing can select a schematic terminal or highlight a PCB net while both drawings are visible. Choose **Side by side** again to return to the active file. On narrow windows the editors stack vertically.
 
 ## Git source control
 
@@ -256,9 +256,7 @@ The [legacy fixture](../scripts/tests/fixtures/pcb-hierarchy/src/Circuit.dsn) pl
 
 Create or open a `.dpn` in the project browser, then choose **Board → Link project circuit…**. Select a schematic (`.dsn` or `.dzn`) or TinyCAD Protel netlist (`.net`) from the project, review the circuit and apply the link. Save the PCB to persist the project-relative source path and the applied circuit.
 
-The [drawing preview](pcb-drawing-first/verification.md#milestone-6--opt-in-and-recovery) and one-launch recovery keep changes for explicit review. A changed circuit is flagged while drawing. **Review circuit** in the preview includes open, unsaved drawing edits. **Apply to PCB** changes the open board. **Save** writes it. A changed source invalidates an outstanding review. Automatic back annotation is suspended in these modes.
-
-In normal startup with the previous layout, TinyCAD checks the linked source while the board is open. Safe changes to saved source files update the PCB automatically. Use **Refresh linked circuit** to check immediately or review changes affecting copper or device mappings. A board with pending manual edits keeps those edits and the refreshed circuit together for the next save. Netlist links transfer changes from the netlist to the PCB. Schematic links also support back annotation of PCB component references.
+TinyCAD checks the linked circuit while the board is open. **Review circuit** includes unsaved changes in open schematic sheets. A changed source invalidates an outstanding review. **Apply to PCB** changes the open board. **Save** writes it. Checking the link does not write PCB references back to the schematic.
 
 ### Reference and value annotation
 

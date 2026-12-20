@@ -45,7 +45,7 @@ A new board currently shows an empty outline beside **All board components are p
 - On a standalone board with no parts, say **No components yet** and offer **Import schematic or netlist**. Keep manual board setup available for users who start with the outline.
 - In a project, make **Create PCB from Schematic** discoverable from the active schematic and surface **Update PCB from Schematic** on linked boards. Preserve explicit review and apply.
 - When parts are ready, show the count and offer **Place first component**. For a missing mapping, identify the affected part and link to the applicable mapping workflow.
-- Use the first-board guide as optional help from the empty state, with later access from Help. Show task-specific instructions as the user encounters each tool. [Project transfer workflow](project-specification.md#creating-and-updating-a-linked-pcb) · [First board guide](../src/components/pcb/FirstBoardGuide.tsx)
+- Keep footprint browsing in the shared left sidebar and use the bottom panel for component and net navigation. [PCB editor](pcb-format.md#pcb-editor)
 
 ### Make routing state visible beside the drawing
 
@@ -86,9 +86,8 @@ Use one visually primary action. Place it consistently at the trailing end of th
 | Import source selection | **Cancel**, then **Review circuit**. Put Review in the footer, where the current form shows a disabled **Apply to PCB** while Review sits in the body. |
 | Import review | **Back**, **Cancel**, then **Apply to PCB**. Back returns to the source choice with the file selection intact. Restore focus to the step title or first relevant field when the step changes. |
 | Read-only viewer | **Close**. Give export actions explicit names where available. |
-| First-board guide | Use **Back**, **Next**, and a consistent dismiss action. Retain direct step selection if user testing shows people use it to jump ahead. |
 
-Keep Enter and Escape behavior appropriate to the current surface, bring focus to validation errors, and return focus to the invoking control after dismissal where feasible. [Standalone import dialog](../src/components/pcb/BoardCircuitSourceDialog.tsx) · [First board guide](../src/components/pcb/FirstBoardGuide.tsx)
+Keep Enter and Escape behavior appropriate to the current surface, bring focus to validation errors, and return focus to the invoking control after dismissal where feasible. [Standalone import dialog](../src/components/pcb/BoardCircuitSourceDialog.tsx)
 
 ## Delivery and acceptance
 
@@ -103,4 +102,4 @@ The first pass is ready when the three core commands are visible at 900 px, the 
 - In Chromium at 900 × 700, the collapsed Layers panel gave the LED board a 501 px drawing viewport, up from 313 px in the original review. The narrow browser regression checks that **Route track**, **Fit board**, **Check board**, and **More PCB commands** fit.
 - At 1440 × 900, the default rectangular Size & Shape form measured **448 × 312 px** and the import source step measured **448 × 223 px**. The Protel import regression checks that Back preserves the file and that its review can still be applied.
 - The browser regression passed for creating a board from the active project schematic, placing bundled footprints, and reopening the board offline. A focused production Electron test exercised the native menus through board outline editing, Save As, design checks, and manufacturing preview. The Electron host reported that WebGL 2 was unavailable.
-- The classroom README now points to **First board guide** under **More PCB commands**. The linked classroom exercise placed and routed the parts and reached design checks. Its report showed the four silkscreen-to-mask findings seen when the routed reference was opened standalone, so the exercise still needs a clean reference before it can qualify a manufacturing release. [Classroom exercise and reference](../examples/pcb/led-classroom/README.md)
+- The linked classroom exercise placed and routed the parts and reached design checks. Its report showed the four silkscreen-to-mask findings seen when the routed reference was opened standalone, so the exercise still needs a clean reference before it can qualify a manufacturing release. [Classroom exercise and reference](../examples/pcb/led-classroom/README.md)

@@ -305,14 +305,10 @@ for (const target of ['web', 'electron']) {
         await expect(canvas).toHaveAttribute('data-view-box', fit);
       }
       if (electron) {
-        const more = editor.getByRole('button', { name: 'More PCB commands' });
-        await more.click();
-        await page.getByRole('menuitem', { name: 'Drawing-first preview' }).click();
         await editor.getByRole('button', { name: 'Connections', exact: true }).click();
         await expect(editor.getByText('No open connections', { exact: true })).toBeVisible();
         await expectTitle('TinyCAD - Copied.dpn');
-        await more.click();
-        await page.getByRole('menuitem', { name: 'Previous PCB layout' }).click();
+        await editor.getByRole('button', { name: 'Connections', exact: true }).click();
         await expect(editor.locator('[data-track]')).toHaveCount(3);
       }
       await runPcbCommand('PCB Size & Shape…');
@@ -449,7 +445,7 @@ for (const target of ['web', 'electron']) {
       db.close();
       const device = await api.writeLibraryDevice(starter.definition);
       const canvas = editor.getByRole('img', { name: 'Board layout' });
-      async function placeDevice(reference, x, y, drawing = false) {
+      async function placeDevice(reference, x, y, useButton = false) {
         await runPcbCommand('Board connections…');
         await connections.getByLabel('Reviewed device file').setInputFiles({
           name: 'test.tcdevice.json', mimeType: 'application/json', buffer: Buffer.from(device),
@@ -458,18 +454,23 @@ for (const target of ['web', 'electron']) {
         await connections.getByRole('button', { name: 'Add device' }).click();
         await expect(connections.getByRole('status')).toHaveText('Device added to unplaced components.');
         await connections.getByRole('button', { name: 'Done', exact: true }).click();
-        if (drawing) await editor.getByRole('button', { name: 'Place ' + reference, exact: true }).click();
-        else {
-          await page.getByRole('list', { name: 'Unplaced components' }).getByRole('button', { name: new RegExp('^' + reference) }).click();
-          await page.getByRole('img', { name: 'Footprint pad preview' }).dragTo(canvas);
+        await page.getByRole('list', { name: 'Unplaced components' }).getByRole('button', { name: new RegExp('^' + reference) }).click();
+        if (useButton) {
+          await page.getByRole('button', { name: 'Place on board', exact: true }).click();
+          await expect(canvas.locator('[data-placement-preview]')).toHaveCount(1);
         }
-        await expect(canvas.locator('[data-placement-preview]')).toHaveCount(1);
         await canvas.evaluate((svg) => svg.scrollIntoView());
         const point = await canvas.evaluate((svg, [x, y]) => {
           const screen = new DOMPoint(x, -y).matrixTransform(svg.querySelector('[data-svg-drawing]').getScreenCTM());
           return { x: screen.x, y: screen.y };
         }, [x, y]);
-        await page.mouse.click(point.x, point.y);
+        if (useButton) await page.mouse.click(point.x, point.y);
+        else {
+          const rect = await canvas.boundingBox();
+          await page.getByRole('img', { name: 'Footprint pad preview' }).dragTo(canvas, {
+            targetPosition: { x: point.x - rect.x, y: point.y - rect.y },
+          });
+        }
         return point;
       }
       const point = await placeDevice('J99', 34_000_000, 6_000_000);
@@ -558,8 +559,6 @@ for (const target of ['web', 'electron']) {
             return { canceled: false, filePaths: [filePath] };
           };
         }, untitled);
-        await editor.getByRole('button', { name: 'More PCB commands' }).click();
-        await page.getByRole('menuitem', { name: 'Drawing-first preview' }).click();
         await expect(editor.getByRole('button', { name: 'Connections', exact: true })).toBeVisible();
         await nativeCommand('File', 'New', 'New PCB');
         await expectTitle('TinyCAD - Untitled.dpn*');

@@ -17,6 +17,20 @@ interface TWireProps {
   selected_handle: number;
 }
 
+export function WireHighlight({ path, selected, hover, vectorEffect }: {
+  path: string;
+  selected: boolean;
+  hover: boolean;
+  vectorEffect?: string;
+}) {
+  return <>
+    {hover && <path d={path} className="selectableLineHighlight" strokeWidth={4}
+      strokeLinecap="round" vectorEffect={vectorEffect} />}
+    {selected && <path d={path} className="selectedLineHighlight" strokeWidth={4}
+      strokeLinecap="round" vectorEffect={vectorEffect} />}
+  </>;
+}
+
 const TWire: FunctionComponent<TWireProps> = (props: TWireProps) => {
   let r = '';
 
@@ -37,24 +51,6 @@ const TWire: FunctionComponent<TWireProps> = (props: TWireProps) => {
     r = r + p[0] + ' ' + p[1];
   }
 
-  let highlight = props.selected ? (
-    <path
-      d={r}
-      className="selectedLineHighlight"
-      strokeWidth={2.0 * 2}
-      strokeLinecap="round"
-    />
-  ) : null;
-
-  let selectable = props.hover ? (
-    <path
-      d={r}
-      className="selectableLineHighlight"
-      strokeWidth={2.0 * 2}
-      strokeLinecap="round"
-    />
-  ) : null;
-
   let magnetic = item._magnetic ? (
     <circle
       cx={item._magnetic.point[0]}
@@ -70,7 +66,7 @@ const TWire: FunctionComponent<TWireProps> = (props: TWireProps) => {
 
   return (
     <>
-      {selectable} {highlight}
+      <WireHighlight path={r} selected={props.selected} hover={props.hover} />
       <path
         d={r}
         style={{

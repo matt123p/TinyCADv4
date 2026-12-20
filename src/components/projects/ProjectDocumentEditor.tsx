@@ -249,41 +249,6 @@ function ProjectTextDocument({
     ? ['preview', 'source']
     : ['source', 'preview'];
 
-  function handleViewKey(
-    event: React.KeyboardEvent<HTMLDivElement>,
-    index: number,
-  ) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      setView(tabViews[index]);
-      return;
-    }
-
-    let next: number;
-    switch (event.key) {
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = tabViews.length - 1;
-        break;
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
-        const step = (event.key === 'ArrowRight') !== rtl ? 1 : -1;
-        next = (index + step + tabViews.length) % tabViews.length;
-        break;
-      }
-      default:
-        return;
-    }
-    event.preventDefault();
-    event.currentTarget.parentElement
-      .querySelectorAll<HTMLElement>('[role="tab"]')
-      [next].focus();
-    setView(tabViews[next]);
-  }
-
   useLayoutEffect(() => {
     if (!active || preview) return;
     editorRef({
@@ -440,7 +405,7 @@ function ProjectTextDocument({
         <SheetTabStrip
           tabListLabel={markdown ? uiText("Markdown view") : uiText("Delimited file view")}
         >
-          {tabViews.map((value, index) => (
+          {tabViews.map(value => (
             <SheetTabLabel
               key={value}
               label={tabLabels[value]}
@@ -451,7 +416,6 @@ function ProjectTextDocument({
               aria-selected={view === value}
               aria-controls={`${id}-${value}`}
               onClick={() => setView(value)}
-              onKeyDown={(event) => handleViewKey(event, index)}
             />
           ))}
         </SheetTabStrip>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, ToggleButton, Tooltip } from '@fluentui/react-components';
+import { Button, Text, ToggleButton, Tooltip } from '@fluentui/react-components';
 import { EyeRegular, EyeOffRegular, LockClosedRegular, LockOpenRegular } from '@fluentui/react-icons';
 import { boardLayers } from '../../pcb/boardLayers';
 import type { BoardLayerId } from '../../pcb/boardLayers';
@@ -38,8 +38,8 @@ export function BoardLayersPanel({ layers, hidden, locked, routeLayer, artworkDi
     return <div key={id} className="pcb-layer-row" data-routing-layer={routeLayer === id || undefined}>
       <ToggleButton size="small" appearance="subtle" aria-label={'Show ' + label} title={visible ? 'Hide ' + label : 'Show ' + label}
         checked={visible} icon={<LayerVisibilityIcon visible={visible} />} onClick={() => onVisibility(id, !visible)} />
-      <span className="pcb-layer-name"><span className="pcb-layer-swatch" style={{ backgroundColor: color }} />
-        {label}{routeLayer === id && <span className="pcb-route-layer-badge">Routing</span>}</span>
+      <Text size={200} className="pcb-layer-name"><span className="pcb-layer-swatch" style={{ backgroundColor: color }} />
+        {label}{routeLayer === id && <span className="pcb-route-layer-badge">Routing</span>}</Text>
       <ToggleButton size="small" appearance="subtle" aria-label={'Lock ' + label} title={layerLocked ? 'Unlock ' + label : 'Lock ' + label}
         checked={layerLocked} icon={<LayerLockIcon locked={layerLocked} />} onClick={() => onLock(id, !layerLocked)} />
     </div>;
@@ -49,7 +49,7 @@ export function BoardLayersPanel({ layers, hidden, locked, routeLayer, artworkDi
       onClick={() => setExpanded(!expanded)}>Layers</Button>
     <div className="pcb-layer-controls">
     <header className="pcb-layers-heading">
-      <h2>Layers</h2>
+      <Text as="h2" size={300} weight="semibold">Layers</Text>
       <Tooltip content="Show all layers" relationship="description">
         <Button size="small" appearance="subtle" aria-label="Show all layers" icon={<EyeRegular />}
           onClick={onShowAll} disabled={layers.every(({ id }) => !hidden.has(id))} />
@@ -66,14 +66,16 @@ export function BoardLayersPanel({ layers, hidden, locked, routeLayer, artworkDi
     <div className="pcb-layer-list" role="group" aria-label="Board layers">
       {coreLayers.map(layerRow)}
       {!!manufacturingLayers.length && (
-        <details><summary>Manufacturing layers</summary>{manufacturingLayers.map(layerRow)}</details>
+        <details><summary><Text size={200}>Manufacturing layers</Text></summary>{manufacturingLayers.map(layerRow)}</details>
       )}
       {!!auxiliaryLayers.length && (
-        <details><summary>Auxiliary layers</summary>{auxiliaryLayers.map(layerRow)}</details>
+        <details><summary><Text size={200}>Auxiliary layers</Text></summary>{auxiliaryLayers.map(layerRow)}</details>
       )}
     </div>
-    <Button size="small" disabled={artworkDisabled} onClick={onArtwork}>Edit board artwork…</Button>
-    <Button size="small" onClick={onResetVisibility}>Reset to defaults</Button>
+    <div className="pcb-layer-actions">
+      <Button size="small" disabled={artworkDisabled} onClick={onArtwork}>Edit board artwork…</Button>
+      <Button size="small" appearance="subtle" onClick={onResetVisibility}>Reset to defaults</Button>
+    </div>
     </div>
   </section>;
 }

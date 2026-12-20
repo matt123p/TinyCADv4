@@ -9,7 +9,7 @@ import type {
 import { profileRegion, validateCapsule } from './contours';
 import { placeFootprintPoint } from './footprint';
 import type { FootprintPlacement } from './footprint';
-import { isBoardPoint, pointInPolygon, samePoint, validateOutline } from './geometry';
+import { isBoardPoint, samePoint, validateOutline } from './geometry';
 import type { BoardPoint } from './geometry';
 import { stableHierarchyId } from './stableHierarchyId';
 import { padLayer, padPointTransform } from './padstack';
@@ -57,18 +57,9 @@ function placementProfile(board: BoardDocument) {
 function validatePlacementLocation(
   board: BoardDocument,
   placement: Pick<BoardFootprint, 'positionNm' | 'side'>,
-  profile = placementProfile(board),
 ) {
-  if (
-    !isBoardPoint(placement.positionNm) ||
-    pointInPolygon(placement.positionNm, profile.outer) !== 'inside' ||
-    profile.holes.some(
-      (cutout) => pointInPolygon(placement.positionNm, cutout) !== 'outside',
-    )
-  )
-    throw new Error(
-      'Place the footprint origin inside the board outline and outside its cutouts.',
-    );
+  if (!isBoardPoint(placement.positionNm))
+    throw new Error('The footprint position is outside the PCB coordinate range.');
   if (!board.copperLayers.some(({ id }) => id === placement.side))
     throw new Error('Choose a side with a physical copper layer.');
 }
@@ -188,7 +179,6 @@ export function movePlacedGroup(
   }
 
   let changed = false;
-  const profile = placementProfile(board);
   const footprints = board.footprints.map((item) => {
     const move = positions.get(item.id);
     if (
@@ -199,7 +189,7 @@ export function movePlacedGroup(
       return item;
     const placement = { ...item, ...move };
     validatePlacementLocks(item, placement);
-    validatePlacementLocation(board, placement, profile);
+    validatePlacementLocation(board, placement);
     changed = true;
     return placement;
   });

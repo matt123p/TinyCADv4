@@ -1,4 +1,3 @@
-import { drawingFirstEnabled, reviewCircuitChanges } from '../../io/boardDrawingMode';
 import type { BoardWorkspaceDocument } from '../../io/boardWorkspace';
 import { isBoardFile } from '../../../shared/drawingFiles';
 import type { useOpenBoards } from '../../io/useOpenBoards';
@@ -151,6 +150,7 @@ export type ProjectWorkspaceLayout = {
   boardFootprintsRef?: HTMLDivElement;
   closeBoard?(): void;
   splitBoard?: boolean;
+  toggleSplitBoard?(): void;
   boardActive?: boolean;
   focusBoard?(): void;
   focusCircuit?(): void;
@@ -247,9 +247,14 @@ export default function ProjectWorkspace({
   const [boardFocus, setBoardFocus] = useState(true);
   const activeBoard = boards.tabs.find(({ id }) => id === boards.activeId);
   const projectBoards = boards.tabs.filter(({ document }) => document.projectRootId === root?.id);
-  const splitBoard = !!(root && activeBoard && activeKey && !documents.active && sideBySide &&
+  const boardSession = activeBoard?.document.session;
+  const source = boardSession?.projectCircuit?.source(boardSession.board);
+  const canSplitBoard = !!(root && source && activeKey && !documents.active &&
+    activeFile?.id === [root.id, ...source.split('/')].join(pathSeparator(root.id)) &&
     state.docStore.present.view.selected_sheet >= 0 &&
     state.docStore.present.drawing.sheets[state.docStore.present.view.selected_sheet]?.kind !== 'simulation');
+  const splitBoard = canSplitBoard && sideBySide;
+  useEffect(() => { if (!canSplitBoard) setSideBySide(false); }, [canSplitBoard]);
 
   const standaloneBoard = !!activeBoard && !root;
   useEffect(() => {
@@ -287,25 +292,6 @@ export default function ProjectWorkspace({
     setBoardFocus(true);
   }
 
-  const explicitReview = reviewCircuitChanges();
-  useEffect(() => {
-    if (!root || explicitReview) return;
-    // The visible editor handles its own refresh status. Keep other open PCBs in sync too.
-    const refresh = () => {
-      const { tabs, activeId } = boards.get();
-      for (const { id, document } of tabs)
-        if (id !== activeId && document.projectRootId === root.id)
-          void document.session.projectCircuit?.refresh();
-    };
-    const timer = window.setInterval(refresh, 3000);
-    const unsubscribe = onProjectFoldersChanged(refresh);
-    window.addEventListener(projectFilesChanged, refresh);
-    return () => {
-      window.clearInterval(timer);
-      unsubscribe();
-      window.removeEventListener(projectFilesChanged, refresh);
-    };
-  }, [root, boards.get, explicitReview]);
 
   const projectBoardsBusy = () => projectBoards.some(({ document }) => document.session.busy);
   const projectBoardsDirty = () => projectBoards.some(({ document }) => document.session.dirty);
@@ -474,16 +460,6 @@ export default function ProjectWorkspace({
         const { drawing, drawingVersion } = entry.tab.history.present;
         return { drawing, revision: drawingVersion, dirty: schematicTabDirty(entry.tab) };
       },
-      canWriteSchematic: (id: string) => {
-        const state = store.getState();
-        return !state.altStore.saveInProgress && !openSchematicTabs(state).some(({ tab }) =>
-          tab.file.id === id && schematicTabDirty(tab),
-        );
-      },
-      schematicWritten: (id: string) => {
-        window.dispatchEvent(new Event(projectFilesChanged));
-        void reloadOpenSchematic(id, project).catch(report);
-      },
     };
   }
 
@@ -589,29 +565,6 @@ export default function ProjectWorkspace({
     const id = boards.openOrActivate({ session, projectRootId: project.id, onProbe: probeSchematic });
     keepOpen('board:' + id);
     aim(id);
-  }
-
-  async function reloadOpenSchematic(id: string, project: string) {
-    const entry = openSchematicTabs(store.getState()).find(({ tab }) => tab.file.id === id);
-    if (!entry || schematicTabDirty(entry.tab)) return;
-    const { key, tab } = entry;
-    const drawing = await readProjectDrawing({
-      id, name: tab.file.name, folder: tab.file.folderId,
-    }, project);
-    const current = store.getState();
-    if (current.schematicTabs?.projectRoot !== project) return;
-    if (activeSchematicTabKey(current) === key) {
-      if (!current.altStore.saveInProgress && current.altStore.file === tab.file &&
-          current.altStore.savedVersion === current.docStore.present.drawingVersion) {
-        // Replacing the schematic selects its tab. Preserve the PCB pane when it is active.
-        const board = boards.get().activeId;
-        dispatch(drawing);
-        dispatch(ActionCreators.clearHistory());
-        if (board) selectBoard(board);
-      }
-    } else {
-      dispatch(reloadSchematicTab(key, tab, drawing));
-    }
   }
 
   async function open(
@@ -1610,6 +1563,7 @@ export default function ProjectWorkspace({
     boardFootprintsRef,
     closeBoard: root && activeBoard ? () => closeTabs(['board:' + activeBoard.id]) : undefined,
     splitBoard,
+    toggleSplitBoard: canSplitBoard ? () => setSideBySide(value => !value) : undefined,
     boardActive: !splitBoard || boardFocus,
     focusBoard: () => setBoardFocus(true),
     focusCircuit: () => setBoardFocus(false),
@@ -1802,7 +1756,7 @@ export default function ProjectWorkspace({
             className="project-libraries-panel"
             hidden={panel !== 'libraries' || restoring}
           >
-            {activeBoard && (!splitBoard || boardFocus) ? <div ref={setBoardFootprintsRef} /> : <SidePanelContainer />}
+            {activeBoard && (!splitBoard || boardFocus) ? <div className="project-footprints" role="region" aria-label="Footprints" ref={setBoardFootprintsRef} /> : <SidePanelContainer />}
           </div>
         </aside>
       ),
@@ -1820,7 +1774,7 @@ export default function ProjectWorkspace({
       <>
       <ProjectFileTabs
         projectName={root.name}
-        circuitActions={drawingFirstEnabled() && !activeBoard && activeKey && !openDocument && !reviewActive && <>
+        circuitActions={!activeBoard && activeKey && !openDocument && !reviewActive && <>
           <Button size="small" onClick={() => { void showCircuitBoard().catch(report); }}>PCB</Button>
           {selectedUnit && <Button size="small" style={{ whiteSpace: 'nowrap' }}
             onClick={() => { void showCircuitBoard(selectedUnit).catch(report); }}>Place on PCB</Button>}
@@ -1841,11 +1795,6 @@ export default function ProjectWorkspace({
         {targets.map(({ name, choose }, index) => <Button key={index} onClick={choose}>{name}</Button>)}
         <Button onClick={() => setTargets([])}>Cancel</Button>
       </div>}
-      {activeBoard && activeKey && (
-        <Button size="small" aria-pressed={splitBoard} onClick={() => setSideBySide(!sideBySide)}>
-          Side by side
-        </Button>
-      )}
       </>
     ),
     saveBlocked: saveAllAction?.disabled,

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { clickPcbPoint, pcbMoreCommand, clickPcbCommand, drawPcbOutline, pcbNetRow, selectCopperRow, selectPcbNet } from './pcb-controls.mjs';
+import { clickPcbPoint, clickPcbCommand, drawPcbOutline, pcbNetRow, selectCopperRow, selectPcbNet } from './pcb-controls.mjs';
 import { test, expect } from '@playwright/test';
 import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { createHash } from 'node:crypto';
@@ -2391,8 +2391,6 @@ async function completeLedExercise(page, info, offset) {
     await expect(unplaced.getByRole('listitem')).toHaveCount(3);
     await unplaced.getByRole('button', { name: /^D1/ }).click();
     await expect(page.getByRole('img', { name: 'Footprint pad preview' })).toBeVisible();
-    await (await pcbMoreCommand(layout, 'First board guide')).click();
-    await expect(page.getByRole('region', { name: 'First board guide' })).toBeVisible();
     const placed = layout.getByRole('grid', { name: 'Placed components', exact: true });
     for (const footprint of reference.footprints) {
       const component = reference.components.find(({ id }) => id === footprint.componentId);
@@ -4995,7 +4993,20 @@ test('keeps independent schematic tabs and saves a dirty inactive drawing', asyn
   }
 });
 
-async function openLedProject(page, info, drawing = false) {
+async function unplacedParts(page) {
+  const library = page.getByRole('button', { name: 'Libraries', exact: true });
+  if (await library.getAttribute('aria-pressed') !== 'true') await library.click();
+  await page.getByRole('tab', { name: 'Unplaced' }).click();
+  return page.getByRole('list', { name: 'Unplaced components' });
+}
+
+async function armPart(page, ref) {
+  const parts = await unplacedParts(page);
+  await parts.getByRole('button', { name: new RegExp('^' + ref) }).click();
+  await page.getByRole('button', { name: 'Place on board', exact: true }).click();
+}
+
+async function openLedProject(page, info) {
   const folder = info.outputPath('LED');
   await cp('examples/pcb/led-classroom/Exercise', folder, { recursive: true });
   const file = path.join(folder, 'LED.dpn');
@@ -5006,7 +5017,7 @@ async function openLedProject(page, info, drawing = false) {
   }, () => undefined, {
     showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }),
   });
-  await page.goto(app.baseURL + (drawing ? '?pcb=drawing' : ''));
+  await page.goto(app.baseURL);
   page.setDefaultTimeout(8000);
   await page.waitForFunction(() => !!window.hierarchyTestMenu);
   await page.evaluate(() => window.hierarchyTestMenu('file-open-project-folder'));
@@ -5015,14 +5026,21 @@ async function openLedProject(page, info, drawing = false) {
 }
 
 for (const width of [1440, 900]) {
-  test('drawing-first LED placement and camera at ' + width, async ({ page }, info) => {
+  test('LED placement and camera at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
     const { file, original, writes } = await openLedProject(page, info);
     await page.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
     const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
     await expect(canvas).toBeVisible();
     await page.getByRole('button', { name: 'Libraries', exact: true }).click();
-    const parts = page.getByRole('list', { name: 'Unplaced components' });
+    const footprints = page.getByRole('region', { name: 'Footprints', exact: true });
+    await expect(footprints.getByRole('tab', { name: 'Unplaced' })).toBeVisible();
+    await expect(footprints.getByLabel('Search unplaced components')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Board properties' })).toBeVisible();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(footprints).toBeHidden();
+    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    const parts = footprints.getByRole('list', { name: 'Unplaced components' });
     const pick = () => parts.getByRole('button', { name: /^J1/ }).click();
     await pick();
     await clickPcbPoint(canvas, 8, 11);
@@ -5041,14 +5059,28 @@ for (const width of [1440, 900]) {
     const profile = canvas.locator('[data-board-profile]').first();
     const before = await profile.boundingBox();
     await page.getByRole('button', { name: 'Route track', exact: true }).click();
-    await expect.poll(async () => (await profile.boundingBox()).y).not.toBe(before.y);
+    await expect(page.getByRole('button', { name: 'Cancel route', exact: true })).toBeVisible();
+    expect(await profile.boundingBox()).toEqual(before);
     await page.keyboard.press('Escape');
     expect(writes).toEqual([]);
     expect(await readFile(file)).toEqual(original);
   });
 }
 
-test('drawing-first focus keeps the two LED documents independent', async ({ page }, info) => {
+test('an unlinked board does not offer the open schematic side by side', async ({ page }, info) => {
+  const { file } = await openLedProject(page, info);
+  const api = await layoutRuntime();
+  const board = api.createBoard('Standalone', 2, [{ x: 0, y: 0 }, { x: 40e6, y: 0 },
+    { x: 40e6, y: 22e6 }, { x: 0, y: 22e6 }]);
+  await writeFile(file, await api.encodeBoard(board));
+  const tree = page.locator('.project-files-panel');
+  await tree.getByRole('button', { name: 'LED.dzn', exact: true }).dblclick();
+  await tree.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
+  await expect(page.getByRole('button', { name: 'Link circuit', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Side by side' })).toHaveCount(0);
+});
+
+test('focus keeps the two LED documents independent', async ({ page }, info) => {
   const { file, original } = await openLedProject(page, info);
   await page.evaluate(() => { window.electronAPI.setTitle = title => { document.title = title; }; });
   const tree = page.locator('.project-files-panel');
@@ -5062,7 +5094,7 @@ test('drawing-first focus keeps the two LED documents independent', async ({ pag
   await settings.getByLabel('Board thickness (mm)').fill('1.2');
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page).toHaveTitle(/LED\.dpn\*$/);
-  await page.getByRole('button', { name: 'Side by side' }).click();
+  await editor.locator('.pcb-action-line').getByRole('button', { name: 'Side by side' }).click();
   await page.getByRole('group', { name: 'Schematic pane' }).locator('.sheet-heading').first().click();
   await expect(page).toHaveTitle(/LED\.dzn$/);
   await page.evaluate(() => window.hierarchyTestMenu('edit-undo'));
@@ -5074,38 +5106,13 @@ test('drawing-first focus keeps the two LED documents independent', async ({ pag
   expect(await readFile(file)).toEqual(original);
 });
 
-for (const width of [1440, 900]) {
-  test('PCB preview places J1 in one click and keeps the camera at ' + width, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: width === 900 ? 700 : 900 });
-    const { file, original, writes } = await openLedProject(page, info, true);
-    await page.getByRole('button', { name: 'LED.dpn', exact: true }).dblclick();
-    const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
-    const shelf = page.getByRole('region', { name: 'Circuit', exact: true });
-    const profile = canvas.locator('[data-board-profile]').first();
-    await expect(shelf.getByRole('button', { name: /^Place / })).toHaveCount(3);
-    await expect(shelf).not.toContainText('V1');
-    const bounds = await profile.boundingBox();
-    await shelf.getByRole('button', { name: 'Place J1' }).click();
-    await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
-    await clickPcbPoint(canvas, 7, 9);
-    await expect(shelf.getByRole('button', { name: 'Locate J1' })).toBeVisible();
-    await expect(canvas.locator('[data-component]')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Track', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cancel track', exact: true })).toBeVisible();
-    expect(await profile.boundingBox()).toEqual(bounds);
-    await page.keyboard.press('Escape');
-    expect(writes).toEqual([]);
-    expect(await readFile(file)).toEqual(original);
-  });
-}
-
 test('PCB preview rejects mismatched pads, routes 5V and restores linked intent', async ({ page }, info) => {
-  const { file, original } = await openLedProject(page, info, true);
+  const { file, original } = await openLedProject(page, info);
   const action = name => page.getByRole('button', { name, exact: true });
   await action('LED.dpn').dblclick();
   const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
   for (const [ref,x,y] of [['J1',7,9],['R1',18,7.75],['D1',30,7.75]]) {
-    await action('Place ' + ref).click();
+    await armPart(page, ref);
     await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
     if (ref === 'J1') await page.keyboard.press('r');
     if (ref === 'D1') {
@@ -5113,7 +5120,7 @@ test('PCB preview rejects mismatched pads, routes 5V and restores linked intent'
       await page.keyboard.press('r');
     }
     await clickPcbPoint(canvas, x, y);
-    await expect(action('Locate ' + ref)).toBeVisible();
+    await expect(canvas.locator('[data-placement-preview]')).toHaveCount(0);
   }
   await action('J1 pad 1 bottom').click();
   await action('R1 pad 2 bottom').click();
@@ -5145,8 +5152,8 @@ test('PCB preview rejects mismatched pads, routes 5V and restores linked intent'
   expect((await api.decodeBoard(await readFile(file))).tracks).toContainEqual(hand);
 });
 
-test('PCB circuit strip follows the source, places its selected symbol and focuses one signal', async ({ page }, info) => {
-  const { file, original, writes } = await openLedProject(page, info, true);
+test('PCB netlist follows the source, places its selected symbol and focuses one signal', async ({ page }, info) => {
+  const { file, original, writes } = await openLedProject(page, info);
   const action = name => page.getByRole('button', { name, exact: true });
   await page.locator('button[data-project-entry][aria-label="LED.dzn"]').dblclick();
   await expect(action('PCB')).toBeVisible();
@@ -5154,31 +5161,35 @@ test('PCB circuit strip follows the source, places its selected symbol and focus
   await expect(page.getByRole('button', { name: 'LED.dpn', exact: true, pressed: true })).toBeVisible();
   const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
   await expect(canvas).toBeVisible();
-  const shelf = page.getByRole('region', { name: 'Circuit', exact: true });
-  await expect(action('Place J1')).toBeVisible();
-  await action('Focus 5V').click();
-  await shelf.getByRole('button', { name: /J1\.1.*Show in circuit/ }).click();
+  const board = page.getByRole('region', { name: 'PCB layout' });
+  const focus = async () => {
+    await selectPcbNet(board, { label: '5V' });
+    await action('Focus net').click();
+  };
+  await focus();
+  await page.getByRole('list', { name: 'Schematic net terminals' }).getByRole('button', { name: /^J1 / }).click();
   await expect(action('Place on PCB')).toBeVisible();
   await action('Place on PCB').click();
   await expect(canvas.locator('[data-placement-preview]')).toHaveCount(1);
   await page.keyboard.press('r');
   await clickPcbPoint(canvas, 7, 9);
-  await expect(action('Locate J1')).toBeVisible();
-  await action('Place R1').click();
+  await expect(canvas.locator('[data-component]')).toHaveCount(1);
+  await armPart(page, 'R1');
   await expect(canvas.locator('[data-placement-preview]')).toHaveCount(1);
   await clickPcbPoint(canvas, 18, 7.75);
-  await expect(action('Locate R1')).toBeVisible();
+  await expect(canvas.locator('[data-component]')).toHaveCount(2);
   const profile = canvas.locator('[data-board-profile]').first();
   const bounds = await profile.boundingBox();
-  await action('Focus 5V').click();
-  await expect(shelf).toContainText('Pad 1');
+  await focus();
   await action('Exit focus').click();
   expect(await profile.boundingBox()).toEqual(bounds);
   await page.screenshot({ path: info.outputPath('strip.png') });
-  await shelf.getByRole('button', { name: /^5V ·/ }).click();
-  await expect(action('Cancel track')).toBeVisible();
+  await action('Connections').click();
+  await page.getByTitle('Route by hand').first().click();
+  await expect(action('Cancel route')).toBeVisible();
   await page.keyboard.press('Escape');
-  await action('Auto-route').click();
+  await action('Connections').click();
+  await action('Auto-route connection').click();
   await expect(action('Keep routes')).toBeVisible();
   await action('Discard').click();
   expect(writes).toEqual([]);
@@ -5186,7 +5197,7 @@ test('PCB circuit strip follows the source, places its selected symbol and focus
 });
 
 test('PCB circuit review reads the unsaved sheet and never saves on its own', async ({ page }, info) => {
-  const { file, original, writes } = await openLedProject(page, info, true);
+  const { file, original, writes } = await openLedProject(page, info);
   const action = name => page.getByRole('button', { name, exact: true });
   await page.locator('button[data-project-entry][aria-label="LED.dzn"]').dblclick();
   const source = path.join(path.dirname(file), 'LED.dzn');
@@ -5216,19 +5227,19 @@ test('PCB circuit without a board creates an unsaved draft with reviewed matchin
   await installProjectBridge(page, folder, request => {
     if (request.data) writes.push(request.operation);
   }, () => undefined, { showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }) });
-  await page.goto(app.baseURL + '?pcb=drawing');
+  await page.goto(app.baseURL);
   await page.waitForFunction(() => !!window.hierarchyTestMenu);
   await page.evaluate(() => window.hierarchyTestMenu('file-open-project-folder'));
   await page.locator('button[data-project-entry][aria-label="LED.dzn"]').dblclick();
   await page.getByRole('button', { name: 'PCB', exact: true }).click();
-  const shelf = page.getByRole('region', { name: 'Circuit', exact: true });
-  await expect(shelf.getByRole('button', { name: /^Place / })).toHaveCount(3);
-  await expect(shelf).not.toContainText('V1');
+  const parts = await unplacedParts(page);
+  await expect(parts.getByRole('listitem')).toHaveCount(3);
+  await expect(parts).not.toContainText('V1');
   expect(writes).toEqual([]);
 });
 
 test('PCB circuit review rejects stale values, applies the latest explicitly and leaves Save separate', async ({ page }, info) => {
-  const { file, original, writes } = await openLedProject(page, info, true);
+  const { file, original, writes } = await openLedProject(page, info);
   const api = await layoutRuntime();
   const source = path.join(path.dirname(file), 'LED.dzn');
   const drawing = await api.decodeDrawing(await readFile(source));
@@ -5241,9 +5252,9 @@ test('PCB circuit review rejects stale values, applies the latest explicitly and
   const action = name => page.getByRole('button', { name, exact: true });
   await change('470');
   await action('LED.dpn').dblclick();
-  const shelf = page.getByRole('region', { name: 'Circuit', exact: true });
+  const parts = await unplacedParts(page);
   await expect(page.locator('.pcb-action-line')).toContainText('Circuit changes available');
-  await expect(shelf).toContainText('330');
+  await expect(parts).toContainText('330');
   const dialog = page.getByRole('dialog', { name: 'Link PCB to project circuit' });
   const review = async () => {
     await action('Review circuit').click();
@@ -5257,15 +5268,15 @@ test('PCB circuit review rejects stale values, applies the latest explicitly and
   await action('Cancel').click();
   await review();
   await action('Apply to PCB').click();
-  await expect(shelf).toContainText('680');
+  await expect(parts).toContainText('680');
   expect(writes).toEqual([]);
   expect(await readFile(file)).toEqual(original);
   await action('Undo').click();
-  await expect(shelf).toContainText('330');
+  await expect(parts).toContainText('330');
 });
 
 test('PCB preview rejects a new source version at Keep before the next poll', async ({ page }, info) => {
-  const { file, writes } = await openLedProject(page, info, true);
+  const { file, writes } = await openLedProject(page, info);
   const api = await layoutRuntime();
   const source = path.join(path.dirname(file), 'LED.dzn');
   const drawing = await api.decodeDrawing(await readFile(source));
@@ -5278,13 +5289,14 @@ test('PCB preview rejects a new source version at Keep before the next poll', as
   const canvas = page.getByRole('img', { name: 'Board layout', exact: true });
   await expect(page.locator('.pcb-action-line')).toContainText('up to date');
   for (const [ref,x,y] of [['J1',7,9],['R1',18,7.75]]) {
-    await action('Place ' + ref).click();
+    await armPart(page, ref);
     await expect(canvas.locator('[data-placement-preview]')).toBeVisible();
     if (ref === 'J1') await page.keyboard.press('r');
     await clickPcbPoint(canvas, x, y);
-    await expect(action('Locate ' + ref)).toBeVisible();
+    await expect(canvas.locator('[data-placement-preview]')).toHaveCount(0);
   }
-  await action('Auto-route').click();
+  await action('Connections').click();
+  await action('Auto-route connection').click();
   await expect(action('Keep routes')).toBeVisible();
   await writeFile(source, changed);
   await action('Keep routes').click();
@@ -5294,8 +5306,8 @@ test('PCB preview rejects a new source version at Keep before the next poll', as
   expect(writes).toEqual([]);
 });
 
-test('PCB layout recovery keeps the project circuit and board unchanged for one launch', async ({ page }, info) => {
-  const { file, original, writes } = await openLedProject(page, info, true);
+test('PCB project restore leaves circuit changes pending review', async ({ page }, info) => {
+  const { file, original, writes } = await openLedProject(page, info);
   const source = path.join(path.dirname(file), 'LED.dzn');
   const api = await layoutRuntime();
   const drawing = await api.decodeDrawing(await readFile(source));
@@ -5304,16 +5316,8 @@ test('PCB layout recovery keeps the project circuit and board unchanged for one 
   const changed = await api.encodeDrawing(drawing, 'zip-v1');
   await writeFile(source, changed);
   const action = name => page.getByRole('button', { name, exact: true });
-  const item = name => page.getByRole('menuitem', { name, exact: true });
-  const startup = async label => {
-    await action('More PCB commands').click();
-    await item('PCB startup layout').click();
-    await item(label).click();
-  };
   await action('LED.dpn').dblclick();
   await expect(page.locator('.pcb-action-line')).toContainText('Circuit changes available');
-  await startup('Use drawing preview at startup');
-  await startup('Use previous layout once');
   const launch = async () => {
     await page.goto(app.baseURL);
     await page.waitForFunction(() => !!window.hierarchyTestMenu);
@@ -5324,10 +5328,8 @@ test('PCB layout recovery keeps the project circuit and board unchanged for one 
   };
   await launch();
   await expect(action('Fit board')).toBeVisible();
-  await expect(page.locator('.pcb-editor-message').filter({ hasText: 'Circuit changes available' })).toBeVisible();
-  await launch();
   await expect(page.locator('.pcb-action-line')).toContainText('Circuit changes available');
-  await expect(action('Place J1')).toBeVisible();
+  await expect(action('Components')).toBeVisible();
   expect(await readFile(file)).toEqual(original);
   expect(await readFile(source)).toEqual(Buffer.from(changed));
   expect(writes).toEqual([]);
@@ -5356,7 +5358,7 @@ test('PCB circuit updates the linked copy when two open boards share the origina
   await installProjectBridge(page, folder, request => {
     if (request.operation === 'write') writes.push(request.name);
   });
-  await page.goto(app.baseURL + '?pcb=drawing');
+  await page.goto(app.baseURL);
   page.setDefaultTimeout(8000);
   const action = name => page.getByRole('button', { name, exact: true });
   const tree = page.getByRole('region', { name: 'Project Files', exact: true });
@@ -5408,7 +5410,7 @@ test('PCB circuit distinguishes matching board names by folder and cancels witho
   }
   const writes = [];
   await installProjectBridge(page, folder, request => { if (request.data) writes.push(request.operation); });
-  await page.goto(app.baseURL + '?pcb=drawing');
+  await page.goto(app.baseURL);
   await page.getByRole('region', { name: 'Project Files', exact: true })
     .getByRole('button', { name: 'LED.dzn', exact: true }).dblclick();
   const pcb = page.getByRole('button', { name: 'PCB', exact: true });

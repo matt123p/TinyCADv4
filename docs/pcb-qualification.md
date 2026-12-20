@@ -46,9 +46,9 @@ After assembling A, apply regulated 5 V at J1 with pin 1 positive. Record supply
 
 Use a fresh copy of the worksheet’s `exercise` folder for each participant. Use the same build, initial drawing and task prompt for novice and experienced participants. Record the actual app build, platform, cohort and duration of the standard introduction. Five novice sessions are required to evaluate the proposed four-of-five completion target. Record the experienced cohort size separately.
 
-Give participants the task prompt and the built-in **First board guide**. Keep the routed reference and the checks below with the observer. Record every intervention, and count a novice as completing the task only if they obtain a valid release without an intervention that fixes their board.
+Give participants the task prompt. Keep the routed reference and the checks below with the observer. Record every intervention, and count a novice as completing the task only if they obtain a valid release without an intervention that fixes their board.
 
-**Participant task.** Open the supplied LED project. Place and connect the three components, save the board, run design checks and export a manufacturing release. Use the built-in help if needed.
+**Participant task.** Open the supplied LED project. Place and connect the three components, save the board, run design checks and export a manufacturing release.
 
 Start timing when the participant receives the task in the open application.
 Record the time of each candidate release download and retain its archive

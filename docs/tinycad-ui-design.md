@@ -2,11 +2,11 @@
 
 Use the released TinyCAD v4.1.0 editor as the design reference. Circuit Design, PCB Design and Simulation share its window, commands and drawing conventions. This document owns the shared interface contract. The [project specification](project-specification.md) owns project navigation, modes and file tabs. The [PCB specification](TinyCAD_PCB_Layout_Complete_Specification.md) owns board editing and manufacturing requirements. The [redesign checklist](TODO.md#editor-interface-redesign) tracks delivery.
 
-## Drawing-first PCB preview
+## PCB Design
 
-During [qualification](pcb-drawing-first/acceptance.md), **More PCB commands → Drawing-first preview** changes the current window. **PCB startup layout** in that menu sets the local preference, including an option to use the previous layout for one launch. The previous layout remains the default.
+New PCB, Open and project tabs use one board editor. The left sidebar shares Circuit Design's search field, library tabs and draggable preview. **Library** lists footprints. **Unplaced** lists board components awaiting placement. Drag a preview onto the drawing and release to place it.
 
-The [preview](pcb-drawing-first/pcb-drawing-first.md) starts on the board with parts and pad gestures available immediately. It keeps the shared file commands, active-editor shortcuts and drawing conventions. Files, layers and objects open on demand and can be pinned. Specialist commands remain available under Board, Copper and Fabrication. Review circuit changes explicitly. Review and accept suggested routes before they can enter the document. No introductory dialog is required.
+The resizable bottom panel switches between **Components** and **Netlist**. It also hosts selection properties, route controls, connection review and design checks. **Board**, **Copper** and **Fabrication** provide direct commands. There is no startup layout preference or first-board guide.
 
 ## What v4.1.0 does
 
@@ -65,9 +65,9 @@ Keep **Route track**, **Fit board**, and **Check board** visible at 900 px. Grou
 
 ### Placement and persistence
 
-1. Select a component or footprint in the left panel and drag its picture onto the drawing. Reuse the preview drag and sheet drop pattern. Provide a keyboard entry into the same placement tool.
+1. Drag a footprint from Library or Unplaced onto the PCB. Releasing the pointer commits the snapped placement immediately. The Place on board button and keyboard entry still start an interactive preview.
 2. The active placement tool shows one snapped preview. Click on the board to commit immediately as one undoable document edit. The committed footprint appears at that position, leaves the unplaced list and becomes selected. Movement of the pointer after commit follows the normal selection tool. An explicit placement queue may arm only the next unplaced component.
-3. Escape or right click cancels the pending preview or move. Keep previous committed edits and undo history. An invalid point leaves the placement tool ready for another point and gives a reason.
+3. Escape or right click cancels the pending preview or move. Keep previous committed edits and undo history. Allow placement over existing copper and temporary placement outside the board or in cutouts. Preserve tracks, vias and net assignments. Report geometry and connectivity issues through **Check board**. Respect placement locks, available layers and the coordinate range.
 4. Moving, rotating, flipping, group operations and numeric property edits use the same in-memory document history. Use Save, Save As and Save All to persist PCB edits. An untitled browser document opens a picker only when the user requests a save. The asterisk in the window title identifies a dirty board.
 
 ### Drawing interaction
@@ -77,9 +77,12 @@ Keep **Route track**, **Fit board**, and **Check board** visible at 900 px. Grou
 - Share the anchored context-menu renderer. Each workspace supplies applicable actions for the current object or empty drawing. Common actions use the same labels, icons and command IDs. Right click during a tool operation follows that tool's cancel behavior. Support keyboard invocation from the focused drawing.
 - Share viewport transforms, snapping integration, selection feedback and overlay infrastructure where the behavior is equivalent. Workspace adapters provide the board or schematic geometry, units and editing constraints. Extend an existing shared component when it needs a capability. Keep separate renderers only for domain-specific geometry or tools, with common controls above them.
 - Circuit Design and PCB Design use the same rectangle, ellipse and closed-line manipulators, SVG components and selection handles. PCB supplies snapped nanometre coordinates, appearance, corner radii and board operations through an adapter. The board model retains authored shapes and derives fabrication geometry from them.
-- Use the same hit test for pointer preselection and click selection. Draw a dashed outline around the hover target and a solid outline for selected PCB objects. Drag on empty drawing to select objects enclosed by the shared schematic marquee. Shift adds to the selection. Drag a placed footprint to preview its snapped destination, then release to commit one undoable move.
+- Use the same hit test for pointer preselection and click selection. Draw a dashed outline around the hover target and a solid outline for selected PCB objects. Tracks use the Circuit Design wire highlight along the segment. Drag on empty drawing to select objects enclosed by the shared schematic marquee. Shift adds to the selection.
+- Select one editable track to show the Circuit Design selection handles at both ends. Drag either handle to move that endpoint while the other stays fixed. Drag the segment between the handles to move both ends together. Adjacent tracks stretch at simple bends and fixed connections stay in place.
+- Track and footprint drags preview the snapped position. Escape cancels. Release commits one undoable move after validation.
 - Clicking empty drawing clears the selection and net highlight. The current navigation list stays open.
-- In PCB Design, pick objects across all visible, unlocked layers. The eye and lock controls act independently. The Layers panel header offers Show All and Lock All / Unlock All. Layer locks and visibility are editor state, and routing has its own layer control.
+- In PCB Design, pick objects across all visible, unlocked layers. The eye and lock controls act independently. The Layers panel header offers Show All and Lock All / Unlock All. Choose the active copper layer on the shared sheet strip below the drawing. Keep the board dimensions beside the shared cursor position in millimetres, with positive Y upward.
+- Keep **Side by side** beside the circuit controls when the current schematic is the board’s linked source. Standalone boards in a project offer **Link circuit**.
 - Visible, unlocked holes, slots and cutouts use the shared schematic hover and selection outlines, just like objects on other layers. Locked objects let pointer hits pass through to eligible objects underneath.
 - Keep every placed object in the Components grid. Use aligned columns for applicable layers, with a layer name and the Layers panel's eye and lock icons in each populated cell. Keep the status indicators visible and accessible when picking is disabled.
 - Size simple PCB forms to their contents and bound them to the viewport. Use a larger surface for previews, custom outline editing, and change reviews. Keep each surface's title and action footer visible while the body scrolls. Align fields and stack them when space is limited. Use checkboxes for persistent flags such as position, rotation and routing locks. Use **Back** for previous steps, **Cancel** for exiting a draft, and **Close** for dismissing a viewer.
@@ -101,7 +104,7 @@ drawing-to-board transfer and the classroom export.
 
 The [portable board case](../scripts/tests/layout-browser/portable-pcb.spec.mjs)
 runs in Chromium and against the production Electron renderer. It drags a
-footprint preview onto the drawing and verifies that one click commits it, the
+footprint preview onto the drawing and verifies that releasing commits it, the
 placed footprint stays fixed after pointer movement, and the board remains
 unwritten through placement, undo and redo. In Electron it also verifies native
 menu Zoom In, Save and Open, counts picker calls and reopens a board explicitly

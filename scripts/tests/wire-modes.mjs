@@ -40,6 +40,24 @@ for (const mode of ['90', 'free', '45']) {
   }
 }
 
+// Sub-grid deltas accumulate until the entire segment snaps together.
+const segment = wire([[10, 20], [35, 45]]);
+const tracker = {};
+const grid = new Snap(10, true);
+for (const handle of [1, 2]) {
+  const aligned = wire([[10, 20], [30, 40]]);
+  const wireDrag = new updateWire(aligned);
+  const anchor = {};
+  assert.equal(wireDrag.mouse_move(anchor, [3, 2], handle, grid).obj, aligned);
+  const result = wireDrag.mouse_move(anchor, [3, 2], handle, grid);
+  assert.deepEqual(result.obj.d_points, handle === 1 ? [[20, 20], [30, 40]] : [[10, 20], [40, 40]]);
+}
+assert.equal(new updateWire(segment)._move_line(tracker, grid, [3, 2], 0).obj, segment);
+const moved = new updateWire(segment)._move_line(tracker, grid, [3, 2], 0);
+assert.deepEqual(moved.obj.d_points, [[20, 20], [45, 45]]);
+assert.deepEqual(moved.r, [-10, 0]);
+assert.deepEqual(new updateWire(moved.obj)._move_line(tracker, grid, [-3, -2], 0).obj.d_points, segment.d_points);
+
 // Starting directly on a wire must split it even before any hover event.
 for (const mode of ['90', 'free', '45']) {
   let state = fresh(mode);

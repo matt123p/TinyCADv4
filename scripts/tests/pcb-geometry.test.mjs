@@ -1796,7 +1796,10 @@ test('moves, rotates, aligns and distributes placed components atomically', asyn
   const distributed = api.movePlacedGroup(board, ids, { kind: 'distribute', axis: 'x' });
   assert.deepEqual(positions(distributed), [[10, 10], [16, 13], [22, 16]]);
   assert.throws(() => api.movePlacedGroup(board, ids.slice(0, 2), { kind: 'distribute', axis: 'x' }), /at least 3/);
-  assert.throws(() => api.movePlacedGroup(board, ids, { kind: 'translate', delta: point(20e6, 0) }), /inside the board/);
+  const parked = api.movePlacedGroup(board, ids, { kind: 'translate', delta: point(20e6, 0) });
+  assert.deepEqual(positions(parked)[2], [42, 16]);
+  const outside = (await api.checkBoard(parked, kernel)).issues.find(i => i.code === 'placement-outside');
+  assert.deepEqual(outside.location, point(42e6, 16e6));
   const profile = api.editableProfile(board);
   const withCutout = new api.BoardHistory(board).apply({
     apiVersion: 1, boardId: board.boardId, expectedRevision: board.revision,
@@ -1804,7 +1807,9 @@ test('moves, rotates, aligns and distributes placed components atomically', asyn
       ...profile, cutouts: [api.straightContour(polygon(11e6, 9e6, 13e6, 11e6))],
     } }],
   });
-  assert.throws(() => api.movePlacedGroup(withCutout, ids, { kind: 'translate', delta: point(2e6, 0) }), /outside its cutouts/);
+  const overCutout = api.movePlacedGroup(withCutout, ids, { kind: 'translate', delta: point(2e6, 0) });
+  const cutout = (await api.checkBoard(overCutout, kernel)).issues.find(i => i.code === 'placement-outside');
+  assert.deepEqual(cutout.location, point(12e6, 10e6));
   const locked = { ...board, footprints: board.footprints.map((part, index) => ({ ...part, locked: index === 1 })) };
   assert.throws(() => api.movePlacedGroup(locked, ids, { kind: 'align', axis: 'y' }), /Unlock/);
   assert.equal(api.movePlacedGroup(board, ids, { kind: 'translate', delta: point(0, 0) }), board);
@@ -3688,6 +3693,27 @@ test('moves tracks and corners transactionally while protecting physical branch 
 
   const corner = (target) => ({ kind: 'corner', trackId: a.id, endpoint: 'end', target });
   const pair = { ...board, tracks: [a, b, obstacle] };
+  const endpoint = { kind: 'endpoint', trackId: a.id, endpoint: 'end', target: point(16e6, 7e6) };
+  const bend = api.editManualTracks(pair, endpoint, kernel);
+  assert.deepEqual(bend.tracks.find(t => t.id === a.id), { ...a, end: endpoint.target });
+  assert.deepEqual(bend.tracks.find(t => t.id === b.id), { ...b, start: endpoint.target });
+  const free = api.prepareManualTrackEdit(pair, { ...endpoint, endpoint: 'start' }, kernel);
+  assert.deepEqual(free.change.removedTrackIds, [a.id]);
+  assert.deepEqual(free.change.addedTracks, [{ ...a, start: endpoint.target }]);
+  assert.throws(() => api.editManualTracks(pair, { ...endpoint, target: a.start }, kernel), /distinct endpoints/);
+  assert.throws(() => api.editManualTracks(pair, { ...endpoint, target: obstacle.start }, kernel), /Track blocked/);
+  const move = { kind: 'move', trackId: a.id, target: point(12.5e6, 8e6) };
+  const translated = api.editManualTracks(pair, move, kernel);
+  assert.equal(translated.tracks.length, pair.tracks.length);
+  assert.deepEqual(translated.tracks.find(t => t.id === a.id),
+    { ...a, start: point(5e6, 8e6), end: point(20e6, 8e6) });
+  assert.deepEqual(translated.tracks.find(t => t.id === b.id), { ...b, start: point(20e6, 8e6) });
+  const locked = { ...b, locked: true };
+  const attached = api.editManualTracks({ ...pair, tracks: [a, locked] }, move, kernel);
+  assert.deepEqual(attached.tracks.find(t => t.id === b.id), locked);
+  assert.equal(attached.tracks.length, 3);
+  assert.throws(() => api.editManualTracks({ ...pair, tracks: [{ ...a, locked: true }] }, move, kernel), /Unlock/);
+  assert.throws(() => api.editManualTracks(pair, { ...move, target: point(12.5e6, 12e6) }, kernel), /Track blocked/);
   const adjusted = api.editManualTracks(pair, corner(point(16e6, 7e6)), kernel);
   assert.deepEqual(adjusted.tracks.find(({ id }) => id === a.id), { ...a, end: point(16e6, 7e6) });
   assert.deepEqual(adjusted.tracks.find(({ id }) => id === b.id), { ...b, start: point(16e6, 7e6) });
