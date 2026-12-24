@@ -85,6 +85,7 @@ test('development proxy forwards API searches as JSON while keeping engine route
     );
     vm.runInNewContext(fs.readFileSync('.proxyrc.cjs', 'utf8'), {
       require: mockedRequire,
+      process: { env: { TARGET_SYSTEM: 'web' } },
       module,
       __dirname: root,
     });

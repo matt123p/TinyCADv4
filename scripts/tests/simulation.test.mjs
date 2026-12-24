@@ -1,14 +1,14 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const output = await fs.mkdtemp(
-  path.join(os.tmpdir(), 'tinycad-simulation-tests-'),
+  path.join(process.cwd(), '.issue-tests-'),
 );
+after(() => fs.rm(output, { recursive: true, force: true }));
 await build({
   stdin: {
     contents: `export * from './src/io/dsnCodec'; export * from './src/io/dsnContainer'; export * from './src/io/ioXml'; export * from './src/simulation/document'; export * from './src/simulation/contracts'; export * from './src/simulation/resultStore'; export * from './src/simulation/numbers'; export * from './src/simulation/deck'; export * from './src/simulation/export'; export * from './src/simulation/traces'; export * from './src/io/drawingSaveFormat'; export * from './shared/drawingFiles.js';`,
@@ -16,8 +16,8 @@ await build({
   },
   bundle: true,
   platform: 'node',
-  format: 'esm',
-  outfile: path.join(output, 'test.mjs'),
+  format: 'cjs',
+  outfile: path.join(output, 'test.cjs'),
   packages: 'external',
   plugins: [
     {
@@ -41,13 +41,7 @@ await build({
     },
   ],
 });
-// Resolve dependencies from the workspace even though the bundle is temporary.
-await fs.symlink(
-  path.resolve('node_modules'),
-  path.join(output, 'node_modules'),
-  process.platform === 'win32' ? 'junction' : 'dir',
-);
-const m = await import(pathToFileURL(path.join(output, 'test.mjs')));
+const m = createRequire(import.meta.url)(path.join(output, 'test.cjs'));
 const encoder = new TextEncoder();
 const drawing = () => {
   const doc = m.blank();
@@ -77,7 +71,7 @@ function addResult(doc) {
     ],
     scale: 'time',
     log: 'fixture',
-  });
+  }, doc);
   return run;
 }
 
@@ -135,7 +129,31 @@ test('ZIP header auto detection and exact complex vector round trip', async () =
   assert.equal(restored.sheets.length, 2);
   assert.equal(restored.sheets[1].kind, 'simulation');
   assert.equal(restored.representation, 'zip-v1');
-  assert.deepEqual(m.getResult(run.id).vectors[1].imaginary, [0, 0.1, 0]);
+  assert.deepEqual(m.getResult(run.id, restored).vectors[1].imaginary, [0, 0.1, 0]);
+});
+test('previewing or switching drawings preserves retained results, even for copies with the same saved ID', async () => {
+  const doc = drawing(), run = addResult(doc);
+  const legacy = await m.encodeDrawing(doc, 'xml');
+  const copy = await m.decodeDrawing(legacy);
+  m.getResult(run.id, copy).vectors[1].real[0] = 10;
+  m.activateResultDocument(doc);
+  const preview = await m.decodeDrawing(m.blankXML());
+  assert.equal(m.getResult(run.id).vectors[1].real[0], 0);
+  m.activateResultDocument(preview);
+  assert.equal(m.getResult(run.id), undefined);
+  const upgraded = await m.decodeDrawing(await m.encodeDrawing(copy));
+  assert.equal(upgraded.representation, 'zip-v1');
+  assert.equal(m.getResult(run.id, upgraded).vectors[1].real[0], 10);
+  m.activateResultDocument(doc);
+  assert.equal(m.getResult(run.id).vectors[1].real[0], 0);
+});
+test('save preserves run history when numerical samples are unavailable', async () => {
+  const doc = drawing(), missing = addResult(doc), retained = addResult(doc);
+  m.releaseResult(missing.id, doc);
+  const saved = await m.decodeDrawing(await m.encodeDrawing(doc));
+  assert.deepEqual(saved.sheets[1].simulation.runs[0], { ...missing, dataState: 'not-retained' });
+  assert.equal(saved.sheets[1].simulation.runs[1].dataState, 'available');
+  assert.equal(m.getResult(retained.id, saved).vectors[1].real[1], 2.5);
 });
 test('failed-run diagnostics survive saving without numerical results', async () => {
   const doc = drawing(), run = addResult(doc);
@@ -146,13 +164,13 @@ test('failed-run diagnostics survive saving without numerical results', async ()
     error: 'ngspice could not complete this analysis.',
     diagnosticLog: 'stderr Error on line 4\nstderr Error: circuit not parsed.\n',
   });
-  m.releaseResult(run.id);
+  m.releaseResult(run.id, doc);
   for (const representation of ['zip-v1', 'xml']) {
     const restored = await m.decodeDrawing(await m.encodeDrawing(doc, representation));
     const saved = restored.sheets[1].simulation.runs[0];
     assert.equal(saved.diagnosticLog, run.diagnosticLog);
     assert.equal(saved.samples, 0);
-    assert.equal(m.getResult(run.id), undefined);
+    assert.equal(m.getResult(run.id, restored), undefined);
   }
   assert.throws(() => m.validateSetup({
     ...doc.sheets[1].simulation,
@@ -250,8 +268,9 @@ test('legacy XML, UTF-16, XML with inline vectors and compressed conversion are 
     run = addResult(doc);
   const xml = await m.encodeDrawing(doc, 'xml');
   assert.notEqual(xml[0], 80);
-  assert.equal((await m.decodeDrawing(xml)).representation, 'xml');
-  assert.deepEqual(m.getResult(run.id).vectors[1].real, [0, 2.5, 5]);
+  const restored = await m.decodeDrawing(xml);
+  assert.equal(restored.representation, 'xml');
+  assert.deepEqual(m.getResult(run.id, restored).vectors[1].real, [0, 2.5, 5]);
 });
 test('compact copy keeps setup and provenance while omitting numerical buffers', async () => {
   const doc = drawing(),
@@ -284,7 +303,7 @@ test('invalid archives and unknown format versions are rejected', async () => {
 test('saved result cache is unchanged after a rejected document', async () => {
   const doc = drawing(),
     run = addResult(doc);
-  const prior = m.getResult(run.id);
+  const prior = m.getResult(run.id, doc);
   const xml = new m.ioXML().to_dsn(doc, true, true).tostring();
   const malicious = await m.packDsn(xml, {
     [`results/${run.id}/index.json`]: encoder.encode(
@@ -299,7 +318,7 @@ test('saved result cache is unchanged after a rejected document', async () => {
     ),
   });
   await assert.rejects(m.decodeDrawing(malicious));
-  assert.equal(m.getResult(run.id), prior);
+  assert.equal(m.getResult(run.id, doc), prior);
 });
 test('CSV quotes signal names and preserves imaginary samples; statistics are numeric', () => {
   const data = {
@@ -346,7 +365,7 @@ test('derived traces preserve complex gain, differential voltage and power units
 test('noise spectrum and integrated plots round trip independently', async () => {
   const doc = drawing(),
     run = addResult(doc),
-    data = m.getResult(run.id);
+    data = m.getResult(run.id, doc);
   data.plots = [
     {
       scale: '',
@@ -355,14 +374,11 @@ test('noise spectrum and integrated plots round trip independently', async () =>
   ];
   const restored = await m.decodeDrawing(await m.encodeDrawing(doc));
   assert.equal(restored.sheets[1].simulation.runs[0].samples, 3);
-  assert.deepEqual(m.getResult(run.id).plots[0].vectors[0].real, [1.25e-6]);
-});
-
-process.once('exit', () => {
-  fs.rm(output, { recursive: true, force: true }).catch(() => {});
+  assert.deepEqual(m.getResult(run.id, restored).plots[0].vectors[0].real, [1.25e-6]);
 });
 
 test('retention budgets include UTF-8 solver logs and all complex plots', () => {
+  const doc = drawing();
   const data = {
     log: String.fromCodePoint(0x03a9),
     scale: '',
@@ -376,8 +392,8 @@ test('retention budgets include UTF-8 solver logs and all complex plots', () => 
         vectors: [],
         scale: '',
         log: 'x'.repeat(m.MAX_RUN_BYTES + 1),
-      }),
+      }, doc),
     /memory limit/,
   );
-  assert.equal(m.getResult('oversized-log'), undefined);
+  assert.equal(m.getResult('oversized-log', doc), undefined);
 });

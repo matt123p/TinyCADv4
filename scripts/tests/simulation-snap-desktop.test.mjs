@@ -22,7 +22,7 @@ test('core24 descriptor references the generated desktop source in snap/gui', as
   );
   const descriptor = await core.createDescriptor(1);
   assert.equal(descriptor.apps.tinycad.desktop, 'gui/tinycad.desktop');
-  assert.match(descriptor.apps.tinycad.command, /^app\/tinycad/);
+  assert.equal(descriptor.apps.tinycad.command, 'command.sh');
   assert.equal(descriptor.base, 'core24');
   assert.equal(descriptor.parts.tinycad.source, 'app');
 });

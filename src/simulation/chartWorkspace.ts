@@ -68,9 +68,7 @@ export function drawingProbes(drawing: dsnDrawing): ChartProbe[] {
         )
         .map((symbol) => ({
           id: `probe:${sheet.id || sheet.name}:${symbol._id}`,
-          title: `${
-            symbol.text.find((f) => f.description === 'Ref')?.value || 'Probe'
-          } — ${sheet.name}`,
+          title: String((symbol.text.find((f) => f.description === 'Ref')?.value || 'Probe')) + " — " + String((sheet.name)),
           sheet: sheet.name,
           symbol,
         })),

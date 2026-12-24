@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 ﻿import React, { Dispatch } from 'react';
 import { ColourPicker } from '../controls/ColourPicker';
 import {
@@ -15,6 +16,7 @@ import {
   actionStyle,
 } from '../../state/dispatcher/AppDispatcher';
 import { connect } from 'react-redux';
+import { withTranslation } from 'react-i18next';
 
 export enum ColorPickerTarget {
   Line,
@@ -100,12 +102,8 @@ class ColourPickerDialog extends React.PureComponent<
               />
             </DialogContent>
             <DialogActions>
-              <Button appearance="primary" onClick={this.handleClickOk}>
-                OK
-              </Button>
-              <Button appearance="secondary" onClick={this.handleClickCancel}>
-                Cancel
-              </Button>
+              <Button appearance="primary" onClick={this.handleClickOk}>{uiText("OK")}</Button>
+              <Button appearance="secondary" onClick={this.handleClickCancel}>{uiText("Cancel")}</Button>
             </DialogActions>
           </DialogBody>
         </DialogSurface>
@@ -114,4 +112,4 @@ class ColourPickerDialog extends React.PureComponent<
   }
 }
 
-export default connect()(ColourPickerDialog);
+export default withTranslation()(connect()(ColourPickerDialog));

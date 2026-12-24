@@ -1,5 +1,7 @@
 ﻿import { invalidateSimulationDocument } from './simulation/session';
 import { activateResultDocument } from './simulation/resultStore';
+import { withSchematicTabs } from './state/schematicTabs';
+import type { docDrawing } from './state/undo/undo';
 import { DocActionTypes } from './state/actions/docActions';
 import { Middleware } from 'redux';
 import React from 'react';
@@ -13,28 +15,38 @@ import MainAppElectronContainer from './state/containers/mainAppElectronContaine
 import MainAppBrowserContainer from './state/containers/mainAppBrowserContainer';
 import { AltStoreReducer } from './state/stores/altStoreReducer';
 import {
-  actionCopyEvent,
-  actionCutEvent,
   actionMenuSetRecentFileList,
   actionPasteEvent,
 } from './state/dispatcher/AppDispatcher';
-import { imageFile } from './io/files';
+import { imageFile, selectAllInDrawing } from './io/files';
 import i18n from './i18n';
 import { loadDrawingFonts } from './util/measureText';
+import { initializeGoogleAnalytics } from './io/analytics';
+import { drawingAnalytics } from './state/drawingAnalytics';
+import { registerEditorDispatch } from './state/editorEffects';
 
-const simulationLifecycle: Middleware = () => next => action => {
-  if (action.type === DocActionTypes.SetDocument) {
+const simulationLifecycle: Middleware<{}, docDrawing> = ({ getState }) => next => action => {
+  const state = getState();
+  const incoming = action.type === DocActionTypes.SetDocument
+    ? action.doc
+    : action.type === 'schematic-tabs/activate' && !state.altStore.saveInProgress
+      ? state.schematicTabs?.inactive[action.key]?.history.present.drawing
+      : undefined;
+  if (incoming) {
     invalidateSimulationDocument();
-    activateResultDocument(action.doc.documentId);
+    activateResultDocument(incoming);
   }
   return next(action);
 };
 
+const editorReducer = combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer });
+
 export const store = createStore(
-  combineReducers({ docStore: DocStoreWithHistory, altStore: AltStoreReducer }),
+  ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM) ? withSchematicTabs(editorReducer) : editorReducer,
   // window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__()
-  applyMiddleware(ReduxThunk, simulationLifecycle),
+  applyMiddleware(ReduxThunk, simulationLifecycle, drawingAnalytics),
 );
+registerEditorDispatch(store.dispatch);
 
 const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   const run = () => {
@@ -51,26 +63,6 @@ const scheduleAfterFirstPaint = (task: () => void | Promise<void>) => {
   };
 
   window.requestAnimationFrame(run);
-};
-
-const initializeGoogleAnalytics = () => {
-  const analyticsId = process.env.GOOGLE_ANALYTICS_ID;
-  if (!analyticsId || analyticsId.trim() === '' || process.env.TARGET_SYSTEM === 'electron') {
-    return;
-  }
-
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${analyticsId}`;
-  document.head.appendChild(script);
-
-  (window as any).dataLayer = (window as any).dataLayer || [];
-  const gtag = function () {
-    (window as any).dataLayer.push(arguments);
-  } as (...args: any[]) => void;
-
-  gtag('js', new Date());
-  gtag('config', analyticsId);
 };
 
 initializeGoogleAnalytics();
@@ -179,12 +171,12 @@ document.addEventListener('paste', function (e) {
     return false;
   }
 
-  // Check the clipboard for data
+  if (e.clipboardData.types.includes('text/plain')) {
+    store.dispatch(actionPasteEvent(e.clipboardData.getData('text/plain'), null));
+  }
+
   for (const item of Array.from(e.clipboardData.items)) {
-    if (item.kind == 'string') {
-      const text = e.clipboardData.getData('text/plain');
-      store.dispatch(actionPasteEvent(text, null));
-    } else if (item.kind == 'file') {
+    if (item.kind == 'file') {
       const file = item.getAsFile();
       if (!file) {
         continue;
@@ -205,26 +197,19 @@ document.addEventListener('paste', function (e) {
   return false;
 });
 
-document.addEventListener('cut', function (e) {
-  if (shouldUseNativeClipboard(e)) {
-    return true;
+document.addEventListener('keydown', (event) => {
+  if (
+    event.defaultPrevented ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.altKey ||
+    event.shiftKey ||
+    event.key.toLowerCase() !== 'a'
+  ) {
+    return;
   }
-
-  // cancel paste
-  e.preventDefault();
-  store.dispatch(actionCutEvent());
-  return false;
-});
-
-document.addEventListener('copy', function (e) {
-  if (shouldUseNativeClipboard(e)) {
-    return true;
+  if (selectAllInDrawing(store.getState())) {
+    event.preventDefault();
   }
-
-  // cancel paste
-  e.preventDefault();
-  store.dispatch(actionCopyEvent());
-  return false;
 });
 
 void loadDrawingFonts().then(() => {

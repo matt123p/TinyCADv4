@@ -1,29 +1,59 @@
-# Technical reference
+# TinyCAD technical reference
 
-These documents describe TinyCAD's current implementation and the contracts useful when changing it.
+For instructions on using TinyCAD, see the [v4 manual](https://docs.tinycad.net/v4/). For a local build, start with the [repository README](../readme.md). Run the commands in these guides from the repository root.
 
-| Document | Contents |
+## Editor and project files
+
+| Task | Reference |
 | --- | --- |
-| [SPICE engine](spice-engine.md) | Runtime architecture, engine identity, model inputs, lifecycle, limits and verification. |
-| [Bundled SPICE models](bundled-spice-models.md) | Catalog sources, compatibility, symbol editor and placed-symbol workflows, chatbot tools and simulation export. |
-| [Simulation](simulation.md) | Analyses, sources, probes, charts, Circuit Explorer and virtual instruments. |
-| [Drawing format](drawing-format.md) | XML/ZIP persistence, simulation records, numerical results and storage adapters. |
-| [Libraries and examples](libraries.md) | Ten standard libraries, physical board/equipment layouts, seven explained example drawings, generation, provenance and content ownership. |
-| [Teaching models](teaching-simulation-models.md) | Configurable digital, functional and sensor model behaviour and limitations. |
-| [Editor tools](editor-tools.md) | Layout API, connectivity constraints and Markdown drawing notes. |
+| Change automatic layout or Markdown notes | [Editor tools](editor-tools.md) |
+| Read or write drawings and saved simulation results | [Drawing format](drawing-format.md) |
+| Configure Google Drive, OneDrive or Dropbox | [Cloud storage](cloud-storage.md) |
+| Set up TinyCAD in Coder | [Docker and Kubernetes templates](../deploy/coder/README.md) |
+| Run the browser editor with Docker Compose or Node.js | [Self-hosted workspace](self-hosted-container.md) |
+| Integrate an AI provider or extend assistant tools | [AI assistant](chatbot.md) |
+| Package and test a macOS App Store release | [Mac App Store](mac-app-store.md) |
 
-The [symbol inventory](symbol-libraries/README.md) explains the machine-readable data used by library generators. Implementation details that change frequently belong in the linked source, recipes, schemas and tests.
+For Desktop Git integration, start with the [Source Control panel](../src/components/projects/ProjectSourceControl.tsx), [review views](../src/components/projects/GitReview.tsx) and [Git operations](../electron/projectGit.js). Run `npm run test:project` for project operations and `npm run test:project:electron` for the Desktop workflow.
 
-Use **Standard → Network layout** for the 47 physical network device symbols, or **Open Example → Examples** for the transistor amplifier and small office network. The network example embeds its artwork and shows matching rack panels with socket-to-socket cabling. The same collection includes explained examples for embedded/smart home, solar/batteries, Audio & Music, Test & Measurement, and Motors & Motion. Each opens as a standalone editable drawing; the **Explanation** panel keeps the connection tables and extension ideas available.
+## Simulation
 
-Use **Standard → Embedded processors and smart home** for 44 PCB wiring symbols with physical headers, sensor function icons and LCD/OLED/touch/e-paper screens. The [library guide](embedded-smart-home.md) includes the board inventory, galleries, source survey and pinout conventions.
+| Task | Reference |
+| --- | --- |
+| Work on analyses, probes, charts and virtual instruments | [Simulation](simulation.md) |
+| Verify the native and WebAssembly runtimes | [SPICE engine](spice-engine.md) |
+| Maintain model catalogues and symbol bindings | [Bundled SPICE models](bundled-spice-models.md) |
+| Check the behaviour and limits of educational models | [Teaching models](teaching-simulation-models.md) |
 
-Use **Standard → Audio & Music** for 99 compact resources for PA systems, studios, podcasts, instruments/MIDI and audio cabling. The [guide](audio-music.md) includes the inventory, original artwork, connector semantics and online survey. [A4 previews](audio-music-a4.png) demonstrate native placement sizes.
+Use the [development fixtures](../examples/simulation/README.md) for testing and the [tutorial catalogue](../tutorials/README.md) for the examples shown in the editor.
 
-Use **Standard → Test & Measurement** for 78 compact lab setup resources: power supplies, instruments, probes, acquisition, heaters, relays, controls and laboratory apparatus. The [guide](test-measurement.md) covers the inventory and conductor/cable/hose connections, with an [A4 placement preview](test-measurement-a4.png).
+## Libraries and examples
 
-Use **Standard → Motors & Motion** for 66 robotics and automation resources: motors, steppers, servos, drivers, feedback, limit sensors, solenoids, actuators and mechanical parts. The [guide](motors-motion.md) includes carrier pin maps, sources and galleries, with an [A4 placement preview](motors-motion-a4.png).
+Start with [Libraries and examples](libraries.md) for bundle formats, build commands, artwork provenance and the [example catalogue](libraries.md#bundled-examples). The [symbol inventory](symbol-libraries/README.md) describes the terminal contracts shared by the generators.
 
-Use **Standard → Solar power and batteries** for the 52 supplied home-energy planning symbols, covering generation, storage, EV charging, supply equipment, monitoring and loads.
+| Equipment library | Placement preview |
+| --- | --- |
+| [Network layout](libraries.md#network-layout) | [Rack panels and network devices](images/libraries/network-layout-a4.png) |
+| [Embedded processors and smart home](embedded-smart-home.md) | [Controllers, sensors and displays](images/libraries/embedded-smart-home-a4.png) |
+| [Audio & Music](audio-music.md) | [Studio and stage equipment](images/libraries/audio-music-a4.png) |
+| [Test & Measurement](test-measurement.md) | [Lab instruments and apparatus](images/libraries/test-measurement-a4.png) |
+| [Motors & Motion](motors-motion.md) | [Motors, drivers and sensors](images/libraries/motors-motion-a4.png) |
+| [Solar power and batteries](libraries.md#solar-power-and-batteries) | [Home energy example](../bundled-examples/images/solar-battery-home.png) |
 
-For everyday use, see the separately maintained [TinyCAD v4 manual](https://docs.tinycad.net/v4/). Editable simulation drawings are in [examples/simulation](../examples/simulation/README.md), and recorded walkthroughs are in [tutorials](../tutorials/README.md).
+Gallery images live in [images/libraries](images/libraries/). Run `npm run preview:layout-pages` for the four mixed A4 sheets and `npm run preview:network` for the network sheet and gallery. The other gallery commands are `preview:embedded`, `preview:audio`, `preview:test-measurement` and `preview:motion`, each run with `npm run`.
+
+## Release checks
+
+The [release regression workflow](../.github/workflows/regression.yml) runs on Desktop builds, including pull requests to main. Desktop releases, production browser deployments and Store submissions depend on it. Run it manually from Actions to verify a branch without publishing.
+
+To reproduce the checks, use Node 24 and run `npm ci`. On Linux or WSL, install dependencies in a Linux checkout separate from Windows. Install GHDL and set `GHDL=ghdl-mcode` if the compiler uses that name.
+
+1. Run `npm audit --audit-level=high`, `npm run typecheck`, `npm run typecheck:server` and `npm run check:i18n`.
+2. Run `npm run test:regression` for the Node tests, layout UI, bundled libraries, examples and SPICE checks. The [engine workflow](../.github/workflows/ngspice.yml) exercises platform-specific simulation tests with the built engines and reruns SPICE and teaching checks on native Linux x64.
+3. Install Chromium with `npx playwright install --with-deps chromium`. Run `npm run test:layout:browser` and `npm run test:chat:browser -- --max-failures=0`. Failed runs retain traces in the workflow artifacts.
+4. On Windows, run `npm run build:electron` followed by `npm run test:project:electron`. The smoke test uses a temporary project and profile.
+
+## Research and proposals
+
+- Schematic layout [original plan](research/layout-plan.md) and [qualification results](research/layout-results.md). See [Editor tools](editor-tools.md#auto-layout) for current behaviour.
+- [Container deployment proposal](research/container-design.md) for background and proposed server-side library search. See [workspace setup](self-hosted-container.md) for the available server.

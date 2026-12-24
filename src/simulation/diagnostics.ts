@@ -1,6 +1,6 @@
 import { DrcError } from '../model/dsnDrawing';
 import { NetlistData, SymbolRef } from '../io/netlists/netlistGenerator';
-import { writeSpice } from '../io/netlists/netlistSpice';
+import { spicePinLabel, writeSpice } from '../io/netlists/netlistSpice';
 import { SimulationSetup } from './contracts';
 import { validateSpiceText } from './deck';
 import { readControl, controlTemplate } from './controls';
@@ -62,6 +62,13 @@ export function checkSpiceComponents(
       catch (error) {
         errors.push(componentError(source, error instanceof Error ? error.message : String(error)));
         continue;
+      }
+      if (control.kind === 'probe' && control.mode === 'current') {
+        const positive = spicePinLabel('1', symbol, netlist);
+        const negative = spicePinLabel('2', symbol, netlist);
+        if (positive && positive.toLowerCase() === negative?.toLowerCase()) {
+          errors.push(componentError(source, 'Current probe pins 1 and 2 are on the same net. Wire the probe in series and remove any bypass wire.'));
+        }
       }
     }
     if (!ref || ref.includes('?'))

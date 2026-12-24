@@ -8,9 +8,9 @@ The artwork is original TinyCAD vector geometry: front panels, screens, knobs, s
 
 Bodies use diagram dimensions rather than equipment dimensions: the four-channel scope is 64 × 40 mm on paper, a two-output bench supply 56 × 32 mm, a hotplate 38 × 34 mm and an interface relay 20 × 42 mm. Captions and connection labels have separate space. An invisible native envelope preserves the complete caption when a narrow probe appears in the picker or a preview.
 
-The [A4 preview](test-measurement-a4.png) fits 18 mixed instruments, probes, heaters, relays and accessories at their normal placement sizes, with gaps between them. It is an unconnected size-review sheet, not an operational experiment. Generate the editable drawing with `npm run preview:layout-pages` (`build/layout-pages/test-measurement-a4.dsn`).
+The [A4 preview](images/libraries/test-measurement-a4.png) fits 18 mixed instruments, probes, heaters, relays and accessories at their normal placement sizes, with gaps between them. It is an unconnected size-review sheet, not an operational experiment. Generate the editable drawing with `npm run preview:layout-pages` (`build/layout-pages/test-measurement-a4.dsn`).
 
-![Eighteen lab resources at native placement size on A4](test-measurement-a4.png)
+![Eighteen lab resources at native placement size on A4](images/libraries/test-measurement-a4.png)
 
 ## Connections
 
@@ -147,11 +147,11 @@ Relay symbols use functional labels. The generic SPDT convention is **A1/A2** fo
 
 ## Artwork galleries
 
-[Power and loads](lab-power.png) · [Bench instruments](lab-instruments.png) · [Acquisition and calibration](lab-acquisition.png) · [Probes and sensors](lab-probes.png) · [Thermal equipment](lab-thermal.png) · [Switching and control](lab-control.png) · [Bench apparatus and connections](lab-apparatus.png).
+[Power and loads](images/libraries/lab-power.png) · [Bench instruments](images/libraries/lab-instruments.png) · [Acquisition and calibration](images/libraries/lab-acquisition.png) · [Probes and sensors](images/libraries/lab-probes.png) · [Thermal equipment](images/libraries/lab-thermal.png) · [Switching and control](images/libraries/lab-control.png) · [Bench apparatus and connections](images/libraries/lab-apparatus.png).
 
-![Bench instrument artwork](lab-instruments.png)
+![Bench instrument artwork](images/libraries/lab-instruments.png)
 
-![Thermal equipment artwork](lab-thermal.png)
+![Thermal equipment artwork](images/libraries/lab-thermal.png)
 
 ## Online survey and primary sources
 
@@ -188,4 +188,4 @@ TinyCAD MCP validates and renders the exact final XML definitions; hash-keyed re
 
 ## Bundled example
 
-Open **Open Example → Examples → DC load and waveform bench** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/lab-measurement-bench.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/lab-measurement-bench.dsn) · [Preview](../bundled-examples/images/lab-measurement-bench.png).
+Choose **Open Example → Schematics → DC load and waveform bench** for a connected, editable setup using this library. The [explanation](../bundled-examples/descriptions/lab-measurement-bench.md) covers the connection table, assumptions and ways to extend the drawing. All component artwork is embedded. [Drawing](../bundled-examples/drawings/lab-measurement-bench.dsn) · [Preview](../bundled-examples/images/lab-measurement-bench.png).

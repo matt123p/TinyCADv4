@@ -1,3 +1,5 @@
+import { workspaceNative } from '../io/workspace/capabilities';
+import { startWorkspaceEngine } from './workspaceEngine';
 import { EngineEvent, EngineRequest } from './contracts';
 export interface EngineJob {
   stop(): void;
@@ -52,6 +54,7 @@ export function startEngine(
       },
     };
   }
+  if (workspaceNative) return startWorkspaceEngine(request, receive);
   const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), {
     type: 'module',
   });

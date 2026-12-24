@@ -11,7 +11,7 @@ import {
 import update from 'immutability-helper';
 import { IsInsideResult } from './updateInterfaces';
 import { Panels } from '../state/dispatcher/AppDispatcher';
-import { Coordinate, DocItemTypes, dsnSymbolHint, dsnWire } from '../model/dsnItem';
+import { Coordinate, DocItemTypes, dsnSymbol, dsnSymbolHint, dsnWire } from '../model/dsnItem';
 import {
   dsnSheet,
   dsnDrawing,
@@ -25,10 +25,53 @@ import {
 import { updateView } from './updateView';
 import { dsnView, FindResult } from '../model/dsnView';
 import { updateSymbol } from './updateSymbol';
-import { dsnBomEntry } from '../model/dsnBomEntry';
+import {
+  bomAttributeName, BomAttributeName, bomCellValue, BomColumn, dsnBomEntry,
+  normalizeBomColumns, parseBomPrice, totalBomPrice,
+} from '../model/dsnBomEntry';
 import { readControl } from '../simulation/controls';
 
-// Constructor
+const compareReferences = (left: string, right: string) =>
+  left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+
+function bomEntry(symbol: dsnSymbol, reference: string): dsnBomEntry {
+  const attribute = (name: BomAttributeName) =>
+    (symbol.text.find((field) => field.description === name) ??
+      symbol.text.find((field) => bomAttributeName(field.description ?? '') === name))
+      ?.value?.trim() ?? '';
+  return {
+    References: reference ? [reference] : [],
+    Name: symbol.text.find((field) => field.description === 'Name')?.value ||
+      symbol._symbol?.name?.value || '',
+    Quantity: 1,
+    Vendor: attribute('Vendor'),
+    SKU: attribute('SKU'),
+    Price: parseBomPrice(attribute('Price')),
+    WebLink: attribute('Web Link'),
+    PurchasingNotes: attribute('Purchasing Notes'),
+    ManufacturerPartNumber: attribute('Manufacturer Part Number'),
+  };
+}
+
+// Match TinyCAD v3's reading order using symbol centres, independent of label
+// positions. Sort a separate list so the sheet keeps its original drawing order.
+function annotationOrder(sheet: dsnSheet, adding: boolean) {
+  const symbols: { symbol: dsnSymbol; index: number; x: number; y: number }[] = [];
+  sheet.items.forEach((symbol, index) => {
+    if (symbol.NodeName !== DocItemTypes.Symbol) return;
+    let [x, y] = symbol.point;
+    const updater = new updateSymbol(symbol);
+    if (adding && symbol._symbol?.outlines && updater.outline()) {
+      const bounds = updater.getBoundingRect();
+      x = (bounds.x1 + bounds.x2) / 2;
+      y = (bounds.y1 + bounds.y2) / 2;
+    }
+    symbols.push({ symbol, index, x, y });
+  });
+  if (adding) symbols.sort((a, b) => a.y - b.y || a.x - b.x);
+  return symbols;
+}
+
 export class updateDrawing {
   constructor() {}
 
@@ -42,13 +85,11 @@ export class updateDrawing {
     editingLibrary: boolean,
     heterogeneous: boolean,
   ): IsInsideResult {
-    let findTable = [];
-    if (panel === Panels.DrcPanel) {
-      findTable = drawing.drcTable;
-    }
+    const findTable = panel === Panels.DrcPanel ? drawing.drcTable : [];
 
     for (let i = 0; i < findTable.length; ++i) {
       const search_marker = findTable[i];
+      if (search_marker.source?.fileId || search_marker.sheet !== drawing.sheets[selected_sheet]?.name) continue;
       const dx = search_marker.a[0] - tp[0];
       const dy = search_marker.a[1] - tp[1];
       if (dx * dx + dy * dy < 25) {
@@ -74,16 +115,80 @@ export class updateDrawing {
     );
   }
 
-  makeBomForDrawing(drawing: dsnDrawing): dsnBomEntry[] {
-    // Generate the netlist
-    let bom: dsnBomEntry[] = [];
-    const update_sheet = new updateView();
-    for (var i = 0; i < drawing.sheets.length; ++i) {
-      bom = update_sheet.makeBomForSheet(drawing.sheets[i], bom);
+  makeBomForDrawing(drawing: dsnDrawing, columns = drawing.settings.bomColumns): dsnBomEntry[] {
+    const groupingColumns = normalizeBomColumns(columns).filter((column) =>
+      column !== 'reference' && column !== 'quantity' && column !== 'totalCost');
+    // Different purchasing notes can share a row within one physical package.
+    const packageColumns = groupingColumns.filter((column) => column !== 'purchasingNotes');
+    const keyFor = (entry: dsnBomEntry, fields: readonly BomColumn[]) =>
+      JSON.stringify(fields.map((column) => bomCellValue(entry, column)));
+    const groups = new Map<string, { row: dsnBomEntry; parts: dsnBomEntry[] }>();
+    const splitPackages: dsnBomEntry[] = [];
+    const addPart = (entry: dsnBomEntry) => {
+      const key = keyFor(entry, groupingColumns);
+      const group = groups.get(key);
+      if (group) {
+        group.row.References.push(...entry.References);
+        group.row.Quantity++;
+        group.parts.push(entry);
+      } else {
+        groups.set(key, { row: { ...entry, References: [...entry.References] }, parts: [entry] });
+      }
+    };
+    const pending = [{ drawing, prefix: '' }];
+    for (const context of pending) {
+      const packages = new Map<string, { ref: string; entries: dsnBomEntry[] }>();
+      for (const sheet of context.drawing.sheets) {
+        if (sheet.hierarchicalSymbol) continue;
+        for (const item of sheet.items) {
+          if (item.NodeName !== DocItemTypes.Symbol) continue;
+          const ref = item.text.find((field) => field.description === 'Ref')?.value;
+          if (item.hierarchicalFile !== undefined || item._hierarchicalDrawing) {
+            if (item._hierarchicalDrawing) pending.push({
+              drawing: item._hierarchicalDrawing,
+              prefix: context.prefix + (ref || `H${pending.length}`) + '_',
+            });
+            continue;
+          }
+          const qualified = ref ? context.prefix + ref : '';
+          const multipleParts = new updateSymbol(item).parts() > 1;
+          const entry = bomEntry(item, multipleParts && qualified
+            ? qualified + String.fromCharCode(65 + item.part) : qualified);
+          if (multipleParts && ref && !ref.includes('?')) {
+            const key = ref.toLowerCase();
+            if (!packages.has(key)) packages.set(key, { ref: qualified, entries: [] });
+            packages.get(key).entries.push(entry);
+            continue;
+          }
+          addPart(entry);
+        }
+      }
+      for (const { ref, entries } of packages.values()) {
+        entries.sort((a, b) => compareReferences(a.References[0], b.References[0]));
+        const first = entries[0];
+        const price = entries.find((entry) => entry.Price)?.Price ?? '';
+        const packageKey = keyFor(first, packageColumns);
+        if (entries.every((entry) => keyFor(entry, packageColumns) === packageKey)) {
+          const notes = entries.filter((entry) => entry.PurchasingNotes);
+          const common = notes.every((entry) => entry.PurchasingNotes === notes[0]?.PurchasingNotes);
+          const purchasingNotes = common ? notes[0]?.PurchasingNotes ?? '' : notes
+            .map((entry) => `${entry.References[0]}: ${entry.PurchasingNotes}`).join('\n');
+          addPart({ ...first, References: [ref], Price: price, PurchasingNotes: purchasingNotes });
+        } else {
+          splitPackages.push(
+            { ...first, Price: price },
+            ...entries.slice(1).map((entry): dsnBomEntry => ({ ...entry, Quantity: null, Price: '' })),
+          );
+        }
+      }
     }
-    bom.sort((a, b) => a.Name.localeCompare(b.Name));
-
-    return bom;
+    const bom = [...groups.values()].map(({ row, parts }) => {
+      if (parts.some((part) => part.Price !== row.Price)) row.TotalCost = totalBomPrice(parts);
+      return row;
+    }).concat(splitPackages);
+    for (const row of bom) row.References.sort(compareReferences);
+    return bom.sort((a, b) => compareReferences(a.References[0] ?? '', b.References[0] ?? '') ||
+      a.Name.localeCompare(b.Name));
   }
 
   updateNetlistHints(drawing: dsnDrawing, netlist: NetlistData) {
@@ -270,109 +375,73 @@ export class updateDrawing {
     return { ...drawing, sheets: newSheets };
   }
 
-  _addDrcError(
-    drawing: dsnDrawing,
-    r: DrcError[],
-    name: string,
+  private addDrcNetError(
+    errors: DrcError[],
+    message: string,
     net: NetListNode[],
+    pinTypes?: number[],
   ) {
-    for (let i = 0; i < net.length; ++i) {
-      let n = net[i];
-      if (n.reference && n.symbol) {
-        let a = n.a;
-        if (!a) {
-          a = n.symbol.point;
-        }
-        r.push({
-          symbol: n.reference,
-          pin: n.pin,
-          text: name,
-          a: a.slice(),
-          id: n.symbol._id,
-          sheet: n.sheet,
-        });
-        break;
-      }
+    const reported = new Set<number>();
+    for (const node of net) {
+      if (node.hierarchicalPort || (pinTypes && !pinTypes.includes(node.eprop))) continue;
+      if (!node.symbol && (node.eprop === null || !node.parent)) continue;
+      const instance = node.drcSource?.instance ?? 0;
+      if (reported.has(instance)) continue;
+      reported.add(instance);
+      errors.push({
+        symbol: node.reference ?? node.label,
+        pin: node.pin,
+        text: message,
+        a: [...(node.a ?? node.symbol.point)],
+        id: node.symbol?._id ?? node.parent._id,
+        sheet: node.drcSource?.sheet ?? node.sheet,
+        source: node.drcSource,
+      });
     }
   }
 
-  designRulesCheck(
-    drawing: dsnDrawing,
-    drc_options: DrcOptions,
-    netlist: NetlistData,
-  ) {
-    let r: DrcError[] = [];
+  designRulesCheck(_drawing: dsnDrawing, drcOptions: DrcOptions, netlist: NetlistData) {
+    const hierarchy = netlist.drcHierarchy;
+    const errors: DrcError[] = [...(hierarchy?.errors ?? [])];
+    if (drcOptions.UnConnected) errors.push(...(hierarchy?.unmatchedPorts ?? []));
 
-    let b = null;
-    let last_ref = '';
-    let ref_count = 1;
-    let last_index = netlist.symbols.length - 1;
-    for (let i = 0; i < netlist.symbols.length; i++) {
-      let ax = netlist.symbols[i];
-      let a = ax[1];
-      let ref_a = a.text.find((t) => t.description === 'Ref')?.value;
-      if (drc_options.MissingSpice && !a.text.find(field => field.description === '$$SPICE')?.value?.trim()) {
-        r.push({ symbol: ref_a || 'Unnamed symbol', pin: '', text: 'No SPICE information',
-          a: [...a.point], id: a._id, sheet: ax[0] });
+    const references = new Set<string>();
+    const packages = new Map<string, { parts: number; seen: Set<number>; location: Omit<DrcError, 'text'> }>();
+    const placements = new Set(hierarchy?.placements);
+    for (const entry of [...netlist.symbols, ...placements]) {
+      const [sheet, symbol, source] = entry;
+      const ref = symbol.text.find((field) => field.description === 'Ref')?.value ?? '';
+      const parts = new updateSymbol(symbol).parts();
+      const designator = parts > 1 ? ref + String.fromCharCode(65 + symbol.part) : ref;
+      const location = {
+        symbol: designator || 'Unnamed symbol', pin: '', a: [...symbol.point],
+        id: symbol._id, sheet: source?.sheet ?? sheet, source,
+      };
+      if (drcOptions.MissingSpice && !placements.has(entry) &&
+          !symbol.text.find((field) => field.description === '$$SPICE')?.value?.trim()) {
+        errors.push({ ...location, text: 'No SPICE information' });
       }
-      let ref_ra = ref_a;
-      const update_symbol_a = new updateSymbol(a);
-      if (update_symbol_a.parts() > 1) {
-        ref_a = ref_a + String.fromCharCode(65 + a.part);
-      }
-      if (ref_a.indexOf('?') !== -1) {
-        if (drc_options.UnAssignedRefDes) {
-          r.push({
-            symbol: ref_a,
-            pin: '',
-            text: 'Unassigned reference designators (i.e., U?)',
-            a: a.point.slice(),
-            id: a._id,
-            sheet: ax[0],
-          });
-        }
-      } else if (drc_options.DupRef && b) {
-        let ref_b = b.text.find((t) => t.description === 'Ref').value;
-        const update_symbol_b = new updateSymbol(b);
-        if (update_symbol_b.parts() > 1) {
-          ref_b += String.fromCharCode(65 + b.part);
-        }
-
-        if (ref_a.toLowerCase() === ref_b.toLowerCase()) {
-          r.push({
-            symbol: ref_a,
-            pin: '',
-            text: 'Duplicated references: ' + ref_a,
-            a: a.point.slice(),
-            id: a._id,
-            sheet: ax[0],
-          });
-        }
+      if (!ref || designator.includes('?')) {
+        if (drcOptions.UnAssignedRefDes)
+          errors.push({ ...location, text: 'Unassigned reference designators (i.e., U?)' });
+        continue;
       }
 
-      if (drc_options.UnConnect && b) {
-        let ref_b = b.text.find((t) => t.description === 'Ref').value;
-        if (ref_ra === ref_b) {
-          ++ref_count;
-        }
-        if (ref_ra !== ref_b || i === last_index) {
-          if (update_symbol_a.parts() > 1) {
-            if (ref_count !== update_symbol_a.parts()) {
-              r.push({
-                symbol: ref_ra,
-                pin: '',
-                text: 'Not all parts in package are in use: ' + ref_ra,
-                a: a.point.slice(),
-                id: a._id,
-                sheet: ax[0],
-              });
-            }
-          }
-          ref_count = 1;
-        }
-      }
+      const key = designator.toLowerCase();
+      if (drcOptions.DupRef && references.has(key))
+        errors.push({ ...location, text: 'Duplicated references: ' + designator });
+      references.add(key);
 
-      b = a;
+      if (drcOptions.UnConnect && parts > 1) {
+        const packageKey = JSON.stringify([source?.instance ?? 0, ref.toLowerCase()]);
+        if (!packages.has(packageKey))
+          packages.set(packageKey, { parts, seen: new Set(), location: { ...location, symbol: ref } });
+        packages.get(packageKey)!.seen.add(symbol.part);
+      }
+    }
+    for (const { parts, seen, location } of packages.values()) {
+      if (seen.size < parts)
+        errors.push({ ...location, text: 'Not all parts in package are in use: ' + location.symbol });
     }
 
     const instrumentSymbols = new Set(netlist.symbols
@@ -399,63 +468,62 @@ export class updateDrawing {
           eprop.power_outputs +
           eprop.open_emitters;
 
-        if (drc_options.NoConnect && eprop.not_connecteds > 0 && total > 2) {
-          this._addDrcError(
-            drawing,
-            r,
-            'Mode than one item on a no-connect net',
+        if (drcOptions.NoConnect && eprop.not_connecteds > 0 && total > 2) {
+          this.addDrcNetError(
+            errors,
+            'More than one item on a no-connect net',
             netlist.nets[net],
           );
-        } else if (drc_options.Power && eprop.powers > 1) {
-          this._addDrcError(
-            drawing,
-            r,
+        } else if (drcOptions.Power && eprop.powers > 1) {
+          this.addDrcNetError(
+            errors,
             'Power connected to power',
             netlist.nets[net],
+            [7],
           );
         } else if (
-          drc_options.PowerOutputConflict &&
+          drcOptions.PowerOutputConflict &&
           eprop.power_outputs > 1
         ) {
-          this._addDrcError(
-            drawing,
-            r,
+          this.addDrcNetError(
+            errors,
             'Multiple power outputs on same net',
             netlist.nets[net],
+            [11],
           );
         } else if (
-          drc_options.PowerInputConflict &&
+          drcOptions.PowerInputConflict &&
           eprop.power_inputs > 1 &&
           eprop.power_outputs === 0 &&
           eprop.outputs === 0 &&
           eprop.passives === 0
         ) {
-          this._addDrcError(
-            drawing,
-            r,
+          this.addDrcNetError(
+            errors,
             'Multiple power inputs with no driver',
             netlist.nets[net],
+            [10],
           );
         } else if (
-          drc_options.OutputPwr &&
+          drcOptions.OutputPwr &&
           (eprop.powers > 0 || eprop.power_inputs > 0) &&
           (eprop.outputs > 0 || eprop.power_outputs > 0)
         ) {
-          this._addDrcError(
-            drawing,
-            r,
+          this.addDrcNetError(
+            errors,
             'Power connected to an output',
             netlist.nets[net],
+            [7, 10, 1, 11],
           );
-        } else if (drc_options.Output && eprop.outputs > 1) {
-          this._addDrcError(
-            drawing,
-            r,
+        } else if (drcOptions.Output && eprop.outputs > 1) {
+          this.addDrcNetError(
+            errors,
             'Output connected to an output',
             netlist.nets[net],
+            [1],
           );
         } else if (
-          drc_options.NoOutput &&
+          drcOptions.NoOutput &&
           eprop.outputs === 0 &&
           eprop.passives === 0 &&
           eprop.power_outputs === 0 &&
@@ -463,86 +531,53 @@ export class updateDrawing {
           eprop.inputs > 0 &&
           eprop.not_connecteds === 0
         ) {
-          this._addDrcError(
-            drawing,
-            r,
+          this.addDrcNetError(
+            errors,
             'No outputs driving inputs',
             netlist.nets[net],
+            [0],
           );
         } else if (
-          drc_options.UnConnected &&
+          drcOptions.UnConnected &&
           total === 1 &&
           eprop.not_connecteds === 0 &&
           !netlist.nets[net].every(node => node.symbol &&
             instrumentSymbols.has(`${node.sheet}:${node.symbol._id}`))
         ) {
-          this._addDrcError(drawing, r, 'Unconnected nets', netlist.nets[net]);
+          this.addDrcNetError(errors, 'Unconnected nets', netlist.nets[net]);
         }
 
-        let labels: { [key: string]: NetListNode } = {};
-        let lc_labels: { [key: string]: NetListNode } = {};
-        for (let i in netlist.nets[net]) {
-          if (netlist.nets[net].hasOwnProperty(i)) {
-            let n = netlist.nets[net][i];
-            if (n.label) {
-              labels[n.label] = n;
-              lc_labels[n.label.toLowerCase()] = n;
-            }
-          }
+        // Port labels are local names for the same connection in different instances.
+        const localLabels = new Map<number, Map<string, NetListNode>>();
+        for (const node of netlist.nets[net]) {
+          if (!node.label) continue;
+          const instance = node.drcSource?.instance ?? 0;
+          if (!localLabels.has(instance)) localLabels.set(instance, new Map());
+          localLabels.get(instance)!.set(node.label, node);
         }
-
-        if (
-          drc_options.NonCaseDistinctNetNames &&
-          Object.keys(labels).length > 1 &&
-          Object.keys(lc_labels).length === 1
-        ) {
-          for (let l in labels) {
-            if (labels.hasOwnProperty(l)) {
-              let label = labels[l];
-              let a = [0, 0];
-              if (label.parent && label.parent.NodeName !== DocItemTypes.Wire) {
-                a = label.parent.point;
-              }
-              r.push({
-                symbol: l,
-                pin: '',
-                text: 'Non-case distinct net names (i.e., Vcc and VCC)',
-                a: a,
-                id: label.parent ? label.parent._id : 0,
-                sheet: label.sheet,
-              });
-            }
-          }
-        } else if (
-          drc_options.MultipleNetNames &&
-          Object.keys(lc_labels).length > 1
-        ) {
-          for (let l in labels) {
-            if (labels.hasOwnProperty(l)) {
-              let label = labels[l];
-              let a = [0, 0];
-              if (label.parent && label.parent.NodeName !== DocItemTypes.Wire) {
-                a = label.parent.point;
-              }
-              r.push({
-                symbol: l,
-                pin: '',
-                text: 'Multiple names on same net',
-                a: a,
-                id: label.parent ? label.parent._id : 0,
-                sheet: label.sheet,
-              });
-            }
+        for (const labels of localLabels.values()) {
+          if (labels.size < 2) continue;
+          const caseDistinct = new Set([...labels.keys()].map((label) => label.toLowerCase())).size > 1;
+          const message = !caseDistinct && drcOptions.NonCaseDistinctNetNames
+            ? 'Non-case distinct net names (i.e., Vcc and VCC)'
+            : caseDistinct && drcOptions.MultipleNetNames ? 'Multiple names on same net' : null;
+          if (!message) continue;
+          for (const [label, node] of labels) {
+            errors.push({
+              symbol: label, pin: '', text: message, a: [...(node.a ?? node.symbol.point)],
+              id: node.symbol?._id ?? node.parent?._id ?? 0,
+              sheet: node.drcSource?.sheet ?? node.sheet, source: node.drcSource,
+            });
           }
         }
       }
     }
 
-    return r;
+    return errors;
   }
 
   //
-  // Generate netlists
+  // Number or clear the references in the requested scope.
   //
   global_annotate(
     drawing: dsnDrawing,
@@ -556,7 +591,7 @@ export class updateDrawing {
         all_sheets: true, // All sheets?
         start_value: 0 // 0 = Default, otherwise the starting value
     */
-    let match = options.matching.replace('?', '').toLowerCase();
+    const match = options.matching.trim().replace('?', '').toLowerCase();
     let sheets = drawing.sheets.slice();
     let indexes: { [key: string]: { number: number; part: number } } = {};
 
@@ -568,7 +603,8 @@ export class updateDrawing {
           let s = sheet.items[j];
           if (s.NodeName === DocItemTypes.Symbol) {
             // What do we do with this symbol?
-            let ref = s.text.find((r) => r.description === 'Ref');
+            const ref = s.text.find((r) => r.description === 'Ref');
+            if (!ref) continue;
             let base = ref.value.replace(/\d/g, '');
             base = base.replace('?', '');
             let n = ref.value.replace(/\D/g, '');
@@ -609,55 +645,53 @@ export class updateDrawing {
     for (let i = 0; i < drawing.sheets.length; ++i) {
       if (options.all_sheets || i === selected_sheet) {
         let sheet = drawing.sheets[i];
-        let items = sheet.items.slice();
-        for (let j = 0; j < sheet.items.length; ++j) {
-          let s = sheet.items[j];
-          if (s.NodeName === DocItemTypes.Symbol) {
-            // What do we do with this symbol?
-            let ref_index = s.text.findIndex((r) => r.description === 'Ref');
-            let ref = s.text[ref_index];
-            let matching = false;
-            switch (options.which_references) {
-              case 0: // All
-                matching = true;
-                break;
-              case 1: // Un-numbered
-                matching = ref.value.indexOf('?') !== -1;
-                break;
-              case 2: // Matching
-                matching = ref.value.toLowerCase().indexOf(match) === 0;
-                break;
-            }
-            let value = ref.value;
-            let part = s.part;
-            if (options.add_references) {
-              let base = ref.value.replace(/\d/g, '');
-              base = base.replace('?', '');
-              value = base + indexes[base.toLowerCase()].number;
-              part = indexes[base.toLowerCase()].part;
+        const items = sheet.items.slice();
+        for (const { symbol: s, index } of annotationOrder(sheet, options.add_references)) {
+          const ref_index = s.text.findIndex((r) => r.description === 'Ref');
+          if (ref_index < 0) continue;
+          const ref = s.text[ref_index];
+          let matching = false;
+          switch (options.which_references) {
+            case 0: // All
+              matching = true;
+              break;
+            case 1: // Un-numbered
+              matching = ref.value.indexOf('?') !== -1;
+              break;
+            case 2: // Matching
+              matching = !!match && ref.value.toLowerCase().startsWith(match);
+              break;
+          }
+          if (!matching) continue;
+          let value = ref.value;
+          let part = s.part;
+          if (options.add_references) {
+            let base = ref.value.replace(/\d/g, '');
+            base = base.replace('?', '');
+            value = base + indexes[base.toLowerCase()].number;
+            part = indexes[base.toLowerCase()].part;
 
-              ++indexes[base.toLowerCase()].part;
-              const update_symbol_s = new updateSymbol(s);
-              if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
-                ++indexes[base.toLowerCase()].number;
-                indexes[base.toLowerCase()].part = 0;
-              }
-            } else {
-              // Remove the reference
-              value = ref.value.replace(/\d+/g, '?');
+            ++indexes[base.toLowerCase()].part;
+            const update_symbol_s = new updateSymbol(s);
+            if (indexes[base.toLowerCase()].part >= update_symbol_s.parts()) {
+              ++indexes[base.toLowerCase()].number;
+              indexes[base.toLowerCase()].part = 0;
             }
-            if (value !== ref.value || part !== s.part) {
-              const symbol = update(s, {
-                text: {
-                  [ref_index]: {
-                    value: { $set: value },
-                  },
+          } else {
+            // Remove the reference
+            value = ref.value.replace(/\d+/g, '?');
+          }
+          if (value !== ref.value || part !== s.part) {
+            const symbol = update(s, {
+              text: {
+                [ref_index]: {
+                  value: { $set: value },
                 },
-                part: { $set: part },
-              });
-              const updater = new updateSymbol(symbol);
-              items[j] = updater.post_construction();
-            }
+              },
+              part: { $set: part },
+            });
+            const updater = new updateSymbol(symbol);
+            items[index] = updater.post_construction();
           }
         }
 

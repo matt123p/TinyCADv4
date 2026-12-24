@@ -1,3 +1,6 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
+import type { ProjectWorkspaceLayout } from '../projects/ProjectWorkspace';
 import React, {
   FunctionComponent,
   useState,
@@ -7,25 +10,29 @@ import React, {
   Suspense,
 } from 'react';
 import { useDispatch } from 'react-redux';
-import { makeStyles, Button } from '@fluentui/react-components';
-import { useTranslation } from 'react-i18next';
-import { PanelLeftExpandRegular } from '@fluentui/react-icons';
+import { makeStyles } from '@fluentui/react-components';
 import ToolbarContainer from '../../state/containers/toolbarContainer';
+import { EditorToolbarFrame } from '../toolbar/toolbar';
 import SidePanelContainer from '../../state/containers/sidePanelContainer';
 import SheetContainer from '../../state/containers/sheetContainer';
 import BomContainer from '../../state/containers/bomContainer';
 import SheetbarContainer from '../../state/containers/sheetbarContainer';
 import BottomPanelContainer from '../../state/containers/bottomPanelContainer';
 import { ResizeHandle } from '../panel/ResizeHandle';
+import { SidePanelToggle } from '../panel/SidePanelToggle';
 import { SimulationFailureDialog } from '../simulation/SimulationFailureDialog';
 import { Browser } from '../sheets/browser';
 import { tclibLibraryEntry } from '../../model/tclib';
 import { BrowserSheetData } from '../../model/dsnView';
 import type { StandardLibraryNavigation } from '../../state/actions/libraryActions';
 
-// Keep the entire chatbot dependency graph out of browser builds.
-const ChatPanel = process.env.TARGET_SYSTEM === 'electron'
+// Keep the chatbot dependency graph out of the hosted web build.
+const ChatPanel = (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace')
   ? lazy(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })))
+  : null;
+
+const ProjectWorkspace = ['electron', 'workspace', 'web'].includes(process.env.TARGET_SYSTEM)
+  ? lazy(() => import('../projects/ProjectWorkspace'))
   : null;
 
 const SimulationSheet = lazy(() =>
@@ -116,6 +123,7 @@ function saveSidePanelWidth(width: number) {
 }
 
 export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
+  useUiTextLanguage();
   const dispatch = useDispatch();
   useEffect(() => {
     const show = () => dispatch({ type: 'simulation/panel', visible: true });
@@ -123,14 +131,17 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     return () => window.removeEventListener('tinycad:show-charts', show);
   }, [dispatch]);
   useEffect(() => {
-    if (props.simulationSheet || props.selectedSpiceControl)
+    if (props.selectedSpiceControl)
       dispatch({ type: 'simulation/panel', visible: true });
-  }, [dispatch, props.simulationSheet, props.selectedSpiceControl]);
+  }, [dispatch, props.selectedSpiceControl]);
   const styles = useStyles();
-  const { t } = useTranslation();
   const [chatOpen, setChatOpen] = useState(false);
   const toggleChat = useCallback(() => setChatOpen(previous => !previous), []);
   const closeChat = useCallback(() => setChatOpen(false), []);
+  const chatControls = {
+    chatOpen,
+    onToggleChat: (process.env.TARGET_SYSTEM === 'electron' || process.env.TARGET_SYSTEM === 'workspace') ? toggleChat : undefined,
+  };
   const [sidePanelVisible, setSidePanelVisible] = useState(true);
   const [sidePanelWidth, setSidePanelWidth] = useState(loadSidePanelWidth);
   const [sidePanelResizing, setSidePanelResizing] = useState(false);
@@ -181,7 +192,7 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     const target = event.target as HTMLElement;
     if (
       target.closest(
-        'input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]',
+        "input, textarea, [contenteditable=\"true\"], [role=\"dialog\"], [role=\"menu\"]",
       )
     ) {
       return;
@@ -191,50 +202,68 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
     props.cancelCreation();
   };
 
-  return (
-    <div
-      onKeyDown={handleKeyDown}
-      className="page-container"
-      style={{ top: process.env.TARGET_SYSTEM === 'electron' ? 0 : undefined }}
-    >
-      <SimulationFailureDialog />
-      <ToolbarContainer
-        simulationToolbarRef={setSimulationToolbarTarget}
-        chatOpen={chatOpen}
-        onToggleChat={process.env.TARGET_SYSTEM === 'electron' ? toggleChat : undefined}
-      />
-      {process.env.TARGET_SYSTEM === 'electron' && ChatPanel && (
-        <Suspense fallback={null}>
-          <ChatPanel open={chatOpen} onClose={closeChat} />
-        </Suspense>
-      )}
-      <div className="mid-container">
+  const renderSidebar = (projectSidebar: ProjectWorkspaceLayout['projectSidebar']) => {
+    const visible = projectSidebar?.visible ?? sidePanelVisible;
+    return (
+      <>
+        {projectSidebar?.activityBar}
         <div
-          className={`side-panel-container${
-            sidePanelVisible ? '' : ' side-panel-collapsed'
-          }${sidePanelResizing ? ' side-panel-resizing' : ''}`}
-          style={sidePanelVisible ? { width: sidePanelWidth } : undefined}
+          className={`side-panel-container${visible ? '' : " side-panel-collapsed"}${sidePanelResizing ? " side-panel-resizing" : ''}${projectSidebar ? " project-side-panel" : ''}`}
+          style={visible ? { width: sidePanelWidth } : undefined}
         >
-          {sidePanelVisible && (
+          {visible && (
             <ResizeHandle
               direction="horizontal"
               onResize={handleSidePanelResize}
               onDragStateChange={setSidePanelResizing}
             />
           )}
-          {!sidePanelVisible && (
-            <Button
+          {!projectSidebar && !visible && (
+            <SidePanelToggle
               className={styles.toggleButton}
-              appearance="subtle"
-              icon={<PanelLeftExpandRegular />}
-              onClick={toggleSidePanel}
-              title={t('designApp.showSidePanel')}
+              expanded={false}
+              onToggle={toggleSidePanel}
             />
           )}
-          <SidePanelContainer toggleSidePanel={toggleSidePanel} />
+          {projectSidebar ? projectSidebar.content : (
+            <SidePanelContainer toggleSidePanel={toggleSidePanel} />
+          )}
         </div>
+      </>
+    );
+  };
+
+  const editor = ({ projectSidebar, status, tabs, document, documentToolbar, documentPanel, saveBlocked, chatProject }: ProjectWorkspaceLayout) => (
+    <div
+      onKeyDown={handleKeyDown}
+      className={projectSidebar ? "page-container project-mode" : 'page-container'}
+      style={{ top: process.env.TARGET_SYSTEM === 'electron' ? 0 : undefined }}
+    >
+      <SimulationFailureDialog />
+      {documentToolbar ? (
+        <EditorToolbarFrame label={uiText("Editor toolbar")} {...chatControls}>
+          {documentToolbar}
+        </EditorToolbarFrame>
+      ) : (
+        <ToolbarContainer
+          saveBlocked={saveBlocked}
+          simulationToolbarRef={setSimulationToolbarTarget}
+          {...chatControls}
+        />
+      )}
+      {ChatPanel && (
+        <Suspense fallback={null}>
+          <ChatPanel key={chatProject?.root.id ?? 'single'} open={chatOpen} onClose={closeChat} project={chatProject} />
+        </Suspense>
+      )}
+      <div className="mid-container">
+        {renderSidebar(projectSidebar)}
         <div className="main-content-area">
+          {tabs}
+          {status}
+          {document}
           <div
+            style={documentToolbar ? { display: 'none' } : undefined}
             className={
               props.editSymbol ? 'circuit-container-es' : 'circuit-container'
             }
@@ -258,17 +287,17 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
           </div>
           <div
             className="bottom-panel-wrapper"
-            style={{ height: bottomPanelHeight }}
+            style={documentToolbar && !documentPanel ? { display: 'none' } : { height: bottomPanelHeight }}
           >
             <ResizeHandle
               direction="vertical"
               onResize={handleBottomPanelResize}
             />
-            <BottomPanelContainer />
+            {documentPanel || <BottomPanelContainer />}
           </div>
         </div>
-        {!props.editSymbol && (props.simulationPanelActivated || props.hasExampleExplanation) && (
-          <div className={styles.rightPanels}>
+        {!documentToolbar && !props.editSymbol && (props.simulationPanelActivated || props.hasExampleExplanation) && (
+          <div className={`${styles.rightPanels} design-right-panels`}>
             {props.simulationPanelActivated && (
               <Suspense fallback={null}>
                 <ChartWorkspace />
@@ -285,4 +314,10 @@ export const DesignApp: FunctionComponent<DesignAppProps> = (props) => {
       </div>
     </div>
   );
+
+  return ProjectWorkspace ? (
+    <Suspense fallback={null}>
+      <ProjectWorkspace>{editor}</ProjectWorkspace>
+    </Suspense>
+  ) : editor({});
 };

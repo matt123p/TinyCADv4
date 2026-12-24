@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { useState } from 'react';
 import {
   ColorArea,
@@ -95,9 +96,8 @@ export function ColourPicker({
         color={hsv}
         onChange={(_, data) => updateHSV(data.color)}
       />
-      <div className={styles.fields}>
-        {channels.map((channel) => (
-          <Field key={channel} size="small" label={channel === 'hex' ? 'Hex' : channel.toUpperCase()}>
+      <div className={styles.fields}>{channels.map((channel) => (
+          <Field key={channel} size="small" label={channel === 'hex' ? uiText("Hex") : channel.toUpperCase()}>
             <Input
               className={styles.input}
               value={draft?.channel === channel ? draft.value : values[channel]}
@@ -119,8 +119,7 @@ export function ColourPicker({
               }}
             />
           </Field>
-        ))}
-      </div>
+        ))}</div>
       <SwatchPicker
         aria-label={t('panel.colourPicker.presets')}
         layout="grid"

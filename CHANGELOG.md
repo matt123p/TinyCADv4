@@ -1,6 +1,43 @@
 # Changelog
 
-## Unreleased
+## v4.2.0 — 2026-12-15
+
+TinyCAD now lets you work on a whole project from one window. Open linked schematics in tabs, check connections across drawings, compare revisions in Git and calculate the cost of parts in the bill of materials.
+
+### Added
+
+- Use **Open Project** on desktop to work with drawings, libraries and supporting files in a folder. Switch between Files, Git and Libraries in the sidebar, drop files into the explorer and save open files with **Save All**.
+- Browse linked schematics in **Hierarchy**. Preview a child drawing, drag it onto a sheet and follow each instance by reference. Run design rule checks across drawings, including unsaved changes in open sheets.
+- Review the Git branch graph, create and merge branches, and resolve conflicts. Compare schematics and simulation results side by side in the history tab or restore an earlier version of a file.
+- Choose bill of materials (BOM) columns and record each part's vendor, SKU, unit price and product link. The BOM and CSV export group parts by purchasing details and show line totals and a grand total.
+- Use **Add BOM Information** and **Add PCB Information** in the library symbol editor to add missing fields without overwriting existing values. PCB netlists use the `Package` field for footprints.
+- Number components in reading order across each sheet or use **Reference painter** to choose the sequence yourself.
+- Try the data bus, stereo amplifier and Nibbles processor examples under **Electronics**. Create and edit VHDL files in a project with syntax highlighting.
+- Resume a saved conversation with **Continue chat** in the AI assistant. Use the up and down arrow keys to recall earlier prompts or return to your draft.
+- Review the shared project brief and local notes in **Project memory**. The brief travels with `.tcproject`. Exclude the local `.tc/` folder when sharing an archive to keep conversation history private.
+- Ask the assistant to search project files, inspect PDFs and images, run simulations or update purchasing details and footprints on placed components and library symbols.
+- Open projects from Google Drive, OneDrive or Dropbox in the browser. The welcome page and recent menus list projects separately from standalone drawings. [Cloud storage setup](docs/cloud-storage.md)
+- Deploy TinyCAD Workspace with Docker Compose or the Coder templates for Docker and Kubernetes. Work in a browser with server-side storage, Git, the AI assistant and native SPICE and XSPICE simulation. [Self-hosting guide](docs/self-hosted-container.md)
+
+### Changed
+
+- At **High** strength, **Auto-layout** can try a fresh arrangement based on circuit connections and keep it if it improves readability.
+- **Save As** lets you choose export destinations for bills of materials and netlists. Desktop projects remember the locations for each schematic. VHDL generation now requires an open project and writes to its configured output folder (default `output`).
+- Project settings use plain JSON in `.tcproject`. Projects remember custom library selections and use relative links for drawings inside the project folder.
+- Source Control warns about unsaved edits before staging or committing. When nothing is staged, you can stage all changes and commit them in one step.
+- Edit text files with syntax highlighting, switch between source and preview for Markdown and CSV files, and zoom in on images in project tabs.
+- In browsers without direct file access, drop a drawing or library into the **Local File** dialog. **Save** downloads the edited file.
+- The AI assistant can split designs across named sheets, check cross-sheet connections and refine generated IC symbols before placing them.
+
+### Fixed
+
+- Refresh linked symbols when opening or revisiting a parent schematic. The Hierarchy panel and design rule checks flag missing files and symbol sheets. The hierarchy tree stops at cycles, and netlist export reports broken links.
+- Recover project saves when netlist generation stalls. New schematic names account for both saved files and unsaved tabs.
+- Keep Dropbox file operations and disconnects tied to the selected workspace.
+- Preserve current probe connections when resolving simulation net names.
+- Handle duplicate and unassigned component references during automatic layout.
+- Preserve symbol label fonts and the reserved pin font when saving drawings.
+- **Select All**, cut and copy now act on the drawing or text that has focus. Paste replaces selected drawing text once, even when the clipboard contains formatted text. Right-click to edit assistant prompts or copy text from replies.
 
 ## v4.1.3 — 2026-12-01
 

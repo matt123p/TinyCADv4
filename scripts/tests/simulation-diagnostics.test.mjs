@@ -69,6 +69,7 @@ test('SPICE checks and solver diagnostics identify components and support DRC na
 function sessionFixture(componentErrors = []) {
   const reports = [],
     commits = [];
+  const analytics = [];
   let events,
     starts = 0;
   const located = [
@@ -84,7 +85,8 @@ function sessionFixture(componentErrors = []) {
     './diagnostics': {
       checkSpiceComponents: () => componentErrors,
       locateSpiceErrors: (_net, _deck, _message, log) => {
-        assert.match(log || '', /Error/);
+        if (!log) return [];
+        assert.match(log, /Error/);
         return located;
       },
     },
@@ -97,6 +99,7 @@ function sessionFixture(componentErrors = []) {
     },
     './deck': { prepareSpiceDeck: (_net, setup) => ({ deck: 'title\nR1 1 0 bad\n.op\n.end', files: setup.models, identity: 'diagnostic test deck' }) },
     '../io/dsnContainer': { digest: async () => 'hash' },
+    '../io/analytics': { trackFeature: (...event) => analytics.push(event) },
     './contracts': { newIdentity: () => 'run-1' },
     './resultStore': { activateResultDocument() {}, MAX_RUN_BYTES: 1024 },
     '../web-worker/netlistState': {
@@ -112,6 +115,7 @@ function sessionFixture(componentErrors = []) {
     reports,
     commits,
     located,
+    analytics,
     get starts() {
       return starts;
     },
@@ -141,6 +145,7 @@ test('preflight failures publish component rows before starting the solver', asy
     /Correct the SPICE errors/,
   );
   assert.equal(f.starts, 0);
+  assert.deepEqual(f.analytics, []);
   assert.deepEqual(f.reports, [[], [error]]);
   assert.equal(f.module.getSession(), undefined);
   assert.match(f.module.getSimulationFailure(), /Correct the SPICE errors/);
@@ -155,6 +160,7 @@ test('solver syntax errors publish mapped rows even when no numerical results ex
     (run) => f.commits.push(run),
     (rows) => f.reports.push(rows),
   );
+  assert.deepEqual(f.analytics, [['simulation_requested', { simulation_type: 'spice' }]]);
   f.events({ type: 'log', message: 'stderr Error on line: R1 1 0 bad' });
   f.events({
     type: 'finished',
@@ -167,4 +173,19 @@ test('solver syntax errors publish mapped rows even when no numerical results ex
   assert.match(f.commits[0].diagnosticLog, /stderr Error on line: R1 1 0 bad/);
   assert.equal(f.module.getSession(), undefined);
   assert.equal(f.module.getSimulationFailure(), 'Error: circuit rejected');
+});
+
+test('XSPICE deck requests record their model type before the browser rejects them', async () => {
+  const f = sessionFixture();
+  await assert.rejects(
+    f.module.runSimulation(
+      { documentId: 'doc', sheets: [] },
+      'sim',
+      { models: { 'subcircuit.lib': 'A1 1 2 sample_model' }, runs: [] },
+      () => {},
+    ),
+    /uses XSPICE code models/,
+  );
+  assert.equal(f.starts, 0);
+  assert.deepEqual(f.analytics, [['simulation_requested', { simulation_type: 'xspice' }]]);
 });

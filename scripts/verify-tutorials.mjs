@@ -24,7 +24,7 @@ for (const course of ['spice', 'xspice'])
       drawing = await api.decodeDrawing(bytes),
       sim = drawing.sheets.find((s) => s.kind === 'simulation').simulation,
       run = sim.runs.at(-1),
-      data = api.getResult(run.id);
+      data = api.getResult(run.id, drawing);
     check(
       run.state === 'complete' && data?.vectors.length,
       id + ' retained complete acquisition',

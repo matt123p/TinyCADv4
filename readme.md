@@ -53,11 +53,10 @@ results live in the drawing. See the [technical reference](docs/README.md) for
 engine architecture, simulation workflows, file formats, libraries and editor tools.
 
 Standard libraries include 47 original vector network devices with matching 19-inch
-rack panels and cable connections inside their sockets. Use **Open Example → Examples**
-for seven editable drawings: the amplifier, office network, ESP32 climate station,
-solar/battery home, podcast studio, laboratory bench and motor-control bench. Each
-layout embeds its devices and includes an explanation with connections and extension
-ideas. See [Libraries and examples](docs/libraries.md) for the ten
+rack panels and cable connections inside their sockets. Use **Open Example → Electronics**
+for the amplifier, ESP32 station, data bus, stereo amplifier project and Nibbles
+VHDL project. **Schematics** contains the network, solar, audio, laboratory and
+motor-control layouts. See [Libraries and examples](docs/libraries.md) for the ten
 bundled libraries, artwork provenance, rack conventions and build/test commands.
 
 The **Embedded processors and smart home** standard library adds 44 physical PCB
@@ -68,17 +67,17 @@ modules, plus LCD/OLED/touch/e-paper displays with front and rear wiring views. 
 The **Audio & Music** standard library adds 99 compact original vector resources for
 PA, studios, podcasts, recording, instruments/MIDI and cabling, with socket-centred
 whole-cable connections. See the [guide](docs/audio-music.md). Embedded PCB views
-also use compact placement sizes: [18 mixed components on A4](docs/embedded-smart-home-a4.png).
+also use compact placement sizes: [18 mixed components on A4](docs/images/libraries/embedded-smart-home-a4.png).
 
 The **Test & Measurement** standard library adds 78 compact lab resources for power,
 instruments, probes, acquisition, thermal equipment, relays, controls and apparatus.
 Connections distinguish individual conductors, complete cables and fluid hoses. See
-the [guide](docs/test-measurement.md) and [A4 preview](docs/test-measurement-a4.png).
+the [guide](docs/test-measurement.md) and [A4 preview](docs/images/libraries/test-measurement-a4.png).
 
 The **Motors & Motion** standard library adds 66 compact robotics and automation
 resources: motors, steppers, servos, drivers, encoders, limits, solenoids, actuators
 and mechanical parts. See the [guide](docs/motors-motion.md) and
-[A4 placement preview](docs/motors-motion-a4.png).
+[A4 placement preview](docs/images/libraries/motors-motion-a4.png).
 
 The **Solar power and batteries** standard library includes 52 supplied symbols
 for conceptual home-energy planning, with whole-cable and logical-link connections.
@@ -131,29 +130,40 @@ This project runs in multiple modes:
 1. Clone the repository.
 2. Install dependencies. (`npm install`)
 
-## Run Locally (All Modes)
+## Develop Locally
 
-This project has multiple entry points and storage backends. Each mode is started with a different script:
+Run the commands from the repository root. Each `start:*` command starts Parcel with automatic renderer rebuilds.
 
-- **Google Drive mode** (OAuth + Drive storage)
-	- `npm run start:ga`
-- **Local filesystem mode** (File System Access API)
-	- `npm run start:fs`
-- **Electron mode** (desktop app)
-	- `npm run dev`
+| Edition | Start the renderer | Start the server or shell |
+| --- | --- | --- |
+| Browser editor | `npm run start:web` | Open the Parcel URL |
+| Hosted workspace | `npm run start:workspace` | Run `npm run workspace` in a second terminal, then open the Parcel URL |
+| Electron | `npm run start:electron` | Run `npm run electron` in a second terminal, or use `npm run dev` to start both |
+
+The workspace development server stores files in the ignored `.workspace/` directory. For a production workspace, run `npm run build:workspace` followed by `npm run run:workspace`. [Workspace development and production setup](docs/self-hosted-container.md)
+
+### VHDL tests
+
+Run `npm run test:vhdl` with GHDL available on your PATH, or set `GHDL` to the compiler executable.
+The suite exports the bundled Nibbles schematics to a temporary project, checks component binding,
+and simulates the CPU, adder, and focused wiring fixtures. It also tests project export settings and file replacement.
 
 ## Build Outputs
 
-- **Google Drive build**: `npm run build:ga`
-- **Local filesystem build**: `npm run build:fs`
-- **Electon App**: `npm run dist`
-- **Generate missing AppX icons**: `npm run generate:appx-icons`
-- **Generate missing icon assets**: `npm run generate:icons`
+- **Browser editor build**: `npm run build:web`
+- **Hosted workspace build**: `npm run build:workspace`
+- **Electron renderer**: `npm run build:electron`
+- **Electron installers**: `npm run dist`
+- **Generate icon assets, including AppX icons**: `npm run generate:icons`
 - **Signed test AppX**: `npm run dist:test-appx`
+
+In the browser editor, **File → Open** offers Local File, Google Drive, OneDrive, and Dropbox. **Open Project** offers those three cloud locations. The editor asks you to connect to Google Drive, OneDrive, and Dropbox on first use. [Cloud storage setup and local testing](docs/cloud-storage.md)
+
+In browsers without direct file access, drop a drawing or library into the Local File dialog. Save downloads the edited file.
 
 Build artifacts are generated by Parcel based on the mode-specific HTML entry points.
 
-Build scripts run Parcel with cache disabled (and clear `.parcel-cache`) to ensure clean, reproducible outputs. Start/dev scripts keep Parcel cache enabled for faster local iteration.
+Production builds clear the target output and its Parcel cache before bundling. Development uses a separate cache for faster rebuilds.
 
 ## Release Notes and Store Listings
 
@@ -249,8 +259,7 @@ Create a local environment file by copying `.env.local.example` to `.env.local` 
 
 Common local variables:
 
-- `GOOGLE_CLIENT_ID_DEV`
-- `GOOGLE_CLIENT_ID_PROD`
+- `TINYCAD_CLOUD_API_DEV` (optional local OAuth API override)
 - `GOOGLE_ANALYTICS_ID`
 - `APPX_PUBLISHER` (used for Electron Windows AppX/MSIX packaging)
 - `CSC_LINK` / `CSC_KEY_PASSWORD` (used to sign Windows packages, including AppX/MSIX, for local sideload installation)

@@ -2,7 +2,7 @@
 
 ## Standard library catalogue
 
-[bundled-libraries/config.json](../bundled-libraries/config.json) lists the read-only `.tclib` bundles shared by Electron and both browser modes. Its contract is [bundled-libraries.schema.json](../schemas/bundled-libraries.schema.json).
+[bundled-libraries/config.json](../bundled-libraries/config.json) lists the read-only `.tclib` bundles shared by Desktop, the browser editor and the self-hosted workspace. Its contract is [bundled-libraries.schema.json](../schemas/bundled-libraries.schema.json).
 
 Each entry has a stable unique `id`, display `name`, relative `path` and optional `description`. Paths use forward slashes and stay inside `bundled-libraries/`. Keep IDs stable so saved selections survive updates. Directory paths locate files; the chooser displays a flat symbol list.
 
@@ -57,17 +57,17 @@ Names specify actual socket counts rather than marketed port totals. The layouts
 
 Every rack device has the same **80 × 8 XML-unit face (400 × 40 drawing units)**, including rack ears and matching mounting holes. Keep the default scale, align the native bottom-right placement anchors, and step vertically by **40 drawing units** for each 1U panel. Smaller copper switches use single port rows, larger switches use paired odd/even rows, and 24-port patch panels use one row. These are drawing conventions, not mechanical rack dimensions. The Name field is visible by default and the reference is hidden. Front-panel labels remain visible. Existing drawings retain their embedded symbols.
 
-**Open Example → Examples → Small office network** opens an editable four-unit rack with an ISP fibre terminal, ceiling access point and desk switch. The cable map is ONT1 LAN1 → RTR1 WAN1, RTR1 SFP+1 → SW1 SFP+1, SW1 port 4 → PP1 port 1 → AP1, and SW1 port 6 → PP1 port 3 → DS1. Patch-panel sockets join rack leads to office runs. Spare sockets and the external ISP endpoint are intentionally open; checker notices for these endpoints and wires entering panel outlines are expected.
+**Open Example → Schematics → Small office network** opens an editable four-unit rack with an ISP fibre terminal, ceiling access point and desk switch. The cable map is ONT1 LAN1 → RTR1 WAN1, RTR1 SFP+1 → SW1 SFP+1, SW1 port 4 → PP1 port 1 → AP1, and SW1 port 6 → PP1 port 3 → DS1. Patch-panel sockets join rack leads to office runs. Spare sockets and the external ISP endpoint are intentionally open; checker notices for these endpoints and wires entering panel outlines are expected.
 
-![Native network device artwork](network-layout.png)
+![Native network device artwork](images/libraries/network-layout.png)
 
-All 47 devices fit on the [A4 placement preview](network-layout-a4.png) at native size. Rebuild with `npm run libraries:network`, generate the gallery and editable A4 preview with `npm run preview:network`, and verify placement, rotation, wiring and save/load with `npm run test:network`. Per-device XML/SVG/PNG previews are written to `build/network-layout/`. The bundle is included in `npm run libraries:all` and standard asset packaging.
+All 47 devices fit on the [A4 placement preview](images/libraries/network-layout-a4.png) at native size. Rebuild with `npm run libraries:network`, generate the gallery and editable A4 preview with `npm run preview:network`, and verify placement, rotation, wiring and save/load with `npm run test:network`. Per-device XML/SVG/PNG previews are written to `build/network-layout/`. The bundle is included in `npm run libraries:all` and standard asset packaging.
 
 ## Embedded processors and smart home
 
-Select **Standard → Embedded processors and smart home** for the controller boards and sensor modules. The [library guide](embedded-smart-home.md) lists all 44 entries, physical wiring conventions, the project survey and manufacturer references, with galleries of the [controllers](embedded-controllers.png), [modules](smart-home-modules.png) and [displays](smart-home-displays.png).
+Select **Standard → Embedded processors and smart home** for the controller boards and sensor modules. The [library guide](embedded-smart-home.md) lists all 44 entries, physical wiring conventions, the project survey and manufacturer references, with galleries of the [controllers](images/libraries/embedded-controllers.png), [modules](images/libraries/smart-home-modules.png) and [displays](images/libraries/smart-home-displays.png).
 
-The original vector artwork shows component-side PCB views. Individual connection points sit on the labelled header pads. Raspberry Pi headers include physical pin numbers and BCM names; Arduino ICSP headers have pin legends. Sensor chips are represented by small function pictograms. Named revisions distinguish incompatible module layouts. These are compact wiring resources with explicit electrical pin types and no firmware or SPICE models. The [A4 preview](embedded-smart-home-a4.png) fits 18 mixed components at native placement size.
+The original vector artwork shows component-side PCB views. Individual connection points sit on the labelled header pads. Raspberry Pi headers include physical pin numbers and BCM names; Arduino ICSP headers have pin legends. Sensor chips are represented by small function pictograms. Named revisions distinguish incompatible module layouts. These are compact wiring resources with explicit electrical pin types and no firmware or SPICE models. The [A4 preview](images/libraries/embedded-smart-home-a4.png) fits 18 mixed components at native placement size.
 
 The [recipe](../library-recipes/embedded-smart-home.json), [generator](../scripts/lib/embedded-artwork.mjs) and [provenance](../bundled-libraries/embedded-smart-home/embedded-smart-home.provenance.json) retain all pin maps and source references. Rebuild with `npm run libraries:embedded`, preview with `npm run preview:embedded`, and check with `npm run test:embedded`. The bundle is included in `npm run libraries:all` and standard asset packaging.
 
@@ -75,19 +75,19 @@ The [recipe](../library-recipes/embedded-smart-home.json), [generator](../script
 
 Select **Standard → Audio & Music** for 99 compact original vector resources for gigs, recording studios, podcasts, home recording, churches and schools. The [library guide](audio-music.md) lists the equipment, connector conventions, online survey and artwork galleries. Each socket has one complete-cable connection point; RF marks are logical wireless links. Balanced mono, stereo, instrument, speaker, MIDI and digital/network audio connections are identified separately.
 
-The [A4 preview](audio-music-a4.png) shows 18 equipment resources at native placement size. Rebuild with `npm run libraries:audio`, preview with `npm run preview:audio`, generate A4 review sheets with `npm run preview:layout-pages`, and check with `npm run test:audio`. Standard asset packaging and `npm run libraries:all` include the bundle.
+The [A4 preview](images/libraries/audio-music-a4.png) shows 18 equipment resources at native placement size. Rebuild with `npm run libraries:audio`, preview with `npm run preview:audio`, generate A4 review sheets with `npm run preview:layout-pages`, and check with `npm run test:audio`. Standard asset packaging and `npm run libraries:all` include the bundle.
 
 ## Test & Measurement
 
 Select **Standard → Test & Measurement** for 78 original vector laboratory setup resources. The [guide](test-measurement.md) includes the inventory, manufacturer survey, galleries and connection conventions. Individual binding posts, screw terminals and probe/heater leads are separate conductor endpoints; BNC/USB/TC plug ports represent complete cables, and fluid ports represent hoses. Force/sense, RTD lead counts and relay contact roles remain explicit.
 
-The [A4 preview](test-measurement-a4.png) fits 18 mixed lab resources at native placement size. Rebuild with `npm run libraries:test-measurement`, preview with `npm run preview:test-measurement`, generate review sheets with `npm run preview:layout-pages` and check with `npm run test:test-measurement`. The standard packager and `npm run libraries:all` include this bundle.
+The [A4 preview](images/libraries/test-measurement-a4.png) fits 18 mixed lab resources at native placement size. Rebuild with `npm run libraries:test-measurement`, preview with `npm run preview:test-measurement`, generate review sheets with `npm run preview:layout-pages` and check with `npm run test:test-measurement`. The standard packager and `npm run libraries:all` include this bundle.
 
 ## Motors & Motion
 
 Select **Standard → Motors & Motion** for 66 original vector resources for robotics and automation. The [guide](motors-motion.md) lists the inventory, surveyed sources, named carrier header maps and wiring conventions. Electrical contacts distinguish winding, motor/servo power, PWM/direction, encoder and limit signals; complete feedback/control cables and pneumatic hoses are labelled separately. Shafts and mounting points are mechanical artwork.
 
-The [A4 preview](motors-motion-a4.png) fits 16 mixed resources at native placement size. Rebuild with `npm run libraries:motion`, preview with `npm run preview:motion` and check with `npm run test:motion`. Standard packaging, `npm run libraries:all` and A4 review generation include the bundle.
+The [A4 preview](images/libraries/motors-motion-a4.png) fits 16 mixed resources at native placement size. Rebuild with `npm run libraries:motion`, preview with `npm run preview:motion` and check with `npm run test:motion`. Standard packaging, `npm run libraries:all` and A4 review generation include the bundle.
 
 ## Solar power and batteries
 
@@ -133,19 +133,24 @@ Regression commands are `test:spice`, `test:digital`, `test:functional`, `test:s
 
 ## Bundled examples
 
-In a browser, **Open Example** is on the right of the title bar. **Explanation** appears beside it when the current drawing has an example explanation, and toggles that panel. In Electron, use **File → Open Example**, after **Open Recent** and a separator; **View → View Explanation** toggles the panel and is disabled when no explanation is available.
+In the browser, choose **Open Example** on the title bar. Use **Explanation** beside it to toggle the instructions. In Desktop, use **File → Open Example** and **View → View Explanation**. The explanation is available when the example supplies instructions.
 
-[bundled-examples/config.json](../bundled-examples/config.json) defines two groups. **Electronics** contains the transistor amplifier and ESP32 climate station. **Schematics** contains the small office network, solar and battery plan, podcast studio, laboratory bench and motor-control bench. Equipment-layout examples include a Markdown explanation and matching preview. The bundled SPICE and XSPICE examples are defined in [tutorials/catalog.json](../tutorials/catalog.json), with drawings, descriptions and previews under [tutorials](../tutorials/README.md). The packaging script merges both catalogues into `dist/bundled-examples/config.json` and copies tutorial resources under `dist/bundled-examples/tutorials/`. Both catalogues use [bundled-examples.schema.json](../schemas/bundled-examples.schema.json).
+[bundled-examples/config.json](../bundled-examples/config.json) defines two groups. **Electronics** contains three individual drawings and two multi-file projects. **Schematics** contains five equipment layouts. The bundled SPICE and XSPICE examples are defined in [tutorials/catalog.json](../tutorials/catalog.json), with drawings, descriptions and previews under [tutorials](../tutorials/README.md). The packaging script merges both catalogues into `dist/bundled-examples/config.json` and copies tutorial resources under `dist/bundled-examples/tutorials/`. Both catalogues use [bundled-examples.schema.json](../schemas/bundled-examples.schema.json).
 
 | Example | Editable drawing | Preview |
 | --- | --- | --- |
 | Transistor amplifier | [AMP.dsn](../bundled-examples/drawings/AMP.dsn), the original TinyCAD example by Matt Pyne. | [Schematic](../bundled-examples/images/AMP.svg) |
-| Small office network | [network-layout.dsn](../bundled-examples/drawings/network-layout.dsn), with seven embedded devices from Network layout. | [Cable plan](../bundled-examples/images/network-layout.png) |
+| Stereo transistor headphone amplifier | [Stereo amplifier.dsn](../bundled-examples/projects/stereo-transistor-amplifier/Stereo%20amplifier.dsn) links the channel and power supply drawings. [Project guide](../bundled-examples/projects/stereo-transistor-amplifier/README.md). | [Preview](../bundled-examples/projects/stereo-transistor-amplifier/Preview.png) |
+| Eight-bit data bus | [data-bus.dsn](../bundled-examples/drawings/data-bus.dsn) groups eight labelled nets between two headers. [Trace a signal](../bundled-examples/descriptions/data-bus.md). | [Preview](../bundled-examples/images/data-bus.png) |
 | ESP32 climate and display station | [embedded-climate-station.dsn](../bundled-examples/drawings/embedded-climate-station.dsn); [explanation](../bundled-examples/descriptions/embedded-climate-station.md). | [Preview](../bundled-examples/images/embedded-climate-station.png) |
+| Nibbles 4-bit processor (VHDL) | [DataPath.dsn](../bundled-examples/projects/nibbles/DataPath.dsn) opens the processor project. [Regeneration and simulation](../bundled-examples/projects/nibbles/README.md). | [Preview](../bundled-examples/projects/nibbles/Preview.svg) |
+| Small office network | [network-layout.dsn](../bundled-examples/drawings/network-layout.dsn), with seven embedded devices from Network layout. | [Cable plan](../bundled-examples/images/network-layout.png) |
 | Home solar and battery plan | [solar-battery-home.dsn](../bundled-examples/drawings/solar-battery-home.dsn); [explanation](../bundled-examples/descriptions/solar-battery-home.md). | [Preview](../bundled-examples/images/solar-battery-home.png) |
 | Two-person podcast studio | [podcast-studio.dsn](../bundled-examples/drawings/podcast-studio.dsn); [explanation](../bundled-examples/descriptions/podcast-studio.md). | [Preview](../bundled-examples/images/podcast-studio.png) |
 | DC load and waveform bench | [lab-measurement-bench.dsn](../bundled-examples/drawings/lab-measurement-bench.dsn); [explanation](../bundled-examples/descriptions/lab-measurement-bench.md). | [Preview](../bundled-examples/images/lab-measurement-bench.png) |
 | DC motor and limit-control bench | [motor-control-bench.dsn](../bundled-examples/drawings/motor-control-bench.dsn); [explanation](../bundled-examples/descriptions/motor-control-bench.md). | [Preview](../bundled-examples/images/motor-control-bench.png) |
+
+### Maintaining the catalogue
 
 Add future general examples to the appropriate group's `examples` array, with a drawing path, preview and description. Keep drawing resources inside `bundled-examples/`. Rerun `npm run examples:package` and `npm run test:examples` after changes. The example tests check rack dimensions, exact port-to-port net topology, embedded library artwork and standalone save/load. Explanations appear in the picker and remain accessible through **Explanation** after opening. The wiring/layout examples use A4 landscape except the supplied solar artwork, which uses A3. They have no SPICE models. Unused ports, physical socket/body envelopes and extended power-type classification can produce checker notices. The explanations describe these limits.
 
@@ -155,6 +160,8 @@ Separate simulation development fixtures remain in [examples/simulation](../exam
 
 Groups require unique `id`, `title`, `preview`, `examples` and exactly one of inline `description` or UTF-8 `descriptionPath`. Drawing entries add `path` and an ID unique within the group. Paths stay under their source catalogue directory (`bundled-examples/` or `tutorials/`); previews are supplied images. Catalogue `assets` lists additional description images. Relative images resolve beside the Markdown file, or from the source catalogue root for inline text.
 
-**Open Example** loads descriptions/previews on demand and opens a drawing only when requested. Markdown descriptions support links/images/tables and sanitized HTML. An example opens as a new editable drawing with no association to its bundled source. Save creates a user copy. Unsaved-change cancellation preserves the original document; a successful open clears its undo history.
+**Open Example** loads descriptions/previews on demand and opens a drawing only when requested. Markdown descriptions support links/images/tables and sanitized HTML. **Open drawing** creates an editable drawing detached from the bundled source. Save creates a user copy. Cancelling the unsaved-changes prompt preserves the original document.
+
+For a multi-file example, set `path` to the entry drawing and supply `project.folder` and `project.files`. Include the project marker and all supporting files in the file list. **Open project** copies the project into writable storage and opens the entry drawing.
 
 [package-examples.mjs](../scripts/package-examples.mjs) validates and stages only referenced resources into `dist/bundled-examples/`. Desktop reads them through restricted IPC. Tests: `npm run test:examples`.

@@ -1,5 +1,8 @@
+import { activateSchematicTab, openSchematicTabs, schematicFileTabKey } from '../../state/schematicTabs';
+import type { docDrawing } from '../../state/undo/undo';
 import { drawingMimeType } from '../../../shared/drawingFiles.js';
 import { decodeDrawing } from '../dsnCodec';
+import { isProjectSchematicPath, readProjectDrawing } from '../projects';
 import { Dispatch } from 'redux';
 import { ActionCreators } from 'redux-undo';
 import {
@@ -61,15 +64,35 @@ export class ElectronUserManager implements UserManager {
     // Clear previous listeners
     this.unsubs.forEach((u) => u());
     this.unsubs = [];
+    const outsideProject = (callback: () => void) => {
+      dispatch(((_dispatch: Dispatch, getState: () => docDrawing) => {
+        if (!getState().schematicTabs?.projectRoot) callback();
+      }) as any);
+    };
 
     // Add the callbacks
     this.unsubs.push(
-      window.electronAPI.fileLoaded(async (data) => {
-        try {
-          const doc = await decodeDrawing(data.content);
-          dispatch(actionSetDocument(doc, data.name, data.id, data.id));
-          dispatch(ActionCreators.clearHistory());
-        } catch (error) { dispatch(actionSelectDialog('io_failure',{message:String(error)})); }
+      window.electronAPI.fileLoaded((data) => {
+        dispatch((async (dispatch: Dispatch, getState: () => docDrawing) => {
+          try {
+            const key = schematicFileTabKey({ id: data.id, name: data.name });
+            if (openSchematicTabs(getState()).some((entry) => entry.key === key)) {
+              dispatch(activateSchematicTab(key));
+            } else {
+              const project = getState().schematicTabs?.projectRoot;
+              const doc = project && isProjectSchematicPath(project, data.id)
+                ? await readProjectDrawing({ id: data.id, name: data.name,
+                    folder: data.id.slice(0, Math.max(project.length, data.id.length - data.name.length - 1)),
+                  }, project)
+                : actionSetDocument(await decodeDrawing(data.content), data.name, data.id, data.id);
+              if (getState().schematicTabs?.projectRoot !== project) return;
+              dispatch(doc);
+              dispatch(ActionCreators.clearHistory());
+            }
+          } catch (error) {
+            dispatch(actionSelectDialog('io_failure', { message: String(error) }));
+          }
+        }) as any);
       }),
     );
 
@@ -80,48 +103,19 @@ export class ElectronUserManager implements UserManager {
     );
 
     this.unsubs.push(
-      window.electronAPI.libraryLoaded((data) => {
-        if (data.content) {
-          // Import the tc lib module
-          import('../tclib')
-            .then((module) =>
-              // Load the library
-              module.loadTcLibrary(
-                data.id,
-                data.name,
-                this.toModifiedString(data.lastModified),
-                data.content,
-              ),
-            )
-            .then((lib) => {
-              // ... and set it
-              dispatch(
-                actionSetLibraryData({
-                  ...lib,
-                  bad: false,
-                  loadError: undefined,
-                }),
-              );
-            })
-            .catch((error) => {
-              dispatch(
-                actionSetLibraryData(
-                  this.createFailedLibrary(data.id, data.name, error),
-                ),
-              );
-            });
-        }
-      }),
+      window.electronAPI.libraryLoaded((library) => outsideProject(() => {
+        dispatch(actionSetLibraryData({ ...library, bad: false, loadError: undefined }));
+      })),
     );
 
     this.unsubs.push(
-      window.electronAPI.libraryLoadFailed((data) => {
+      window.electronAPI.libraryLoadFailed((data) => outsideProject(() => {
         dispatch(actionSetLibraryData(this.createFailedLibrary(data.id, data.name, data.error)));
-      }),
+      })),
     );
 
     this.unsubs.push(
-      window.electronAPI.libraries((data) => {
+      window.electronAPI.libraries((data) => outsideProject(() => {
         const config = normalizeUserConfig({
           fileId: this.currentConfig.fileId,
           libraries: data.libraries.map((library) => ({
@@ -155,7 +149,7 @@ export class ElectronUserManager implements UserManager {
             );
           }
         }
-      }),
+      })),
     );
 
 
@@ -175,32 +169,23 @@ export class ElectronUserManager implements UserManager {
     // Check for library to open
     const libraryPath = urlParams.get('library');
     if (libraryPath) {
-        // Load the library and open it for editing
-        return import('../tclib').then((module) => {
-        // Request the library to be loaded
-        return new Promise<void>((resolve) => {
-            // Set up a one-time listener for the library data
-            const unsubscribe = window.electronAPI.libraryLoaded((data) => {
-            if (data.id === libraryPath && data.content) {
-                unsubscribe();
-                module.loadTcLibrary(
-                data.id,
-                data.name,
-                this.toModifiedString(data.lastModified),
-                data.content,
-                ).then((lib) => {
-                dispatch(actionEditLibrary(lib, lib.name, lib.fileId, null));
-                resolve();
-                });
-            }
-            });
-            // Request the library
-            window.electronAPI.loadLibrary({
-                name: libraryPath, // Name might be incorrect initially but loadLibrary mainly needs path
-                id: libraryPath,
-            });
+      return new Promise<void>((resolve) => {
+        const loaded = window.electronAPI.libraryLoaded((library) => {
+          if (library.fileId !== libraryPath) return;
+          loaded();
+          failed();
+          dispatch(actionEditLibrary(library, library.name, library.fileId, null));
+          resolve();
         });
+        const failed = window.electronAPI.libraryLoadFailed((data) => {
+          if (data.id !== libraryPath) return;
+          loaded();
+          failed();
+          dispatch(actionSelectDialog('io_failure', { message: data.error.summary }));
+          resolve();
         });
+        window.electronAPI.loadLibrary({ id: libraryPath, silent: true, allowEmpty: true });
+      });
     }
 
     // Check for file to open
@@ -222,10 +207,11 @@ export class ElectronUserManager implements UserManager {
     return Promise.resolve();
   }
 
-  public fileOpen(dispatch: Dispatch, file?: CurrentFile) {
+  public fileOpen(dispatch: Dispatch, file?: CurrentFile, project?: string) {
     window.electronAPI.loadFile({
       name: file?.name,
       id: file?.id as string,
+      project,
     });
   }
 

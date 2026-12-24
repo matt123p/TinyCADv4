@@ -1,16 +1,22 @@
+import { uiText } from "../../i18n/uiText";
+import { browserProjectHost } from '../../io/projects';
+import { pickWorkspace } from '../../io/workspace/browserWorkspace';
 import { tinycadUrl } from '../../io/apiServer';
 import { BundledLibraries } from './BundledLibraries';
 import { librarySymbolSelection } from '../../io/librarySymbols';
 import type { StandardLibraryNavigation } from '../../state/actions/libraryActions';
 import React, { Dispatch, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadLibraries, saveLibraryConfig } from '../../io/files';
+import { libraryConfigManager, loadLibraries, saveLibraryConfig } from '../../io/files';
+import { connectGoogleDrive } from '../../io/google/driveConnection';
+import { addProjectLibraries, refreshProjectLibraries } from '../../io/projectLibraries';
 import { tclib, tclibLibraryEntry, tclibSymbol } from '../../model/tclib';
 import SymbolView from './SymbolView';
 import {
   actionSelectDialog,
 } from '../../state/dispatcher/AppDispatcher';
 import LibraryView from './LibraryView';
+import { SidePanelToggle } from '../panel/SidePanelToggle';
 import {
   Input,
   Button,
@@ -25,7 +31,6 @@ import {
   GlobeRegular,
   LibraryRegular,
   FolderRegular,
-  PanelLeftContractRegular,
   DocumentAddRegular,
   FolderAddRegular,
   ArrowClockwiseRegular,
@@ -64,12 +69,6 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     height: '100%',
-    backgroundColor: tokens.colorNeutralBackground2,
-  },
-  header: {
-    padding: '12px',
-    borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
-    backgroundColor: tokens.colorNeutralBackground1,
   },
   searchContainer: {
     position: 'relative',
@@ -306,6 +305,7 @@ const useStyles = makeStyles({
 });
 
 interface LibrariesPanelProps {
+  projectRoot?: string;
   standardLibraryNavigation?: StandardLibraryNavigation;
   libraries: tclib[];
   config: UserConfig;
@@ -389,7 +389,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
   const treeContainerRef = useRef<HTMLDivElement>(null);
   const searchExpansionSnapshotRef = useRef<SearchExpansionSnapshot | null>(null);
   const isElectron = process.env.TARGET_SYSTEM === 'electron';
-  const canUseLibraryFolders = isElectron;
+  const canUseLibraryFolders = isElectron || browserProjectHost;
   const [state, setState] = useState<LibrariesPanelState>(() => ({
     findFilter: '',
     displaySymbol: null,
@@ -677,7 +677,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
   };
 
   const addLibraries = (event?: React.MouseEvent<HTMLButtonElement>) => {
-    if (!window.electronAPI?.loadLibrary) {
+    if (!isElectron && !browserProjectHost) {
       return;
     }
 
@@ -697,9 +697,31 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
       : ROOT_LIBRARY_FOLDER_ID;
 
     window.setTimeout(() => {
-      window.electronAPI?.loadLibrary({
-        folderId: targetFolderId === ROOT_LIBRARY_FOLDER_ID ? null : targetFolderId,
-      });
+      if (props.projectRoot) {
+        const add = addProjectLibraries(undefined, targetFolderId === ROOT_LIBRARY_FOLDER_ID ? null : targetFolderId);
+        props.dispatch(async (...args: Parameters<typeof add>) => {
+          try {
+            await add(...args);
+          } catch (error) {
+            args[0](actionSelectDialog('io_failure', { message: String(error) }));
+          }
+        });
+        return;
+      }
+      const folderId = targetFolderId === ROOT_LIBRARY_FOLDER_ID ? null : targetFolderId;
+      if (isElectron) {
+        window.electronAPI?.loadLibrary({ folderId });
+        return;
+      }
+      void (async () => {
+        if (process.env.TARGET_SYSTEM === 'web' && !await connectGoogleDrive()) return;
+        const file = await pickWorkspace({ mode: 'open', title: t('library.addExistingLibrary'), accept: (name) => /\.tclib$/i.test(name) });
+        if (!file) return;
+        await libraryConfigManager().updateConfig((current) => current.libraries.some(({ id }) => id === file.id) ? current : {
+          ...current, libraries: [...current.libraries, { id: file.id, name: file.name, folderId }],
+        });
+        props.dispatch(loadLibraries);
+      })().catch((error) => props.dispatch(actionSelectDialog('io_failure', { message: String(error) })));
     }, 0);
   };
 
@@ -925,8 +947,8 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
     ));
 
   return (
-    <div className={styles.container} ref={props.inputRef}>
-      <div className={styles.header}>
+    <div className={mergeClasses(styles.container, 'side-panel-surface')} ref={props.inputRef}>
+      <div className="side-panel-header">
         <div className={styles.searchContainer}>
           <div style={{ flex: 1, position: 'relative' }}>
             <SearchRegular className={styles.searchIcon} />
@@ -938,12 +960,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
             />
           </div>
           {props.toggleSidePanel && (
-            <Button
-              appearance="subtle"
-              icon={<PanelLeftContractRegular />}
-              onClick={props.toggleSidePanel}
-              title={t('library.hideSidePanel')}
-            />
+            <SidePanelToggle expanded onToggle={props.toggleSidePanel} />
           )}
         </div>
         <TabList className={styles.sourceTabs} size="small" appearance="subtle"
@@ -992,7 +1009,7 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
                     </span>
                   </Button>
                 )}
-                {isElectron ? (
+                {(isElectron || browserProjectHost) ? (
                   <>
                     <Button
                       className={styles.addButton}
@@ -1035,14 +1052,16 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
                         {t('library.new')}
                       </span>
                     </Button>
-                    {window.electronAPI && (
+                    {(window.electronAPI || browserProjectHost) && (
                       <Button
                         className={styles.addButton}
                         appearance="subtle"
                         size="small"
                         icon={<ArrowClockwiseRegular />}
                         title={t('library.refreshLibraries')}
-                        onClick={() => window.electronAPI.refreshLibraries()}
+                        onClick={() => props.projectRoot
+                          ? props.dispatch(refreshProjectLibraries)
+                          : isElectron ? window.electronAPI.refreshLibraries() : props.dispatch(loadLibraries)}
                       >
                         <span
                           className={styles.buttonText}
@@ -1328,9 +1347,8 @@ export const LibrariesPanel: React.FunctionComponent<LibrariesPanelProps> = (
           <div className={styles.emptyState}>
             <GlobeRegular style={{ fontSize: '32px' }} />
             <span className={styles.emptyStateText}>
-              Search TinyCAD.net for symbols<br />
-              from the online library.
-            </span>
+               {uiText("Search TinyCAD.net for symbols")}<br />
+               {uiText("from the online library.")} </span>
           </div>
         )}
       </div>

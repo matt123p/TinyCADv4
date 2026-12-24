@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TinyCADSheets>
+<DSNIDENTITY id="layout-fixture-nand-chain"/>
+<TinyCAD id="layout-nand-chain">
+<NAME>NAND chain</NAME>
+<DETAILS>
+<Size width="1455" height="1020"/>
+<GUIDES horiz="7" vert="5"/>
+<TITLE>
+</TITLE>
+<AUTHOR>
+</AUTHOR>
+<REVISION>1.0</REVISION>
+<DOCNUMBER>
+</DOCNUMBER>
+<ORGANISATION>
+</ORGANISATION>
+<SHEETS>1 of 1</SHEETS>
+<SHOWS>0</SHOWS>
+<DATE>
+</DATE>
+<GRID spacing="50" snap="1"/>
+</DETAILS>
+<FONT id="1">
+<HEIGHT>-10</HEIGHT>
+<FACENAME>Arial</FACENAME>
+<WIDTH>0</WIDTH>
+<WEIGHT>400</WEIGHT>
+<ITALIC>0</ITALIC>
+<UNDERLINE>0</UNDERLINE>
+<STRIKEOUT>0</STRIKEOUT>
+<CHARSET>0</CHARSET>
+</FONT>
+<FONT id="3">
+<HEIGHT>9</HEIGHT>
+<FACENAME>Arial</FACENAME>
+<WIDTH>0</WIDTH>
+<WEIGHT>400</WEIGHT>
+<ITALIC>0</ITALIC>
+<UNDERLINE>0</UNDERLINE>
+<STRIKEOUT>0</STRIKEOUT>
+<CHARSET>0</CHARSET>
+</FONT>
+<STYLE id="1">
+<STYLE>0</STYLE>
+<COLOR>000000</COLOR>
+<THICKNESS>1</THICKNESS>
+</STYLE>
+<SYMBOLDEF id="1">
+<NAME type="0">NAND</NAME>
+<GUID>rd-layout-nand-reference</GUID>
+<REF type="0">U?</REF>
+<DESCRIPTION/>
+<PPP>4</PPP>
+<REF_POINT pos="0,0" power="false" part="1"/>
+<TinyCAD>
+<PIN pos="26,18" direction="1" number="14" length="30" number_pos="0" centre_name="0" which="0" elec="0" part="0" show="2">VDD</PIN>
+<PIN pos="26,36" direction="0" number="7" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="0" show="2">VSS</PIN>
+<PIN pos="20,26" direction="3" number="1" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="0" show="2">1A</PIN>
+<PIN pos="20,30" direction="3" number="2" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="0" show="2">1B</PIN>
+<PIN pos="34,28" direction="2" number="3" length="20" number_pos="0" centre_name="0" which="1" elec="1" part="0" show="2">1Y</PIN>
+<POLYGON polygon="0" style="1" pos="24,24" fill="0">
+<POINT pos="2,0" arc="0"/>
+<POINT pos="0,0" arc="0"/>
+</POLYGON>
+<POLYGON polygon="0" style="1" pos="24,24" fill="0">
+<POINT pos="0,0" arc="0"/>
+<POINT pos="0,8" arc="0"/>
+</POLYGON>
+<POLYGON polygon="0" style="1" pos="24,32" fill="0">
+<POINT pos="0,0" arc="0"/>
+<POINT pos="2,0" arc="0"/>
+</POLYGON>
+<POLYGON polygon="0" style="1" pos="26,24" fill="0">
+<POINT pos="0,0" arc="0"/>
+<POINT pos="4,4" arc="1"/>
+</POLYGON>
+<POLYGON polygon="0" style="1" pos="26,28" fill="0">
+<POINT pos="0,4" arc="0"/>
+<POINT pos="4,0" arc="1"/>
+</POLYGON>
+<PIN pos="20,26" direction="3" number="5" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="1" show="2">
+</PIN>
+<PIN pos="20,30" direction="3" number="6" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="1" show="2">
+</PIN>
+<PIN pos="34,28" direction="2" number="4" length="20" number_pos="0" centre_name="0" which="1" elec="1" part="1" show="2">
+</PIN>
+<PIN pos="20,26" direction="3" number="8" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="2" show="2">
+</PIN>
+<PIN pos="20,30" direction="3" number="9" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="2" show="2">
+</PIN>
+<PIN pos="34,28" direction="2" number="10" length="20" number_pos="0" centre_name="0" which="1" elec="1" part="2" show="2">
+</PIN>
+<PIN pos="20,26" direction="3" number="12" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="3" show="2">
+</PIN>
+<PIN pos="20,30" direction="3" number="13" length="20" number_pos="0" centre_name="0" which="0" elec="0" part="3" show="2">
+</PIN>
+<PIN pos="34,28" direction="2" number="11" length="20" number_pos="0" centre_name="0" which="1" elec="1" part="3" show="2">
+</PIN>
+</TinyCAD>
+</SYMBOLDEF>
+<OPTIONS>
+<GRID>1</GRID>
+<UNITS>0</UNITS>
+<SHOW_LABEL_CONNECTION_POINT>1</SHOW_LABEL_CONNECTION_POINT>
+<COLOR_WIRE>FF0000</COLOR_WIRE>
+<COLOR_BUS>0000FF</COLOR_BUS>
+<COLOR_JUNCTION>000000</COLOR_JUNCTION>
+<COLOR_NOCONNECT>000000</COLOR_NOCONNECT>
+<COLOR_LABEL>208000</COLOR_LABEL>
+<COLOR_POWER>000000</COLOR_POWER>
+<COLOR_PIN>4040C0</COLOR_PIN>
+<COLOR_HIDDEN_PIN>208020</COLOR_HIDDEN_PIN>
+<COLOR_BACKGROUND>FFFFFF</COLOR_BACKGROUND>
+<COLOR_NOTETEXT_FILL>AFFFFF</COLOR_NOTETEXT_FILL>
+<COLOR_NOTETEXT_LINE>FF0000</COLOR_NOTETEXT_LINE>
+<COLOR_NOTETEXT_TEXT>FF0000</COLOR_NOTETEXT_TEXT>
+</OPTIONS>
+<SYMBOL pos="68,84" can_scale="1" scale_x="1" scale_y="1" id="1" show_power="1" part="0" rotate="0">
+<FIELD pos="26,18" value="U83" description="Ref" type="0" show="1"/>
+<FIELD pos="26,16" value="NAND" description="Name" type="0" show="0"/>
+</SYMBOL>
+<SYMBOL pos="110,52" can_scale="1" scale_x="1" scale_y="1" id="1" show_power="1" part="0" rotate="0">
+<FIELD pos="26,18" value="U17" description="Ref" type="0" show="1"/>
+<FIELD pos="26,16" value="NAND" description="Name" type="0" show="0"/>
+</SYMBOL>
+<SYMBOL pos="148,104" can_scale="1" scale_x="1" scale_y="1" id="1" show_power="1" part="0" rotate="0">
+<FIELD pos="26,18" value="U42" description="Ref" type="0" show="1"/>
+<FIELD pos="26,16" value="NAND" description="Name" type="0" show="0"/>
+</SYMBOL>
+<LABEL pos="22,110" font="3" color="000000" direction="3" style="1">IN</LABEL>
+<LABEL pos="200,80" font="3" color="000000" direction="2" style="1">OUT1</LABEL>
+<LABEL pos="200,132" font="3" color="000000" direction="2" style="1">OUT2</LABEL>
+<WIRE a="22,110" b="88,110"/>
+<WIRE a="102,112" b="113,112"/>
+<WIRE a="113,112" b="113,78"/>
+<WIRE a="113,78" b="130,78"/>
+<WIRE a="113,112" b="159,112"/>
+<WIRE a="159,112" b="159,130"/>
+<WIRE a="159,130" b="168,130"/>
+<WIRE a="144,80" b="200,80"/>
+<WIRE a="182,132" b="200,132"/>
+<JUNCTION pos="113,112"/>
+</TinyCAD>
+<DSNSETTINGS>
+<SHOW_RULERS>1</SHOW_RULERS>
+</DSNSETTINGS>
+<NETLIST_TYPES>
+<TYPE name="default"/>
+</NETLIST_TYPES>
+</TinyCADSheets>

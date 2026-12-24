@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useRef } from 'react';
 import { Chart, registerables } from 'chart.js';
 Chart.register(...registerables);
@@ -8,6 +10,7 @@ export function StudyHistogram({
   values: number[];
   unit: string;
 }) {
+  useUiTextLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!canvas.current || !values.length) return;
@@ -31,7 +34,7 @@ export function StudyHistogram({
         ),
         datasets: [
           {
-            label: `Samples (${unit})`,
+            label: uiText("Samples ({{value0}})", { value0: (unit) }),
             data: counts,
             backgroundColor: '#0078d4',
           },
@@ -46,7 +49,7 @@ export function StudyHistogram({
           y: {
             beginAtZero: true,
             ticks: { precision: 0 },
-            title: { display: true, text: 'Sample count' },
+            title: { display: true, text: uiText("Sample count") },
           },
         },
       },
@@ -55,7 +58,7 @@ export function StudyHistogram({
   }, [values, unit]);
   return (
     <div style={{ height: 230 }}>
-      <canvas ref={canvas} aria-label="Metric distribution histogram" />
+      <canvas ref={canvas} aria-label={uiText("Metric distribution histogram")} />
     </div>
   );
 }

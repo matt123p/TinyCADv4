@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { FunctionComponent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -223,7 +224,7 @@ export const ReplaceSymbolDialog: FunctionComponent<ReplaceSymbolDialogProps> = 
       if (!symbolData) {
         dispatch(
           actionSelectDialog('io_failure', {
-            message: 'Could not load the selected library symbol.',
+            message: uiText("Could not load the selected library symbol."),
           }),
         );
         return;
@@ -244,7 +245,7 @@ export const ReplaceSymbolDialog: FunctionComponent<ReplaceSymbolDialogProps> = 
     } catch (error) {
       dispatch(
         actionSelectDialog('io_failure', {
-          message: `Could not load the selected library symbol: ${error}`,
+          message: uiText("Could not load the selected library symbol: {{value0}}", { value0: (error) }),
         }),
       );
     }
@@ -289,8 +290,7 @@ export const ReplaceSymbolDialog: FunctionComponent<ReplaceSymbolDialogProps> = 
               label={t('dialogues.replaceSymbol.keepFieldValues')}
               onChange={(_, data) => setKeepFieldValues(!!data.checked)}
             />
-            <div className={styles.list}>
-              {libraries.length === 0 ? (
+            <div className={styles.list}>{libraries.length === 0 ? (
                 <div className={styles.empty}>{t('dialogues.replaceSymbol.noLibraries')}</div>
               ) : options.length === 0 ? (
                 <div className={styles.empty}>{t('dialogues.replaceSymbol.noMatches')}</div>
@@ -316,14 +316,13 @@ export const ReplaceSymbolDialog: FunctionComponent<ReplaceSymbolDialogProps> = 
                         <div className={styles.rowTitle}>{option.name.Name}</div>
                         <div className={styles.rowMeta}>
                           {option.library.name}
-                          {option.name.Description ? `\n${option.name.Description}` : ''}
+                          {option.name.Description ? "\n" + String((option.name.Description)) : ''}
                         </div>
                       </div>
                     </div>
                   );
                 })
-              )}
-            </div>
+              )}</div>
           </DialogContent>
           <DialogActions>
             <Button

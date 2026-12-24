@@ -1,23 +1,60 @@
 import { store } from '../../../src/startup';
-import { createEditorTools } from '../../../src/chat/tools';
+import { createEditorTools, type ChatArtifact } from '../../../src/chat/tools';
 import { ioXML } from '../../../src/io/ioXml';
+import { decodeDrawing } from '../../../src/io/dsnCodec';
+import { fileSave } from '../../../src/io/files';
 import {
+  actionCommand,
   actionSetDocument,
   actionEditLibrary,
+  actionEditorEvent,
 } from '../../../src/state/dispatcher/AppDispatcher';
 import { XMLBuilder } from '../../../src/util/xmlbuilder';
 import { ActionCreators } from 'redux-undo';
 import { nativeCall } from '../../../src/chat/native-client';
 import { readAttachments } from '../../../src/chat/attachments';
+import { activateProjectFolder } from '../../../src/io/projects';
+import { openSchematicTabs } from '../../../src/state/schematicTabs';
 const downloads: unknown[] = [];
-const execute = createEditorTools(store, (file) => {
+const download = (file: ChatArtifact) => {
   downloads.push({
     name: file.name,
     bytes: file.blob.size,
     type: file.blob.type,
   });
-});
+};
+let execute = createEditorTools(store, download);
 (window as any).chatTest = {
+  restoreToolContext(components: Parameters<typeof createEditorTools>[4],
+    placements: Parameters<typeof createEditorTools>[5] = []) {
+    execute = createEditorTools(store, download, undefined, undefined, components, placements);
+  },
+  clickSchematic(x: number, y: number) {
+    for (const event of ['mousemove', 'lbuttondown', 'lbuttonup'])
+      store.dispatch(actionEditorEvent(event, [x, y], [0, 0], [x, y], { x, y }, 0));
+  },
+  command(command: string) {
+    store.dispatch(actionCommand(command));
+  },
+  showCharts(visible: boolean) {
+    store.dispatch({ type: 'simulation/panel', visible });
+  },
+  async save() {
+    return fileSave(store.dispatch, store.getState);
+  },
+  async loadSaved(bytes: number[], name: string) {
+    const drawing = await decodeDrawing(new Uint8Array(bytes));
+    store.dispatch(actionSetDocument(drawing, name, null, null));
+  },
+  bottomPanel: () => store.getState().altStore.bottomPanel,
+  openProject: activateProjectFolder,
+  projectTabs() {
+    const state = store.getState();
+    return { visible: state.altStore.file.name, tabs: openSchematicTabs(state).map(({ tab }) => ({
+      name: tab.file.name,
+      xml: new ioXML().to_dsn(tab.history.present.drawing, true, true).tostring(),
+    })) };
+  },
   execute(name: string, args: Record<string, unknown>) {
     return execute(name, args, new AbortController().signal);
   },
@@ -70,7 +107,7 @@ const execute = createEditorTools(store, (file) => {
   },
   async raceEdit() {
     const read = (
-      await execute('read_drawing', {}, new AbortController().signal)
+      await execute('read_drawing', { format: 'xml' }, new AbortController().signal)
     ).data as any;
     let release: () => void;
     const gate = new Promise<void>((resolve) => {

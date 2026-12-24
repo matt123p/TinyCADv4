@@ -147,7 +147,7 @@ export const AboutDialog: FunctionComponent = () => {
           <DialogContent>
             <div className={styles.header}>
               <Text className={styles.title}>TinyCAD</Text>
-              <Text className={styles.version}>{`${t('dialogues.about.version')} ${appVersion}`}</Text>
+              <Text className={styles.version}>{String((t('dialogues.about.version'))) + " " + String((appVersion))}</Text>
               <Text className={styles.description}>
                 {t('dialogues.about.description')}
               </Text>
@@ -178,7 +178,7 @@ export const AboutDialog: FunctionComponent = () => {
                 <option value="">{t('dialogues.about.tinycadLicense')}</option>
                 {notices?.map(({ name, version, license }, index) => (
                   <option key={index} value={index}>
-                    {[name, version].filter(Boolean).join(' ')}{license ? ` (${license})` : ''}
+                    {[name, version].filter(Boolean).join(' ')}{license ? " (" + String((license)) + ")" : ''}
                   </option>
                 ))}
               </select>

@@ -60,7 +60,8 @@ export async function encodeDrawing(
             simulation: {
               ...sheet.simulation,
               runs: sheet.simulation.runs.map((run) =>
-                run.dataState === 'available' && !sheet.simulation.retainResults
+                run.dataState === 'available' &&
+                (!sheet.simulation.retainResults || !getResult(run.id, drawing))
                   ? { ...run, dataState: 'not-retained' as const }
                   : run,
               ),
@@ -70,15 +71,11 @@ export async function encodeDrawing(
   };
   const xml = new ioXML().to_dsn(saved, true, true);
   const payloads: Payloads = {};
-  for (const sheet of drawing.sheets)
+  for (const sheet of saved.sheets)
     for (const run of sheet.simulation?.runs || []) {
       if (run.dataState !== 'available' || !sheet.simulation.retainResults)
         continue;
-      const data = getResult(run.id);
-      if (!data)
-        throw new Error(
-          'A retained run is missing its numerical data. Remove that run’s results before saving.',
-        );
+      const data = getResult(run.id, drawing);
       const base = `results/${run.id}/`;
       let vectorIndex = 0;
       const plots = [data, ...(data.plots || [])].map((plot) => ({
@@ -300,6 +297,6 @@ export async function decodeDrawing(
     }
   if (Object.keys(payloads).some((path) => !used.has(path)))
     throw new Error('Drawing contains unreferenced result data.');
-  restoreResults(restored, drawing.documentId);
+  restoreResults(restored, drawing);
   return drawing;
 }

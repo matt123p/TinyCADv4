@@ -17,6 +17,7 @@ import { AnnotateOptions } from '../../model/dsnDrawing';
 import {
   actionAnnotate,
   actionCancelDialog,
+  actionCommand,
 } from '../../state/dispatcher/AppDispatcher';
 import { connect } from 'react-redux';
 
@@ -75,7 +76,7 @@ class AnnotateDialog extends React.PureComponent<
         case 'matching':
           return { ...s, matching: newValue };
         case 'start_value':
-          return { ...s, start_value: Number(newValue) };
+          return /^\d*$/.test(newValue) ? { ...s, start_value: Number(newValue) } : s;
       }
       return s;
     });
@@ -83,6 +84,8 @@ class AnnotateDialog extends React.PureComponent<
 
   render() {
     const { t } = this.props;
+    const start = this.state.start_value;
+    const validStart = Number.isSafeInteger(start) && start >= 0;
     return (
       <Dialog open={true} onOpenChange={() => this.handleClickCancel()}>
         <DialogSurface>
@@ -106,7 +109,7 @@ class AnnotateDialog extends React.PureComponent<
                     type="text"
                     value={this.state.start_value.toString()}
                     onChange={(e, data) => this.handleChange(data.value, 'start_value')}
-                    disabled={this.state.add_references === 2}
+                    inputMode="numeric"
                   />
                 </Field>
                 <Field label={t('dialogues.annotate.references')}>
@@ -145,8 +148,20 @@ class AnnotateDialog extends React.PureComponent<
                 </Field>
               </div>
             </DialogContent>
-            <DialogActions>
-              <Button appearance="primary" onClick={() => this.handleClickOk()}>
+            <DialogActions style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap' }}>
+              <Button
+                style={{ marginInlineEnd: 'auto' }}
+                disabled={!validStart}
+                onClick={() => {
+                  this.props.dispatch(actionCancelDialog());
+                  this.props.dispatch(actionCommand('reference_painter', start));
+                }}
+              >
+                {t('dialogues.annotate.painter')}
+              </Button>
+              <Button appearance="primary"
+                disabled={!validStart || (this.state.which_references === 2 && !this.state.matching.replace('?', '').trim())}
+                onClick={() => this.handleClickOk()}>
                 {t('common.ok')}
               </Button>
               <Button appearance="secondary" onClick={() => this.handleClickCancel()}>

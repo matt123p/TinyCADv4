@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React from 'react';
 import { EditablePropertyTable } from '../controls/EditablePropertyTable';
 
@@ -10,14 +12,15 @@ export function SimulationParameters({
   disabled: boolean;
   change: (parameters: Record<string, string>) => void;
 }) {
+  useUiTextLanguage();
   const entries = Object.entries(parameters);
   return (
-    <section className="simulation-parameters" aria-label="Parameters">
-      <h3>Parameters</h3>
+    <section className="simulation-parameters" aria-label={uiText("Parameters")}>
+      <h3>{uiText("Parameters")}</h3>
       <fieldset disabled={disabled}>
         <EditablePropertyTable
-          title="Parameters"
-          addLabel="Add parameter"
+          title={uiText("Parameters")}
+          addLabel={uiText("Add parameter")}
           showColumn={false}
           items={entries.map(([name, value], id) => ({
             id,

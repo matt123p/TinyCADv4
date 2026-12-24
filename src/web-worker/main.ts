@@ -1,5 +1,8 @@
 import { NetlistWorkerState } from './netlistState';
-import { optimiseLayout } from '../layout';
+import { analyseLayout, composeLayout, optimiseLayout, type LayoutChange, type LayoutOptions } from '../layout';
+import { isBetterRedraw } from '../layout/compose';
+import type { dsnDrawing, dsnSheet } from '../model/dsnDrawing';
+import { verifyNativeLayout } from '../layout/verifyNativeLayout';
 
 interface WorkerRequest {
   id: number;
@@ -12,6 +15,15 @@ interface WorkerResponse {
   ok: boolean;
   data?: any;
   error?: string;
+}
+
+interface LayoutProposal {
+  changes: LayoutChange[];
+  connectivityPreserved: boolean;
+  stopped?: string;
+  symbols?: dsnSheet['symbols'];
+  verified?: boolean;
+  reason?: string;
 }
 
 const state = new NetlistWorkerState();
@@ -46,10 +58,75 @@ onmessage = async function (event: MessageEvent<WorkerRequest>) {
 
   try {
     switch (request.command) {
+      case 'compose-layout':
       case 'auto-layout': {
+        const entered = performance.now();
         await loadLayoutFonts();
-        const result = optimiseLayout(request.payload.sheet, request.payload.options);
-        response.data = { changes: result.changes, connectivityPreserved: result.connectivityPreserved };
+        const fontsReady = performance.now();
+        const { sheet, drawing, options = {} }: {
+          sheet: dsnSheet; drawing?: dsnDrawing; options?: LayoutOptions;
+        } = request.payload;
+        const selected = options.selectedIds && new Set(options.selectedIds);
+        const locked = new Set(options.lockedIds);
+        let verifyMs = 0;
+        const verify = (proposal: LayoutProposal, lockLooseEnds: boolean): LayoutProposal => {
+          if (!drawing || !proposal.connectivityPreserved || !proposal.changes.length) return proposal;
+          const verificationStarted = performance.now();
+          const escapes = proposal.changes.some(({ id, before }) =>
+            before && (locked.has(id) || (selected && !selected.has(id))));
+          const result = escapes ? { ok: false, reason: 'fixed-boundary' } as const : verifyNativeLayout(
+            drawing, sheet, proposal.changes, proposal.symbols, lockLooseEnds,
+          );
+          verifyMs += performance.now() - verificationStarted;
+          return result.ok === true
+            ? { ...proposal, verified: true }
+            : { changes: [], connectivityPreserved: false, reason: result.reason };
+        };
+
+        if (request.command === 'compose-layout') {
+          const result = composeLayout(sheet, options);
+          response.data = result.ok === true
+            ? verify({ changes: result.changes, connectivityPreserved: true, stopped: result.stopped }, true)
+            : { changes: [], connectivityPreserved: false, reason: result.reason };
+        } else {
+          const count = sheet.items.filter((item) => item.NodeName === 'symbol').length;
+          const timeLimit = count <= 25 ? 1100 : count <= 100 ? 2500 : 6500;
+          const tidy = optimiseLayout(sheet, drawing ? {
+            balancePhases: true, ...options,
+            remainingBudget: () => 1 - (performance.now() - fontsReady) / timeLimit,
+          } : options);
+          const proposal = verify({
+            changes: tidy.changes,
+            connectivityPreserved: tidy.connectivityPreserved,
+            stopped: tidy.stopped,
+            symbols: tidy.sheet.symbols === sheet.symbols ? undefined
+              : Object.fromEntries(Object.entries(tidy.sheet.symbols).filter(
+                ([id, definition]) => definition !== sheet.symbols[id],
+              )),
+          }, false);
+          response.data = proposal;
+
+          // High strength can try a fresh arrangement. Keep the verified local
+          // improvement if the alternative fails or adds a readability problem.
+          if (drawing && options.disturbance === 'high' && count && proposal.reason !== 'attachments') {
+            try {
+              const redraw = composeLayout(sheet, { ...options, timeLimitMs: Math.min(timeLimit, 1600) });
+              if (redraw.ok === true && redraw.changes.length && isBetterRedraw(
+                redraw.analysis, analyseLayout(proposal.verified ? tidy.sheet : sheet, options, true),
+              )) {
+                const alternative = verify({
+                  changes: redraw.changes, connectivityPreserved: true, stopped: redraw.stopped,
+                }, true);
+                if (alternative.verified) response.data = alternative;
+              }
+            } catch {
+              // An optional redraw failure leaves the local result available.
+            }
+          }
+        }
+        response.data.timings = {
+          fontsMs: fontsReady - entered, searchMs: performance.now() - fontsReady - verifyMs, verifyMs,
+        };
         break;
       }
       case 'netlist-init':
@@ -63,6 +140,9 @@ onmessage = async function (event: MessageEvent<WorkerRequest>) {
         break;
       case 'netlist-get':
         response.data = state.get();
+        break;
+      case 'netlist-calculate':
+        response.data = new NetlistWorkerState().init(request.payload.drawing);
         break;
       case 'netlist':
         // Backward compatibility command

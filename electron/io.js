@@ -1,3 +1,4 @@
+import { isProjectFile } from '../shared/projectFiles.js';
 import { isDrawingFile, drawingFileName, isCompressedDrawing } from '../shared/drawingFiles.js';
 import { dialog } from "electron";
 import fs from "fs";
@@ -7,30 +8,50 @@ import Store from 'electron-store';
 
 const store = new Store();
 
-export function loadFile(mainWindow, file, isLibraryMode, openNewWindow) {
+export function isFileInsideProject(project, file) {
+    if (!project) return false;
+    try {
+        const relative = path.relative(fs.realpathSync(project), fs.realpathSync(file));
+        return relative !== '' && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    } catch {
+        // Unknown or unavailable paths must never replace an active project's drawing.
+        return false;
+    }
+}
+
+export function loadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode = false, projectRoot) {
     if (typeof file === 'string') {
-        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow);
+        processLoadFile(mainWindow, file, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else if (file?.id) {
-        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow);
+        processLoadFile(mainWindow, file.id, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
     }
     else {
         dialog.showOpenDialog({
             filters: [
                 { name: 'TinyCAD Drawings', extensions: ['dsn', 'dzn'] },
-                { name: 'TinyCAD Libraries', extensions: ['tclib'] }
+                { name: 'TinyCAD Libraries', extensions: ['tclib'] },
+                { name: 'TinyCAD Projects', extensions: ['tcproject'] }
             ],
             properties: ['openFile']
         }).then(result => {
             if (!result.canceled && result.filePaths.length > 0) {
                 const currentFilePath = result.filePaths[0];
-                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow);
+                processLoadFile(mainWindow, currentFilePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot);
             }
         });
     }
 }
 
-function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow) {
+function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow, openProject, projectMode, projectRoot) {
+    if (projectMode && !isFileInsideProject(projectRoot, filePath)) {
+        openNewWindow(filePath);
+        return;
+    }
+    if (isProjectFile(filePath) && openProject) {
+        openProject(filePath);
+        return;
+    }
     const isLib = filePath.toLowerCase().endsWith('.tclib');
     const isDsn = isDrawingFile(filePath);
 
@@ -47,13 +68,14 @@ function processLoadFile(mainWindow, filePath, isLibraryMode, openNewWindow) {
     }
 
     // Otherwise load normally
-    readFileInternal(mainWindow, filePath);
+    readFileInternal(mainWindow, filePath, projectMode);
 }
 
-function readFileInternal(mainWindow, currentFilePath) {
+function readFileInternal(mainWindow, currentFilePath, projectMode) {
     fs.readFile(currentFilePath, (err, data) => {
         if (!err) {
-            addRecentFile(mainWindow, currentFilePath);
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
             mainWindow.webContents.send('file-loaded', { name: path.basename(currentFilePath), id: currentFilePath, content: data });
         }
         else {
@@ -63,29 +85,32 @@ function readFileInternal(mainWindow, currentFilePath) {
     });
 }
 
-export function saveFile(mainWindow, data) {
+export function saveFile(mainWindow, data, projectMode = false) {
     const compressed = isCompressedDrawing(data.content);
     const name = drawingFileName(data.name, compressed);
     const folder = data.id ? path.dirname(data.id) : typeof data.folderId === 'string' ? (isDrawingFile(data.folderId) ? path.dirname(data.folderId) : data.folderId) : '';
     if (data.id && path.basename(data.id) === name) {
-        saveFileInternal(mainWindow, data.id, data.content);
+        saveFileInternal(mainWindow, data.id, data.content, projectMode);
     }
     else {
-        dialog.showSaveDialog({
+        dialog.showSaveDialog(mainWindow, {
             filters: [{ name: compressed ? 'TinyCAD compressed drawings' : 'TinyCAD drawings', extensions: [compressed ? 'dzn' : 'dsn'] }],
             defaultPath: path.join(folder, name),
         }).then(result => {
             if (!result.canceled && result.filePath) {
-                saveFileInternal(mainWindow, result.filePath, data.content);
+                saveFileInternal(mainWindow, result.filePath, data.content, projectMode);
             }
             else {
                 mainWindow.webContents.send('file-saved', { success: false });
             }
+        }).catch(err => {
+            mainWindow.webContents.send('file-saved', { success: false });
+            error(mainWindow, err);
         });
     }
 }
 
-function saveFileInternal(mainWindow, currentFilePath, content) {
+function saveFileInternal(mainWindow, currentFilePath, content, projectMode) {
     const normalizedPath = drawingFileName(currentFilePath, isCompressedDrawing(content));
     if (normalizedPath !== currentFilePath && fs.existsSync(normalizedPath)) {
         mainWindow.webContents.send('file-saved', { success: false });
@@ -102,7 +127,8 @@ function saveFileInternal(mainWindow, currentFilePath, content) {
             mainWindow.webContents.send('file-saved', { success: false });
             error(mainWindow, err);
         } else {
-            addRecentFile(mainWindow, currentFilePath);
+            if (projectMode) removeRecentFile(mainWindow, currentFilePath);
+            else addRecentFile(mainWindow, currentFilePath);
             mainWindow.webContents.send('file-saved', { success: true, name: path.basename(currentFilePath), id: currentFilePath });
         }
     });
@@ -122,8 +148,9 @@ function addRecentFile(mainWindow, filePath) {
     sendRecentFiles(mainWindow);
 }
 
-function removeRecentFile(mainWindow, filePath) {
+export function removeRecentFile(mainWindow, filePath) {
     let recentFiles = store.get('recentFiles') || [];
+    if (!recentFiles.includes(filePath)) return;
     recentFiles = recentFiles.filter(file => file !== filePath);
     store.set('recentFiles', recentFiles);
     sendRecentFiles(mainWindow);

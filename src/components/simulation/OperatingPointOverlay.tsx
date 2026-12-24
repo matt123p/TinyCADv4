@@ -1,3 +1,5 @@
+import { uiText } from "../../i18n/uiText";
+import { useUiTextLanguage } from "../../i18n/useUiTextLanguage";
 import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { docDrawing } from '../../state/undo/undo';
@@ -8,6 +10,7 @@ import {
   subscribeOverlay,
 } from '../../simulation/operatingPoint';
 export function OperatingPointOverlay({ sheetName }: { sheetName: string }) {
+  useUiTextLanguage();
   const { drawing, editing } = useSelector((s: docDrawing) => ({
     drawing: s.docStore.present.drawing,
     editing: !!s.docStore.present.editSymbol,
@@ -28,7 +31,7 @@ export function OperatingPointOverlay({ sheetName }: { sheetName: string }) {
   return (
     <g
       pointerEvents="none"
-      aria-label="DC operating point"
+      aria-label={uiText("DC operating point")}
       fontFamily="Segoe UI, sans-serif"
       fontSize={9}
       fill="#006b55"

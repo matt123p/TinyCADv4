@@ -18,7 +18,7 @@ const mapStateToProps = (state: docDrawing) => {
     standardLibraryNavigation: state.altStore.standardLibraryNavigation,
     selectedSpiceControl: !!symbol && !!readControl(symbol),
     simulationSheet: !state.docStore.present.editSymbol && state.docStore.present.drawing.sheets[state.docStore.present.view.selected_sheet]?.kind === 'simulation',
-    creating: !!state.docStore.present.view.add,
+    creating: !!present.view.add || present.view.menu_command === 'reference_painter',
     dialogOpen: !!state.altStore.show_dialogue,
     selected_sheet: state.docStore.present.view.selected_sheet,
     editSymbol: state.docStore.present.editSymbol,

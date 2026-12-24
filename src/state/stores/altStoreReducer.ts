@@ -5,7 +5,6 @@ import {
   BottomPanels,
 } from '../dispatcher/AppDispatcher';
 import update from 'immutability-helper';
-import { hasSimulation } from '../../io/drawingSaveFormat';
 import type { ExampleContent } from '../../../shared/bundledExamples';
 
 import { DocActionTypes } from '../actions/docActions';
@@ -15,7 +14,7 @@ import { tclib, tclibLibraryEntry, tclibSymbol } from '../../model/tclib';
 import { LibraryActionTypes, StandardLibraryNavigation } from '../actions/libraryActions';
 import { TSheet } from '../../components/svg/Sheet';
 import { FindActionTypes } from '../actions/findActions';
-import { store } from '../../startup';
+import { dispatchAfterEditorUpdate } from '../editorEffects';
 import { Coordinate } from '../../model/dsnItem';
 import { ContextMenuList } from '../../manipulators/updateInterfaces';
 import { FileIdType } from '../../io/files';
@@ -48,6 +47,8 @@ export interface LibraryFolder {
 }
 
 export interface CurrentFile {
+  projectVersion?: string;
+  savedSimulationPanelVisible?: boolean;
   id: FileIdType | string;
   name: string;
   folderId?: string;
@@ -89,6 +90,7 @@ export interface altStore {
 
   // The panel currently being shown
   panel: Panels;
+  projectDrcTabKey?: string;
 
   // The bottom panel currently being shown
   bottomPanel: BottomPanels;
@@ -268,8 +270,7 @@ export function AltStoreReducer(
 
     // Load a completely new document
     case DocActionTypes.SetDocument: {
-      const showSimulation = hasSimulation(action.doc) ||
-        action.doc.representation === 'zip-v1' || /\.dzn$/i.test(action.filename);
+      const showSimulation = action.doc.settings?.simulationPanelVisible === true;
       return update(state, {
         exampleExplanation: { $set: null },
         exampleExplanationVisible: { $set: false },
@@ -282,6 +283,8 @@ export function AltStoreReducer(
           name: { $set: action.filename },
           id: { $set: action.id },
           folderId: { $set: action.folderId },
+          projectVersion: { $set: action.projectVersion },
+          savedSimulationPanelVisible: { $set: showSimulation },
         },
         savedVersion: { $set: 1 },
       });
@@ -297,6 +300,8 @@ export function AltStoreReducer(
           name: { $set: action.filename },
           id: { $set: action.id },
           folderId: { $set: action.folderId },
+          projectVersion: { $set: action.projectVersion },
+          savedSimulationPanelVisible: { $set: action.simulationPanelVisible ?? state.file.savedSimulationPanelVisible },
         },
         savedVersion: { $set: action.drawingVersion },
       });
@@ -336,7 +341,7 @@ export function AltStoreReducer(
         case 3: // Center without selecting
           // Make the sheet come in to focus and center the item
           for (const s of state.activeSheets) {
-            s.onshowItem(action.selection.id);
+            s.onshowItem(action.selection.id, action.selection.source ? action.selection.a : undefined, action.selection.sheet);
           }
           break;
       }
@@ -446,13 +451,14 @@ export function AltStoreReducer(
       break;
 
     case 'simulation/diagnostics':
-      return action.errors.length ? { ...state, panel: Panels.DrcPanel } : state;
+      return action.errors.length ? { ...state, panel: Panels.DrcPanel, projectDrcTabKey: undefined } : state;
 
     case DialogActionTypes.SetDRC:
       state = update(state, {
         show_dialogue: { $set: null },
         dialogue_props: { $set: null },
         panel: { $set: Panels.DrcPanel },
+        projectDrcTabKey: { $set: action.projectTabKey },
       });
       break;
 
@@ -511,11 +517,7 @@ export function AltStoreReducer(
       break;
 
     case MenuActionTypes.MenuDefaultCommand:
-      setTimeout(() => {
-        store.dispatch(
-          actionCommand((state.toolbarDefaults as any)[action.context].command),
-        );
-      });
+      dispatchAfterEditorUpdate(actionCommand((state.toolbarDefaults as any)[action.context].command));
       break;
 
     case MenuActionTypes.MenuSetContextMenu:

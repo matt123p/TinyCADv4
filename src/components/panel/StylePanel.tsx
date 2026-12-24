@@ -1,3 +1,4 @@
+import { uiText } from "../../i18n/uiText";
 import React, { Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import PanelCheckbox, { PanelCheckboxTarget } from './panelCheckbox';
@@ -206,15 +207,13 @@ export const StylePanel: React.FC<StylePanelProps> = (props) => {
     <div className={styles.container}>
       {selectedStyle.image && (
         <div className={styles.section}>
-          <div className={styles.titleVertical}>Image</div>
+          <div className={styles.titleVertical}>{uiText("Image")}</div>
           <div className={styles.content}>
             <div className={styles.row}>
-              <Checkbox label="Fixed aspect ratio" checked={selectedStyle.fixed_aspect ?? 'mixed'}
+              <Checkbox label={uiText("Fixed aspect ratio")} checked={selectedStyle.fixed_aspect ?? 'mixed'}
               onChange={(_, data) => dispatch(actionStyle({ line: false, fill: false, text: false, text_colour: false, border_style: false, image: true, fixed_aspect: data.checked === true }))} />
-              <Button size="small" title="Restore the image's original proportions, accounting for clipping. Keeps its width and top-left position."
-                onClick={() => dispatch(actionStyle({ line: false, fill: false, text: false, text_colour: false, border_style: false, image: true, reset_aspect: true }))}>
-                Reset aspect ratio
-              </Button>
+              <Button size="small" title={uiText("Restore the image's original proportions, accounting for clipping. Keeps its width and top-left position.")}
+                onClick={() => dispatch(actionStyle({ line: false, fill: false, text: false, text_colour: false, border_style: false, image: true, reset_aspect: true }))}>{uiText("Reset aspect ratio")}</Button>
             </div>
             <div className={styles.row}>
               {(['left', 'right', 'top', 'bottom'] as const).map(side => {
