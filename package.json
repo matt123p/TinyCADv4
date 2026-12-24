@@ -210,6 +210,9 @@
       "global-agent": "^4.1.3"
     },
     "@electron/asar": "^4.3.4",
+    "css-select": {
+      "domutils": "^4.1.2"
+    },
     "css-what": "^8.1.0",
     "glob": "^14.0.6",
     "tar": "^8.1.8",
